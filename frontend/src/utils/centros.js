@@ -34,7 +34,30 @@ export function enlaceComoLlegar(centro) {
 export const DIAS = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado']
 export function horarioTexto(horarios) {
   if (!Array.isArray(horarios) || horarios.length === 0) return 'Horario por confirmar'
-  return horarios.map(h => `${DIAS[Number(h.dia_semana)] ?? 'Día por confirmar'} ${h.apertura}–${h.cierre}`).join(' · ')
+  const franjas = horarios.flatMap(h => {
+    if (!h || h.dia_semana == null || h.dia_semana === '') return []
+    const dia = DIAS[Number(h.dia_semana)]
+    if (!dia) return []
+    if (h.es_24_horas) return [`${dia}: 24 horas`]
+    const apertura = h.apertura ?? h.hora_apertura
+    const cierre = h.cierre ?? h.hora_cierre
+    const esHora = valor => typeof valor === 'string' && /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(valor)
+    if (!esHora(apertura) || !esHora(cierre)) return []
+    return [`${dia} ${apertura.slice(0, 5)}–${cierre.slice(0, 5)}${h.cruza_medianoche ? ' (nocturno)' : ''}`]
+  })
+  return franjas.join(' · ') || 'Horario por confirmar'
+}
+
+// El catálogo y la ficha pueden aportar texto, franjas o ambos.
+// No confundir la ausencia de franjas estructuradas con la ausencia de horario.
+export function horarioCentro(centro) {
+  for (const valor of [centro?.horario, centro?.horario_texto]) {
+    const texto = typeof valor === 'string' ? valor.trim() : ''
+    if (texto && !/^(horario (por confirmar|no registrado)|sin horarios|no (especificado|registrado|disponible)|por confirmar)[.;]?$/i.test(texto)) {
+      return texto
+    }
+  }
+  return horarioTexto(centro?.horarios)
 }
 
 export function filtrarCentros(centros, { busqueda = '', municipio = '', servicio = '' } = {}) {

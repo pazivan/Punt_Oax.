@@ -33,7 +33,6 @@ const CONSULTA_CENTROS_CERCANOS = `
     c.enlaces_informacion,
     c.horario_texto AS horario,
     c.ubicacion_maps_url AS ubicacion_maps,
-    c.nivel_atencion,
     c.situacion_ubicacion,
     c.verificacion_datos,
     c.datos_por_confirmar,

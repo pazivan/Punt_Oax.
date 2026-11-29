@@ -40,6 +40,7 @@ import {
   registrarActividadLocal,
 } from './utils/sesionInactividad.js'
 import { establecerCapaActiva } from './utils/uiOverlays.js'
+import { debeMostrarAsistente } from './utils/visibilidadAsistente.mjs'
 import { borrarVerificacionPendiente, guardarVerificacionPendiente, leerVerificacionPendiente } from './api/verificacionPendiente.js'
 import './App.css'
 
@@ -849,23 +850,7 @@ function App() {
   return <Navigate to="/" replace />
   }
 
-  const esClinicaOAdmin =
-    sesion?.tipo === ROLES.CLINICA ||
-    sesion?.tipo === ROLES.ADMINISTRADOR ||
-    perfil?.tipo === ROLES.CLINICA ||
-    perfil?.tipo === ROLES.ADMINISTRADOR
-
-  const esRutaPublicaAsistente =
-    pathname === '/' ||
-    pathname === '/conocenos' ||
-    pathname === '/inicio' ||
-    pathname === '/mapa' ||
-    pathname === '/informacion-util' ||
-    pathname === '/agendar-cita' ||
-    pathname === '/mis-citas' ||
-    pathname === '/mi-perfil'
-
-  const mostrarAsistente = !esClinicaOAdmin && esRutaPublicaAsistente
+  const mostrarAsistente = debeMostrarAsistente({ pathname, sesion, perfil, verificandoPerfil, errorPerfil })
 
   return (
     <>

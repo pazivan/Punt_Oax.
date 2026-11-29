@@ -1,0 +1,88 @@
+AUDITORÍA DE CONTACTOS FALTANTES — CLÍNICAS PUBLICADAS DE PUNTOAX
+Fecha: 29 de noviembre de 2026
+Origen: base PostgreSQL local, sincronizada con las clínicas aprobadas del VPS puntoax.online.
+Alcance: 45 clínicas aprobadas; no se incluyen las 2 clínicas en borrador.
+
+Resumen
+-------
+31 de 45 clínicas tienen al menos un dato de contacto faltante:
+  19 sin teléfono ni correo electrónico.
+   2 sin teléfono (sí tienen correo electrónico).
+  10 sin correo electrónico (sí tienen teléfono).
+Total: 21 sin teléfono y 29 sin correo electrónico. Las otras 14 tienen ambos.
+
+Criterio: se considera faltante un valor vacío o nulo, así como los textos
+"Sin número", "No disponible", "Sin dato" y "Pendiente de confirmar".
+Este informe no confirma que los contactos presentes sean correctos o vigentes.
+
+FALTA TELÉFONO Y CORREO ELECTRÓNICO (19)
+-----------------------------------------
+ 1. Salud Digna — Oaxaca Av. Universidad
+    ID de origen: 40.0 | Municipio: Santa Cruz Xoxocotlán
+ 2. Unidad de Control Sanitario
+    ID de origen: coesdia 1 | Municipio: Oaxaca de Juárez
+ 3. Casa de Salud Esquipulas
+    ID de origen: coesdia 11.10 | Municipio: Santa Cruz Xoxocotlán
+ 4. Casa de Salud Monte Bello
+    ID de origen: coesdia 11.12 | Municipio: Santa Cruz Xoxocotlán
+ 5. Casa de Salud Benito Juárez
+    ID de origen: coesdia 11.13 | Municipio: Santa Cruz Xoxocotlán
+ 6. Casa de Salud Lomas de Santa Cruz
+    ID de origen: coesdia 11.14 | Municipio: Santa Cruz Xoxocotlán
+ 7. Casa de Salud La Soledad
+    ID de origen: coesdia 11.15 | Municipio: Santa Cruz Xoxocotlán
+ 8. Casa de Salud Carrasco Altamirano
+    ID de origen: coesdia 11.16 | Municipio: Santa Cruz Xoxocotlán
+ 9. Casa de Salud Segunda Ampliación
+    ID de origen: coesdia 11.17 | Municipio: Santa Cruz Xoxocotlán
+10. Casa de Salud 3 de Mayo
+    ID de origen: coesdia 11.18 | Municipio: Santa Cruz Xoxocotlán
+11. Casa de Salud Lomas de San Javier
+    ID de origen: coesdia 11.2 | Municipio: Santa Cruz Xoxocotlán
+12. Casa de Salud Los Ángeles
+    ID de origen: coesdia 11.4 | Municipio: Santa Cruz Xoxocotlán
+13. Casa de Salud El Mirador
+    ID de origen: coesdia 11.5 | Municipio: Santa Cruz Xoxocotlán
+14. Casa de Salud Aguayo
+    ID de origen: coesdia 11.6 | Municipio: Santa Cruz Xoxocotlán
+15. Casa de Salud Minería
+    ID de origen: coesdia 11.7 | Municipio: Santa Cruz Xoxocotlán
+16. Casa de Salud La Unión
+    ID de origen: coesdia 11.8 | Municipio: Santa Cruz Xoxocotlán
+17. Casa de Salud Las Culturas
+    ID de origen: coesdia 11.9 | Municipio: Santa Cruz Xoxocotlán
+18. Unidad Móvil COESIDA — CEBIVE
+    ID de origen: coesdia 15 | Municipio: Oaxaca de Juárez
+19. Centro de Salud Vicente Guerrero
+    ID de origen: imss 12 | Municipio: Villa de Zaachila
+
+FALTA SOLO TELÉFONO (2)
+-----------------------
+ 1. Centro de Salud con Servicios Ampliados Tlalixtac de Cabrera
+    ID de origen: imss 10 | Municipio: Tlalixtac de Cabrera
+ 2. Hospital General de San Juan Bautista Tuxtepec
+    ID de origen: imss 11 | Municipio: San Juan Bautista Tuxtepec
+
+FALTA SOLO CORREO ELECTRÓNICO (10)
+----------------------------------
+ 1. Hospital General de Zona - UMAA No. 1 ("Dr. Demetrio Mayoral Pardo")
+    ID de origen: 34 | Municipio: Oaxaca de Juárez
+ 2. Clínica de Medicina Familiar Salina Cruz (ISSSTE)
+    ID de origen: 35 | Municipio: Salina Cruz
+ 3. Salud Digna — Oaxaca Centro
+    ID de origen: 39.0 | Municipio: Oaxaca de Juárez
+ 4. Punto Fijo de Detección COESIDA — Santa María Huatulco
+    ID de origen: coesdia 18 | Municipio: Santa María Huatulco
+ 5. UNEME CAPASITS Salina Cruz
+    ID de origen: coesdia 3 | Municipio: Salina Cruz
+ 6. UNEME CAPASITS Pinotepa Nacional
+    ID de origen: coesdia 5 | Municipio: Santiago Pinotepa Nacional
+ 7. Clínica de la Mujer UNEME-DEDICAM
+    ID de origen: imss 1 | Municipio: Oaxaca de Juárez
+ 8. Hospital General de Huajuapan «Enf. María del Pilar Sánchez Villavicencio»
+    ID de origen: imss 13 | Municipio: Heroica Ciudad de Huajuapan de León
+ 9. Centro de Salud con Servicios Ampliados (CESSA) San Jacinto Amilpas
+    ID de origen: imss 5 | Municipio: San Jacinto Amilpas
+10. Hospital Regional «Presidente Benito Juárez» (ISSSTE)
+    ID de clínica: 55b92b7d-29a0-4290-a087-d4258e549151 | Municipio: Oaxaca de Juárez
+    (Este registro no tiene ID de origen.)

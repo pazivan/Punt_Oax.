@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
+import { enviarConSesion } from '../../api/auth.js'
 import {
   Bot,
   CalendarCheck,
@@ -282,22 +283,15 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
     const plazo = setTimeout(() => controlador.abort(), 45000)
 
     try {
-      const respuesta = await fetch('/api/asistente/consultar', {
+      const datos = await enviarConSesion('/api/asistente/consultar', {
         signal: controlador.signal,
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(sesion?.token ? { Authorization: `Bearer ${sesion.token}` } : {}),
-        },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           pregunta: limpia,
           ...(ubicacion ? { ubicacion } : {}),
         }),
       })
-      const datos = await respuesta.json().catch(() => null)
-      if (!respuesta.ok) {
-        throw new Error(datos?.error || `No se pudo consultar al asistente (${respuesta.status}).`)
-      }
       setMensajes((prev) => [
         ...prev,
         {
@@ -314,7 +308,7 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
         {
           id: `err-${Date.now()}`,
           emisor: 'error',
-          texto: err?.name === 'AbortError'
+          texto: controlador.signal.aborted
             ? 'El asistente tardó demasiado en responder. Puedes continuar desde el mapa de centros.'
             : `${err?.message || 'No se pudo conectar con el asistente.'} Puedes continuar desde el mapa de centros.`,
         },

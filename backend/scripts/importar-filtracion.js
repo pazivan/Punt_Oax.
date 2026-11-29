@@ -8,7 +8,7 @@
 //
 // Cabeceras reconocidas (sin distinguir acentos ni mayúsculas):
 //   id_origen, nombre, categoria/servicios, municipio, localidad, direccion, codigo_postal,
-//   telefono, correo_contacto, sitio_web, descripcion, tipo_institucion, nivel_atencion,
+//   telefono, correo_contacto, sitio_web, descripcion, tipo_institucion,
 //   horario, latitud, longitud, situacion_ubicacion, verificacion_datos, seleccionado,
 //   fuente, ubicacion_maps, links_relacionados, region, datos_por_confirmar, requisitos,
 //   costo, costo_texto, detalle_servicio, requiere_cita.
@@ -24,7 +24,7 @@ const CAMPOS_TEXTO = [
   "nombre", "descripcion", "tipo_institucion", "telefono", "correo_contacto",
   "sitio_web", "imagen_portada_url", "municipio", "localidad", "direccion",
   "codigo_postal", "region", "fuente_origen", "links_relacionados",
-  "ubicacion_maps_url", "nivel_atencion", "datos_por_confirmar", "requisitos",
+  "ubicacion_maps_url", "datos_por_confirmar", "requisitos",
   "costo_texto", "detalle_servicio",
 ];
 const SITUACIONES = new Set(["fija", "pendiente", "itinerante", "reubicacion"]);
@@ -43,7 +43,6 @@ const ALIAS = {
   imagen_portada_url: ["imagen_portada_url", "imagen"],
   descripcion: ["descripcion"],
   tipo_institucion: ["tipo_institucion", "tipo"],
-  nivel_atencion: ["nivel_atencion", "nivel_de_atencion"],
   horario: ["horario", "horario_texto", "horario_de_atencion"],
   apertura: ["apertura", "hora_apertura"],
   cierre: ["cierre", "hora_cierre"],
@@ -414,7 +413,6 @@ function validarFila(registro, { catalogoIle = false } = {}) {
       imagen_portada_url: limpiar(obtener(registro, "imagen_portada_url")) || null,
       descripcion: limpiar(obtener(registro, "descripcion")) || null,
       tipo_institucion: normalizarTipoInstitucion(obtener(registro, "tipo_institucion")),
-      nivel_atencion: limpiar(obtener(registro, "nivel_atencion")).slice(0, 50) || null,
       region: limpiar(obtener(registro, "region")).slice(0, 100) || null,
       fuente_origen: limpiar(obtener(registro, "fuente_origen")) || null,
       links_relacionados: limpiar(obtener(registro, "links_relacionados")) || null,
@@ -521,14 +519,14 @@ async function insertarClinica(client, datos) {
       nombre, descripcion, tipo_institucion, telefono, correo_contacto, sitio_web,
       imagen_portada_url, municipio, localidad, direccion, codigo_postal,
       id_origen, region, fuente_origen, links_relacionados, horario_texto,
-      ubicacion_maps_url, nivel_atencion, situacion_ubicacion, verificacion_datos,
+      ubicacion_maps_url, situacion_ubicacion, verificacion_datos,
       datos_por_confirmar, estado_publicacion, ubicacion_geo
     ) VALUES (
       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16,
-      $17, $18, $19, $20, $21, 'aprobada',
-      CASE WHEN $22::double precision IS NULL OR $23::double precision IS NULL
+      $17, $18, $19, $20, 'aprobada',
+      CASE WHEN $21::double precision IS NULL OR $22::double precision IS NULL
         THEN NULL
-        ELSE ST_SetSRID(ST_MakePoint($23::double precision, $22::double precision), 4326)::geography
+        ELSE ST_SetSRID(ST_MakePoint($22::double precision, $21::double precision), 4326)::geography
       END
     ) RETURNING id_clinica
   `, [
@@ -536,7 +534,7 @@ async function insertarClinica(client, datos) {
     datos.correo_contacto, datos.sitio_web, datos.imagen_portada_url, datos.municipio,
     datos.localidad, datos.direccion, datos.codigo_postal, datos.id_origen,
     datos.region, datos.fuente_origen, datos.links_relacionados, datos.horario_texto,
-    datos.ubicacion_maps_url, datos.nivel_atencion, datos.situacion_ubicacion,
+    datos.ubicacion_maps_url, datos.situacion_ubicacion,
     datos.verificacion_datos, datos.datos_por_confirmar,
     datos.punto?.lat ?? null, datos.punto?.lng ?? null,
   ]);
@@ -563,17 +561,16 @@ async function actualizarClinica(client, idClinica, datos) {
       links_relacionados = COALESCE($16, links_relacionados),
       horario_texto = COALESCE($17, horario_texto),
       ubicacion_maps_url = COALESCE($18, ubicacion_maps_url),
-      nivel_atencion = COALESCE($19, nivel_atencion),
       situacion_ubicacion = CASE
-        WHEN $20::varchar = 'pendiente' THEN situacion_ubicacion
-        ELSE $20
+        WHEN $19::varchar = 'pendiente' THEN situacion_ubicacion
+        ELSE $19
       END,
       verificacion_datos = 'verificado',
-      datos_por_confirmar = COALESCE($21, datos_por_confirmar),
+      datos_por_confirmar = COALESCE($20, datos_por_confirmar),
       estado_publicacion = 'aprobada',
       ubicacion_geo = CASE
-        WHEN $22::double precision IS NULL OR $23::double precision IS NULL THEN ubicacion_geo
-        ELSE ST_SetSRID(ST_MakePoint($23::double precision, $22::double precision), 4326)::geography
+        WHEN $21::double precision IS NULL OR $22::double precision IS NULL THEN ubicacion_geo
+        ELSE ST_SetSRID(ST_MakePoint($22::double precision, $21::double precision), 4326)::geography
       END
     WHERE id_clinica = $1
   `, [
@@ -581,7 +578,7 @@ async function actualizarClinica(client, idClinica, datos) {
     datos.telefono, datos.correo_contacto, datos.sitio_web, datos.imagen_portada_url,
     datos.municipio, datos.localidad, datos.direccion, datos.codigo_postal, datos.region,
     datos.fuente_origen, datos.links_relacionados, datos.horario_texto,
-    datos.ubicacion_maps_url, datos.nivel_atencion, datos.situacion_ubicacion,
+    datos.ubicacion_maps_url, datos.situacion_ubicacion,
     datos.datos_por_confirmar, datos.punto?.lat ?? null, datos.punto?.lng ?? null,
   ]);
 }

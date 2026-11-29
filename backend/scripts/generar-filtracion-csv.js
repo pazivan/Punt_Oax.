@@ -5,7 +5,7 @@ const data = require('../../scratch/parsed_sheets.json');
 const headers = [
   "id_origen", "nombre", "categoria", "servicios", "municipio", "localidad",
   "direccion", "codigo_postal", "telefono", "correo_contacto", "sitio_web",
-  "descripcion", "tipo_institucion", "nivel_atencion", "horario",
+  "descripcion", "tipo_institucion", "horario",
   "latitud", "longitud", "situacion_ubicacion", "verificacion_datos",
   "seleccionado", "fuente_origen", "ubicacion_maps_url", "links_relacionados",
   "region", "datos_por_confirmar", "requisitos", "costo", "costo_texto",
@@ -39,7 +39,6 @@ function procesarFila(sheetName, rowArr) {
   const fuente = (rowArr[11] || '').trim();
   const maps = (rowArr[12] || '').trim();
   const links = (rowArr[13] || '').trim();
-  const nivel = (rowArr[4] || '').trim();
 
   // If nombre is empty, extract from dir / context
   if (!nombre) {
@@ -107,8 +106,7 @@ function procesarFila(sheetName, rowArr) {
     correo_contacto: correo,
     sitio_web: '',
     descripcion: '',
-    tipo_institucion: /privad/i.test(nivel) ? 'privada' : (/social|comunitari|ong/i.test(nivel) ? 'ong' : 'publica'),
-    nivel_atencion: nivel,
+    tipo_institucion: '',
     horario: hor,
     latitud: lat,
     longitud: lng,

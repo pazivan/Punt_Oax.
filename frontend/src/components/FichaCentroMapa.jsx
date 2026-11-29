@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { direccionCompleta, enlaceComoLlegar, horarioTexto, textoPendiente } from '../utils/centros.js'
+import { direccionCompleta, enlaceComoLlegar, horarioCentro, textoPendiente } from '../utils/centros.js'
 import { normalizarUrlExterna } from '../utils/enlaces.js'
 import './DirectorioMapa.css'
 
@@ -10,7 +10,7 @@ export function ResumenMarcador({ centro, onVerFicha }) {
       {centro.municipio && <span className="puntoax-etiqueta">{centro.municipio}</span>}
       <h3>{centro.nombre}</h3>
       <p>{textoPendiente(direccionCompleta(centro), 'Dirección por confirmar')}</p>
-      <p className="puntoax-horario-resumen">{horarioTexto(centro.horarios)}</p>
+      <p className="puntoax-horario-resumen">{horarioCentro(centro)}</p>
       <div className="puntoax-resumen-acciones">
         <button type="button" className="puntoax-btn puntoax-btn--primario" onClick={onVerFicha}>Ver ficha completa</button>
         {enlace && <a className="puntoax-btn puntoax-btn--secundario" href={enlace} target="_blank" rel="noreferrer">Cómo llegar ↗</a>}
@@ -103,7 +103,7 @@ export default function FichaCentroMapa({ id, token, onCerrar }) {
           {centro.municipio && <span className="puntoax-etiqueta">{centro.municipio}{centro.localidad && ` · ${centro.localidad}`}</span>}
           <dl className="puntoax-ficha-datos">
             <Campo titulo="Dirección">{textoPendiente(direccionCompleta(centro), 'Dirección por confirmar')}</Campo>
-            <Campo titulo="Horario registrado">{horarioTexto(centro.horarios)}</Campo>
+            <Campo titulo="Horario registrado">{horarioCentro(centro)}</Campo>
             <Campo titulo="Teléfono">{centro.telefono ? <a href={`tel:${centro.telefono.replace(/[^+\d]/g, '')}`}>{centro.telefono}</a> : 'Por confirmar'}</Campo>
             <Campo titulo="Contacto">{correoContacto ? <a href={`mailto:${correoContacto}`}>{correoContacto}</a> : 'Por confirmar'}</Campo>
             <Campo titulo="Tipo de institución">{textoPendiente(centro.tipo_institucion)}</Campo>

@@ -2,7 +2,6 @@ import { Link } from 'react-router-dom';
 import {
   ArrowLeft,
   ArrowRight,
-  Building2,
   Clock,
   ExternalLink,
   Heart,
@@ -16,16 +15,15 @@ import MapaLeaflet from './MapaLeaflet.jsx';
 import EncabezadoClinica from '../Clinica/EncabezadoClinica.jsx';
 import '../../styles/Inicio.css';
 import { normalizarUrlExterna, urlEnTexto } from '../../utils/enlaces.js';
-import { ubicacionConfirmada } from '../../utils/centros.js';
+import { horarioCentro, ubicacionConfirmada } from '../../utils/centros.js';
 import { formatearDistanciaKm } from '../../utils/cercania.js';
-import { formatearHorariosResumen } from '../../utils/comparacionFicha.js';
+import ServicioCentro from './ServicioCentro.jsx';
 
 /**
  * DetalleCentro - Ventana "Detalle de centro - PuntoOax" según diseño oficial de Figma (1280x1218),
  * mostrando única y exclusivamente las columnas existentes en el archivo oficial de Filtración:
  * - Entidad Federativa y Municipio
  * - Unidad de Salud (nombre)
- * - Nivel de Atención
  * - Dirección
  * - Teléfono
  * - Horario
@@ -150,28 +148,25 @@ export default function DetalleCentro({
           <div className="detalle-content-grid">
             {/* Left Column: General Info & Center Details */}
             <section className="detalle-left-card" aria-label="Información general y datos del centro">
-              {/* Category Tag + Nivel de Atención (si existe en el CSV) */}
+              {/* Categoría del centro */}
               <div className="detalle-category-tag-wrap" style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: '8px' }}>
                 <span className="detalle-category-pill">
                   {clinica.etiqueta_categoria || 'ATENCIÓN EN SALUD'}
                 </span>
-                {clinica.nivel_atencion && (
-                  <span className="detalle-category-pill">
-                    {`Nivel de atención: ${clinica.nivel_atencion}`}
-                  </span>
-                )}
               </div>
 
               {/* Servicios registrados en la columna "Servicios" del archivo */}
               <div className="detalle-general-info">
-                <h2 className="detalle-section-h2">Servicios registrados</h2>
-                <p className="detalle-general-desc">
-                  {clinica.servicios_texto || 'No especificados'}
-                </p>
+                <h2 className="detalle-section-h2">Servicios disponibles</h2>
+                {!detalles.length && (
+                  <p className="detalle-general-desc">
+                    {clinica.servicios_texto || 'Servicios no registrados; confirma con el centro.'}
+                  </p>
+                )}
               </div>
 
               {/* Chips de servicios */}
-              {servicios.length > 0 && (
+              {!detalles.length && servicios.length > 0 && (
                 <div className="detalle-services-block">
                   <h3 className="detalle-section-h3">Servicios</h3>
                   <div className="detalle-services-chips">
@@ -183,22 +178,19 @@ export default function DetalleCentro({
                   </div>
                 </div>
               )}
-              {detalles.map((servicio) => (
-                <div className="detalle-general-info" key={servicio.id_clinica_servicio}>
-                  <h3 className="detalle-section-h3">{servicio.nombre}</h3>
-                  <p>{servicio.detalle_servicio || 'Descripción específica no registrada.'}</p>
-                  <p>Requisitos: {servicio.requisitos || 'No registrados; confirma con el centro.'}</p>
-                  <p>Costo: {servicio.costo_texto || (servicio.costo != null
-                    ? Number(servicio.costo).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })
-                    : 'No registrado; confirma con el centro.')}</p>
+              {detalles.length > 0 && (
+                <div className="detalle-servicios-lista">
+                  {detalles.map((servicio) => (
+                    <ServicioCentro key={servicio.id_clinica_servicio} servicio={servicio} />
+                  ))}
                 </div>
-              ))}
+              )}
 
               {/* Center Data Grid (Columnas exactas del archivo Filtración) */}
               <div className="detalle-data-grid-section">
                 <h3 className="detalle-section-h3">Datos del centro</h3>
 
-                {/* Fila 1: Horario y Nivel de Atención */}
+                {/* Horario */}
                 <div className="detalle-data-row">
                   <div className="detalle-data-box">
                     <div className="detalle-data-label-row">
@@ -208,21 +200,10 @@ export default function DetalleCentro({
                       <span className="detalle-data-label">Horario</span>
                     </div>
                     <p className="detalle-data-value">
-                      {clinica.horario || (clinica.horarios?.length ? formatearHorariosResumen(clinica.horarios) : 'Horario no registrado; confirma con el centro.')}
+                      {horarioCentro(clinica)}
                     </p>
                   </div>
 
-                  <div className="detalle-data-box">
-                    <div className="detalle-data-label-row">
-                      <span className="detalle-data-icon" aria-hidden="true">
-                        <Building2 size={14} color="#414845" />
-                      </span>
-                      <span className="detalle-data-label">Nivel de Atención</span>
-                    </div>
-                    <p className="detalle-data-value">
-                      {clinica.nivel_atencion || 'No especificado'}
-                    </p>
-                  </div>
                 </div>
 
                 {/* Fila 2: Teléfono y Correo electrónico */}
@@ -311,12 +292,14 @@ export default function DetalleCentro({
               </div>
 
               {/* Requisitos (columna Requisitos del archivo CSV) */}
-              <div className="detalle-before-visit">
-                <h3 className="detalle-before-visit-title">Requisitos</h3>
-                <p className="detalle-before-visit-text">
-                  {clinica.requisitos || 'No especificados'}
-                </p>
-              </div>
+              {(!detalles.length || clinica.requisitos) && (
+                <div className="detalle-before-visit">
+                  <h3 className="detalle-before-visit-title">Requisitos generales</h3>
+                  <p className="detalle-before-visit-text">
+                    {clinica.requisitos || 'No especificados'}
+                  </p>
+                </div>
+              )}
             </section>
 
             {/* Right Column: Location Map & Appointment Scheduling */}

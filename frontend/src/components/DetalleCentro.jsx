@@ -50,7 +50,6 @@ export default function DetalleCentro({ sesion, onSalir }) {
       setCentro({
         id,
         nombre: 'Punto Fijo de Detección – Dirección de Sanidad',
-        nivelAtencion: 'COESIDA-CAPASITS',
         municipio: 'Oaxaca de Juárez',
         entidad: 'Oaxaca y zona metropolitana',
         descripcion: 'Pruebas de VIH, sífilis y hepatitis C. Orientación y consejería asociada al servicio.',
@@ -133,7 +132,6 @@ export default function DetalleCentro({ sesion, onSalir }) {
 
               <div className="detalle-columnas">
                 <section className="detalle-panel detalle-informacion" aria-labelledby="detalle-info-titulo">
-                  {centro.nivelAtencion && <span className="detalle-insignia">{centro.nivelAtencion}</span>}
                   <h2 id="detalle-info-titulo">Información general</h2>
                   <p className="detalle-descripcion">{centro.descripcion || 'Descripción por confirmar.'}</p>
 
