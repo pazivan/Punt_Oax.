@@ -1,11 +1,11 @@
 import { ArrowRight, Clock, Heart, MapPin, Navigation } from 'lucide-react';
 import { formatearDistanciaKm } from '../../utils/cercania.js';
-import { formatearHorariosResumen } from '../../utils/comparacionFicha.js';
+import { horarioCentro } from '../../utils/centros.js';
 
 /**
  * TarjetaClinica - Tarjeta resumida de sede según diseño de Figma (ventana Mapa)
  * y columnas exactas del archivo Filtración (Unidad de Salud, Municipio, Dirección,
- * Servicios, Horario y Nivel de Atención).
+ * Servicios y Horario).
  *
  * Contrato de propiedades (Props):
  * @param {Object} props
@@ -17,7 +17,6 @@ import { formatearHorariosResumen } from '../../utils/comparacionFicha.js';
  * @param {string|null} [props.clinica.direccion] - Dirección o referencia geográfica (columna Dirección).
  * @param {string[]} [props.clinica.servicios] - Chips de servicios (#C5EBDA).
  * @param {string|null} [props.clinica.horario] - Horario de atención visible en la tarjeta (columna Horario).
- * @param {string|null} [props.clinica.nivel_atencion] - Nivel de atención en la tarjeta (columna Nivel de Atención).
  * @param {boolean} [props.seleccionada=false] - Si está activa (borde 2px #C5EBDA y botón oscuro).
  * @param {(clinica: Object) => void} [props.onSeleccionar] - Callback al seleccionar la tarjeta en el mapa.
  * @param {(clinica: Object) => void} [props.onVerDetalles] - Callback al pulsar el botón "Ver detalles".
@@ -35,10 +34,7 @@ export default function TarjetaClinica({
   const servicios = Array.isArray(clinica.servicios) ? clinica.servicios : [];
   const etiquetaSuperior = clinica.etiqueta_ubicacion || clinica.municipio || 'Oaxaca';
   const textoUbicacion = clinica.direccion || clinica.municipio || 'Oaxaca';
-  const textoHorario = clinica.horario || (clinica.horarios?.length ? formatearHorariosResumen(clinica.horarios) : 'Horario no registrado');
-  const textoNivel = clinica.nivel_atencion
-    ? `Nivel: ${clinica.nivel_atencion}`
-    : 'Nivel no especificado';
+  const textoHorario = horarioCentro(clinica);
   const etiquetaDistancia = formatearDistanciaKm(clinica.distancia_km);
   const puedeAlternarFavorito = typeof onAlternarFavorito === 'function';
 
@@ -137,12 +133,8 @@ export default function TarjetaClinica({
         <span className="mapa-card-schedule-text">{textoHorario}</span>
       </div>
 
-      {/* Pie de tarjeta: Nivel de Atención (del archivo CSV) + Botón Ver detalles */}
+      {/* Pie de tarjeta: acceso al detalle */}
       <div className="mapa-card-bottom-row">
-        <span className={`mapa-card-cost ${clinica.nivel_atencion ? 'is-free' : 'is-fee'}`}>
-          {textoNivel}
-        </span>
-
         <button
           type="button"
           onClick={manejarVerDetalles}

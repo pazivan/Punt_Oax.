@@ -16,7 +16,6 @@ const {
   revocarSesionesCuenta,
   obtenerConfiguracionSesion,
   autenticarToken,
-  autenticarTokenOpcional,
   requerirRol,
 } = require("./auth");
 const { registrarRutasCitas } = require("./citas");
@@ -1218,7 +1217,6 @@ app.get("/api/clinicas", autenticarToken, async (req, res) => {
         c.enlaces_informacion,
         c.horario_texto AS horario,
         c.ubicacion_maps_url AS ubicacion_maps,
-        c.nivel_atencion,
         c.situacion_ubicacion,
         c.verificacion_datos,
         c.datos_por_confirmar,
@@ -1341,7 +1339,7 @@ app.get("/api/clinicas/:id", autenticarToken, async (req, res) => {
         c.id_origen, c.clues, c.revision_catalogo, c.region, c.fuente_origen AS fuente,
         c.enlaces_informacion,
         c.horario_texto AS horario, c.ubicacion_maps_url AS ubicacion_maps,
-        c.nivel_atencion, c.situacion_ubicacion, c.verificacion_datos,
+        c.situacion_ubicacion, c.verificacion_datos,
         c.datos_por_confirmar,
         CASE
           WHEN c.links_relacionados IS NULL OR BTRIM(c.links_relacionados) = '' THEN '[]'::json
@@ -1917,7 +1915,7 @@ registrarRutasAdminUsuarios(app, { pool, autenticarToken, requerirRol });
 registrarRutasAdminSupervision(app, { pool, autenticarToken, requerirRol });
 
 // Agente de ayuda híbrido con Gemini Function Calling (visitantes y pacientes).
-registrarRutasAsistente(app, { pool, autenticarTokenOpcional });
+registrarRutasAsistente(app, { pool, autenticarToken, requerirRol });
 
 // Datos de la clínica publicada desde su panel (Sprint 7 · issue #65). Ver backend/datosClinica.js
 registrarRutasDatosClinica(app, { pool, autenticarToken, requerirRol });

@@ -393,7 +393,7 @@ async function resolverClinicaAprobada(pool, { id_clinica, nombre } = {}) {
             c.telefono, c.correo_contacto, c.sitio_web,
             c.municipio, c.localidad, c.direccion, c.codigo_postal,
             c.horario_texto AS horario, c.ubicacion_maps_url AS ubicacion_maps,
-            c.nivel_atencion, c.situacion_ubicacion, c.verificacion_datos,
+            c.situacion_ubicacion, c.verificacion_datos,
             c.enlaces_informacion, c.revision_catalogo,
             (c.ubicacion_geo IS NOT NULL AND c.situacion_ubicacion = 'fija' AND c.verificacion_datos = 'verificado') AS ubicacion_confirmada,
             ST_Y(c.ubicacion_geo::geometry) AS latitud,
@@ -584,7 +584,6 @@ async function obtenerFichaCentro(pool, args = {}) {
       telefono: ficha.telefono,
       correo_contacto: ficha.correo_contacto,
       sitio_web: ficha.sitio_web,
-      nivel_atencion: ficha.nivel_atencion,
       ubicacion_confirmada: Boolean(ficha.ubicacion_confirmada),
       servicios: ficha.servicios,
       ...resumirCategoriasServicios(ficha.servicios),
@@ -1438,14 +1437,10 @@ async function consultarAsistente({
   };
 }
 
-function registrarRutasAsistente(app, { pool, autenticarTokenOpcional } = {}) {
+function registrarRutasAsistente(app, { pool, autenticarToken, requerirRol }) {
   const verificarLimite = crearLimitadorMemoria();
-  const middlewareAuthOpcional =
-    typeof autenticarTokenOpcional === "function"
-      ? autenticarTokenOpcional
-      : (req, _res, next) => next();
 
-  app.post("/api/asistente/consultar", middlewareAuthOpcional, async (req, res) => {
+  app.post("/api/asistente/consultar", autenticarToken, requerirRol(["usuario"]), async (req, res) => {
     if (!verificarLimite(req.ip)) {
       return res.status(429).json({
         error: "Has realizado demasiadas consultas en poco tiempo. Espera unos minutos antes de intentar de nuevo.",

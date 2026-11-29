@@ -1762,7 +1762,7 @@ html {
   display: inline-flex;
   align-items: center;
   padding: 4px 16px;
-  height: 28px;
+  min-height: 28px;
   background: #D6E6E0;
   border-radius: 8px;
   font-family: var(--sans);
@@ -1772,6 +1772,86 @@ html {
   line-height: 20px;
   color: #596763;
   box-sizing: border-box;
+}
+
+.detalle-servicios-lista {
+  display: grid;
+  gap: 16px;
+  width: 100%;
+  min-width: 0;
+}
+
+.detalle-servicio-card {
+  min-width: 0;
+  padding: 20px;
+  border: 1px solid #D6E6E0;
+  border-radius: 14px;
+  background: #FAFCFB;
+  color: #001D14;
+  overflow-wrap: anywhere;
+}
+
+.detalle-servicio-header {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.detalle-servicio-icono {
+  display: inline-flex;
+  flex-shrink: 0;
+  padding: 10px;
+  border-radius: 12px;
+  background: #D6E6E0;
+  color: #103328;
+}
+
+.detalle-servicio-header h3 {
+  margin: 4px 0 0;
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+.detalle-servicio-descripcion {
+  margin: 16px 0;
+  color: #414845;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-line;
+}
+
+.detalle-servicio-datos {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  gap: 12px;
+  margin: 0;
+}
+
+.detalle-servicio-datos > div {
+  min-width: 0;
+  padding: 14px;
+  border-radius: 10px;
+  background: #EEF4F1;
+}
+
+.detalle-servicio-datos dt {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #315347;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.detalle-servicio-datos dt svg {
+  flex-shrink: 0;
+}
+
+.detalle-servicio-datos dd {
+  margin: 8px 0 0;
+  font-size: 14px;
+  line-height: 1.6;
+  white-space: pre-line;
 }
 
 /* Center Data Grid */
@@ -3688,6 +3768,50 @@ html {
   flex: 1 1 auto;
   overflow-wrap: anywhere;
   word-break: break-word;
+}
+
+.agendar-folio {
+  margin-top: 10px;
+  color: #315347;
+  font-size: 14px;
+}
+
+.agendar-folio > p {
+  margin: 0;
+}
+
+.agendar-folio > p > strong {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: #FFFFFF;
+  color: #103328;
+  font-family: var(--mono, monospace);
+  letter-spacing: 1px;
+}
+
+.agendar-folio-completo {
+  margin-top: 8px;
+}
+
+.agendar-folio-completo summary {
+  width: fit-content;
+  padding: 6px 0;
+  cursor: pointer;
+  font-size: 13px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.agendar-folio-completo summary:focus-visible {
+  outline: 2px solid #103328;
+  outline-offset: 3px;
+}
+
+.agendar-folio-completo code {
+  display: block;
+  margin-top: 8px;
 }
 
 .agendar-confirmed-banner code {

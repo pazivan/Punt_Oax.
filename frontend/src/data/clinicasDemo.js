@@ -7,7 +7,6 @@
  * - Entidad Federativa
  * - Municipio
  * - Unidad de Salud
- * - Nivel de Atención
  * - Dirección
  * - Teléfono
  * - Horario
@@ -20,7 +19,7 @@
  *
  * Reglas:
  * - No existen precios/costos en la tabla, por lo que no se inventa ningún campo de costo.
- * - Si un campo viene vacío en el archivo (como Nivel de Atención, Teléfono o Correo en la pestaña 1),
+ * - Si un campo viene vacío en el archivo (como Teléfono o Correo en la pestaña 1),
  *   se conserva como null ("No especificado" en interfaz) sin inventar datos faltantes.
  */
 
@@ -35,7 +34,6 @@ export const CLINICAS_DEMO = [
     nombre: 'COESIDA Oaxaca – Punto de Detección Centro (Mártires de Tacubaya)',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: null,
     direccion: 'Mártires de Tacubaya 315, RUTA INDEPENDENCIA, Centro, 68000 Oaxaca de Juárez, Oax.',
     telefono: null,
     horario: 'Lunes a Viernes de 08:00 a 16:00 hrs.',
@@ -56,7 +54,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Centro de Bienestar Vecinal (CEBIVE) – Central de Abasto',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: null,
     direccion: 'C. Nuño del Mercado 601, Central de Abasto (CEBIVE)',
     telefono: null,
     horario: 'Viernes de 09:00 a 17:00 hrs (Unidad móvil. Confirmar continuidad)',
@@ -77,7 +74,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Punto de Detección Permanente (PDP) – IMEDI',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: null,
     direccion: 'Blvd. Eduardo Vasconcelos 517, Barrio de Jalatlaco, C.P. 68080 (IMEDI)',
     telefono: null,
     horario: 'L-V 09:00-14:00 Hrs. (Consultar canal oficial)',
@@ -98,7 +94,6 @@ export const CLINICAS_DEMO = [
     nombre: 'COESIDA Sede Central / CAPASITS San Bartolo Coyotepec',
     entidad_federativa: 'Oaxaca',
     municipio: 'San Bartolo Coyotepec',
-    nivel_atencion: null,
     direccion: 'Séptima Privada de Aldama Sur s/n, Centro, C.P. 71256 (COESIDA Sede Central / CAPASITS)',
     telefono: null,
     horario: 'Lunes a Viernes de 08:00 a 16:00 hrs.',
@@ -119,7 +114,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Punto de Detección COESIDA – Rectoría UABJO',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: null,
     direccion: 'Av. Universidad s/n, Ex-Hacienda Cinco Señores, C.P. 68120 (A un costado de Rectoría, UABJO)',
     telefono: null,
     horario: 'L-V 10:00-14:00 Hrs. (Consultar canal oficial)',
@@ -140,7 +134,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Consultorio Municipal – Palacio Municipal Santa Cruz Xoxocotlán',
     entidad_federativa: 'Oaxaca',
     municipio: 'Santa Cruz Xoxocotlán',
-    nivel_atencion: null,
     direccion: 'Consultorio Municipal, Palacio Municipal (Calle Moctezuma s/n, Centro, C.P. 71230, Santa Cruz Xoxocotlán)',
     telefono: null,
     horario: 'L-V 07:00-15:00 hrs. y Sábados 07:00-12:00 hrs.',
@@ -164,7 +157,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Centro "Mujer, Tú Espacio" – Ciudad Administrativa',
     entidad_federativa: 'Oaxaca',
     municipio: 'Tlalixtac de Cabrera',
-    nivel_atencion: null,
     direccion: 'Edificio 1, Nivel 3, Centro "Mujer, Tú Espacio", Ciudad Administrativa (Carretera Oaxaca-Istmo Km 11.5)',
     telefono: null,
     horario: 'Martes y Jueves de 10:00 a 14:00 hrs. (Confirmar vs horario extendido L-V 09:00-16:00)',
@@ -185,7 +177,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Dirección de Salud – Zimatlán de Álvarez',
     entidad_federativa: 'Oaxaca',
     municipio: 'Zimatlán de Álvarez',
-    nivel_atencion: null,
     direccion: 'Calle Rayón s/n, Barrio San Antonio (Dirección de Salud). Dato no corroborado.',
     telefono: null,
     horario: 'No localizado. Confirmar con COESIDA: 951 502 2200.',
@@ -206,7 +197,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Punto de Detección – Miahuatlán de Porfirio Díaz',
     entidad_federativa: 'Oaxaca',
     municipio: 'Miahuatlán de Porfirio Díaz',
-    nivel_atencion: null,
     direccion: 'Plan de Ayala #500, Col. 20 de Noviembre, C.P. 70805 (Dirección por confirmar)',
     telefono: null,
     horario: 'L-S 08:00-16:00 Hrs. (Horario no reconfirmado, consultar canal oficial)',
@@ -227,7 +217,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Dirección de Salud – Heroica Ciudad de Huajuapan de León',
     entidad_federativa: 'Oaxaca',
     municipio: 'Heroica Ciudad de Huajuapan de León',
-    nivel_atencion: null,
     direccion: 'Fray Bartolomé de las Casas 2, frente al Parque Bicentenario (Dirección de Salud)',
     telefono: null,
     horario: 'L-V 08:00–16:00 hrs; Sábado 09:00–14:00 hrs.',
@@ -248,7 +237,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Punto de Detección – Heroica Ciudad de Tlaxiaco',
     entidad_federativa: 'Oaxaca',
     municipio: 'Heroica Ciudad de Tlaxiaco',
-    nivel_atencion: null,
     direccion: 'Av. San Bartolo esq. Emiliano Zapata, Barrio San Bartolo (Sede de jornada previa. Domicilio permanente pendiente)',
     telefono: null,
     horario: 'Pendiente. Confirmar horario operativo directamente con COESIDA al 951 502 2200.',
@@ -269,7 +257,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Punto de Detección – San Juan Bautista Tuxtepec',
     entidad_federativa: 'Oaxaca',
     municipio: 'San Juan Bautista Tuxtepec',
-    nivel_atencion: null,
     direccion: 'Calle Miguel Hidalgo 839, Centro, C.P. 68460 (Consultorio de Alergología. Sede operativa no corroborada)',
     telefono: null,
     horario: 'Martes y Viernes 17:00-19:00 Hrs. (Consultar al 951 502 2200)',
@@ -290,7 +277,6 @@ export const CLINICAS_DEMO = [
     nombre: 'CAPASITS Pinotepa Nacional',
     entidad_federativa: 'Oaxaca',
     municipio: 'Santiago Pinotepa Nacional',
-    nivel_atencion: null,
     direccion: 'Av. José A. Baños Aguirre, La Banda, C.P. 71600 (CAPASITS Pinotepa Nacional)',
     telefono: null,
     horario: 'Lunes a Viernes de 08:00 a 15:00 Hrs. (Horario no reconfirmado; consultar al 951 502 2200)',
@@ -311,7 +297,6 @@ export const CLINICAS_DEMO = [
     nombre: 'CAPASITS Salina Cruz',
     entidad_federativa: 'Oaxaca',
     municipio: 'Salina Cruz',
-    nivel_atencion: null,
     direccion: 'La Brecha, Col. Jardines, C.P. 70614 (CAPASITS Salina Cruz)',
     telefono: null,
     horario: 'Lunes a Viernes de 08:00 a 14:00 Hrs. (Horario no reconfirmado; consultar al 951 502 2200)',
@@ -332,7 +317,6 @@ export const CLINICAS_DEMO = [
     nombre: 'CEJUM Istmo – Juchitán de Zaragoza',
     entidad_federativa: 'Oaxaca',
     municipio: 'Juchitán de Zaragoza',
-    nivel_atencion: null,
     direccion: 'Carretera Juchitán–Ixtepec km 1.3, Planta Impregnadora, C.P. 70050 (CEJUM Istmo)',
     telefono: null,
     horario: 'Lunes a Viernes 09:00–17:00 Hrs. (Pendiente confirmar horario para pruebas)',
@@ -353,7 +337,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Punto Fijo de Detección – Puerto Ángel (San Pedro Pochutla)',
     entidad_federativa: 'Oaxaca',
     municipio: 'San Pedro Pochutla (Puerto Ángel)',
-    nivel_atencion: null,
     direccion: 'Calle José Vasconcelos s/n, Puerto Ángel',
     telefono: null,
     horario: 'Lunes a Viernes de 09:00 a 16:00 Hrs.',
@@ -374,7 +357,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Dirección de Salud – Santa María Huatulco',
     entidad_federativa: 'Oaxaca',
     municipio: 'Santa María Huatulco',
-    nivel_atencion: null,
     direccion: 'Galeana 238, Centro de la Población, C.P. 70980 (Dirección de Salud)',
     telefono: null,
     horario: 'L-V 08:00–15:00 hrs; Sábados 08:00–12:00 hrs. (Confirmar vigencia de horario)',
@@ -395,7 +377,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Salud Digna – Clínica Oaxaca Centro',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: null,
     direccion: 'Calle Aldama No. 105 (entre Miguel Cabrera y Bustamante), Col. Centro, C.P. 68000 (Salud Digna – Clínica Oaxaca Centro)',
     telefono: null,
     horario: 'L-V 06:00–19:00; S 06:00–17:00; D 06:00–14:00 (Orientativo).',
@@ -416,7 +397,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Salud Digna – Clínica Oaxaca Av. Universidad',
     entidad_federativa: 'Oaxaca',
     municipio: 'Santa Cruz Xoxocotlán',
-    nivel_atencion: null,
     direccion: 'Av. Universidad No. 200, Ex Hacienda Candiani, C.P. 71233 (Salud Digna – Clínica Oaxaca Av. Universidad)',
     telefono: null,
     horario: 'L-V 07:00–18:00; S 07:00–17:00; D 07:00–14:00 (Orientativo).',
@@ -437,7 +417,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Laboratorio Médico del Chopo – Sucursal Cadem Violetas',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: null,
     direccion: 'Calle Violetas No. 401 Local 13, Col. Reforma, C.P. 68050 (Laboratorio Médico del Chopo – Sucursal Cadem Violetas)',
     telefono: null,
     horario: 'L-V 06:00–19:00; S 07:00–15:00; D 08:00–14:00 (Orientativo).',
@@ -462,7 +441,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Clinica de la mujer UNEME-DEDICAM',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: 'Primer Nivel',
     direccion: 'Carretera Cristóbal Colón 214-A, en la 1a. Sección de Santa Rosa Panzacola, C.P. 68264, Oaxaca de Juárez, Oaxaca.',
     telefono: '951 132 2734',
     horario: 'De 08:00 a 15:30 horas de lunes a viernes',
@@ -486,7 +464,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Hospital General "Dr. Aurelio Valdivieso"',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: 'Segundo Nivel',
     direccion: 'Calz. Porfirio Díaz No. 400, Col. Reforma, 68050, Oaxaca de Juárez, Oaxaca.',
     telefono: 'Sin número',
     horario: 'Lunes a domingo las 24 horas',
@@ -507,7 +484,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Hospital General de Pinotepa "Dr. Espinoza Rueda"',
     entidad_federativa: 'Oaxaca',
     municipio: 'Santiago Pinotepa Nacional',
-    nivel_atencion: 'Segundo Nivel',
     direccion: 'Calle Segunda Nte. S/N, Col. La Banda, C.P. 71600, Pinotepa Nacional, Oaxaca.',
     telefono: '954 543 3477',
     horario: 'Lunes a domingo las 24 horas',
@@ -528,7 +504,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Hospital Básico Comunitario de Villa Sola de Vega',
     entidad_federativa: 'Oaxaca',
     municipio: 'Villa Sola de Vega',
-    nivel_atencion: 'Segundo Nivel',
     direccion: 'Paraque S/N, Col. Barrio Arriba CP 71410, Villa Sola de Vega, Oaxaca.',
     telefono: '95 157 40223',
     horario: 'Lunes a domingo las 24 horas',
@@ -549,7 +524,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Centro de Salud con Servicios Ampliados (CESSA) San Jacinto Amilpas',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: 'Primer Nivel',
     direccion: 'Ramón Rodríguez No 110, San Jacinto Amilpas, C.P. 68285, San Jacinto Amilpas, Oaxaca.',
     telefono: '951 228 1007',
     horario: 'Lunes a viernes de 08:00 a 20:00 horas',
@@ -570,7 +544,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Hospital de la Comunidad San Pedro Tapanatepec',
     entidad_federativa: 'Oaxaca',
     municipio: 'San Pedro Tapanatepec',
-    nivel_atencion: 'Segundo Nivel',
     direccion: 'Paraje Carretera Panamericana Kilómetro 925, Barrio las Hormigas C. P. 70180, San Pedro Tapanatepec, Oaxaca.',
     telefono: '994 721 8739',
     horario: 'Lunes a domingo las 24 horas',
@@ -591,7 +564,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Centro de Salud Col. Volcanes',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: 'Primer Nivel',
     direccion: 'Calle Soconuzco S/N esquina con Cofre de perote, Col. Volcanes, Oaxaca de Juárez',
     telefono: '951515555',
     horario: 'Lunes a domingo de 08:00 a 20 horas',
@@ -615,7 +587,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Centro de Salud Urbano Col Estrella',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: 'Segundo Nivel',
     direccion: 'Dr. Gilberto Bolaños Cacho No.102, Barrio de Xochimilco C.P. 68040, Oaxaca de Juárez, Oaxaca.',
     telefono: '951 515 1885 y 951 513 7644',
     horario: 'Lunes a viernes de 08:00 a 20:00 horas',
@@ -636,7 +607,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Centro de Salud No. 1 "Dr. Manuel Martinez Soto"',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: 'Primer Nivel',
     direccion: 'Mina No. 418, Col. Centro C.P. 68000, Oaxaca de Juárez, Oaxaca.',
     telefono: 'Sin número',
     horario: 'Lunes, Miercoles, Viernes de 07:00 a 19:00 hrs. Martes, Jueves, Domingo 24 hrs. Sabado 20hrs a 9:00 hrs Domingo',
@@ -657,7 +627,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Centro de Salud con Servicios Ampliados Tlalixtac de Cabrera',
     entidad_federativa: 'Oaxaca',
     municipio: 'Tlalixtac de Cabrera',
-    nivel_atencion: 'Primer Nivel',
     direccion: 'C. Cam, del Rancho No. 713, San Miguel 2da Sección, C.P. 68270, Tlalixtac de Cabrera, Oaxaca.',
     telefono: '529515032845',
     horario: 'Lunes a viernes de 08:00 a 15:00 horas',
@@ -681,7 +650,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Hospital General Tuxtepec',
     entidad_federativa: 'Oaxaca',
     municipio: 'San Juan Bautista Tuxtepec',
-    nivel_atencion: 'Segundo Nivel',
     direccion: 'Sebastián Ortiz 310, María Luisa, 68310 San Juan Bautista Tuxtepec, Oax.',
     telefono: '287 875 0023',
     horario: 'Abierto las 24 horas',
@@ -705,7 +673,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Centro de Salud Colonia Vicente Guerrero',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: 'Primer Nivel',
     direccion: 'Sector Morelo Calle 15 de septiembre n/n C.P. 71253, Col. Volcanes, Oaxaca, Oaxaca.',
     telefono: '951 515 1555',
     horario: 'Lunes a vienes 08:00 a 16:00 horas, sábado y domingo de 08:00 a 20:00 horas',
@@ -726,7 +693,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Hospital General de Huajuapan "Pilar Sánchez Villavicencio"',
     entidad_federativa: 'Oaxaca',
     municipio: 'Heroica Ciudad de Huajuapan de León',
-    nivel_atencion: 'Segundo Nivel',
     direccion: 'Avenida Venustiano Carranza No. 64, Col. Altavista de Juárez, Huajuapan de León, Oaxaca.',
     telefono: 'Sin número',
     horario: 'Lunes a viernes de 08:00 a 14:30 horas',
@@ -747,7 +713,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Centro Especializado para la Atención de la Violencia Familiar, Sexual y de Género (CEPAVI)',
     entidad_federativa: 'Oaxaca',
     municipio: 'Tlacolula de Matamoros',
-    nivel_atencion: 'Primer Nivel',
     direccion: 'Calle Manuel Ruiz, No. 75, Tlacolula de Matamoros, C.P. 70406, Oaxaca.',
     telefono: '951 218 7482 / 951 261 2422',
     horario: 'Lunes a viernes de 08:00 a 15:00 horas',
@@ -771,7 +736,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Clínica de Medicina Familiar Salina Cruz',
     entidad_federativa: 'Oaxaca',
     municipio: 'Salina Cruz',
-    nivel_atencion: 'ISSSTE',
     direccion: 'Frontera 25, Barrio Nuevo, C.P. 70600 (Confirmar ubicación operativa, registro previo difería en número)',
     telefono: 'Línea general ISSSTE: 55 4000 1000',
     horario: 'Lunes a viernes de 07:00 a 20:00 hrs.',
@@ -792,7 +756,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Hospital Regional Pdte. Benito Juárez',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: 'Tercer Nivel - ISSSTE',
     direccion: 'Dr. Gerardo Valera N° 617 Fracc. Falda del Cerro del Crestón C.P. 68040',
     telefono: 'Línea general ISSSTE: 55 4000 1000',
     horario: 'Todos los días 24 horas',
@@ -817,7 +780,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Hospital General de Zona - UMAA No. 1 ("Dr. Demetrio Mayoral Pardo")',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: 'IMSS Ordinario',
     direccion: 'Calz. Héroes de Chapultepec 621, Col. Oaxaca Centro, C.P. 68000 (Acceso por Urgencias Tocoquirúrgicas)',
     telefono: 'WhatsApp IMSS: 55 4595 0448 (Tel. previo 951 515 2033 no reconfirmado)',
     horario: 'Lunes a domingo de 07:00 a 19:00 hrs.',
@@ -838,7 +800,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Fundación MSI Marie Stopes – Clínica Oaxaca',
     entidad_federativa: 'Oaxaca',
     municipio: 'Oaxaca de Juárez',
-    nivel_atencion: 'Comunitario / Social',
     direccion: 'Calle Emiliano Zapata No. 519, Col. Reforma, C.P. 68050, Oaxaca de Juárez.',
     telefono: '55 5543 0000',
     horario: 'Citas L-D 07:00–22:00. Horario presencial: confirmar al agendar.',
@@ -859,7 +820,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Clínica Médica Libertad Oaxaca',
     entidad_federativa: 'Oaxaca',
     municipio: 'Santa Cruz Xoxocotlán',
-    nivel_atencion: 'Privado',
     direccion: 'Av. Universidad No. 100, Torre Médica Universidad, Local D, Int. 6, Exhacienda Candiani, C.P. 68130.',
     telefono: '951 288 0260',
     horario: 'L-V 08:00-16:00 Hrs.',
@@ -880,7 +840,6 @@ export const CLINICAS_DEMO = [
     nombre: 'Centro de Servicios Médicos Mexfam Ixtaltepec',
     entidad_federativa: 'Oaxaca',
     municipio: 'Asunción Ixtaltepec',
-    nivel_atencion: 'Comunitario / Social',
     direccion: 'Carretera Juchitán - Ixtepec Km. 7.5, C.P. 70140, Asunción Ixtaltepec.',
     telefono: '971 712 4061 (Ixtaltepec) / 55 5487 0030 (Central)',
     horario: 'No localizado; confirmar por teléfono.',
@@ -921,7 +880,7 @@ function inferirModalidadHorario(horarioTexto = '') {
 
 /**
  * Normaliza y unifica una lista de clínicas evitando duplicar sedes entre categorías
- * y sin inventar datos faltantes (dirección, teléfono, nivel_atencion, correo_contacto, etc.).
+ * y sin inventar datos faltantes (dirección, teléfono, correo_contacto, etc.).
  *
  * @param {Array<Object>} lista - Registros de clínicas crudos (API o demostración).
  * @returns {Array<Object>} Lista de clínicas sin duplicados por sede.
@@ -965,7 +924,6 @@ export function normalizarYUnificarClinicas(lista = []) {
         subtitulo_region: item.subtitulo_region || (municipioLimpio ? `${municipioLimpio} · Oaxaca` : 'Oaxaca'),
         etiqueta_categoria: item.etiqueta_categoria || 'DETECCIÓN DE ITS',
         entidad_federativa: item.entidad_federativa || 'Oaxaca',
-        nivel_atencion: item.nivel_atencion ?? null,
         tipo_institucion: item.tipo_institucion ?? null,
         municipio: municipioLimpio,
         municipio_clave: item.municipio_clave ?? null,
@@ -1000,7 +958,6 @@ export function normalizarYUnificarClinicas(lista = []) {
       if (!existente.direccion && item.direccion) existente.direccion = item.direccion;
       if (!existente.telefono && item.telefono) existente.telefono = item.telefono;
       if (!existente.horario && item.horario) existente.horario = item.horario;
-      if (!existente.nivel_atencion && item.nivel_atencion) existente.nivel_atencion = item.nivel_atencion;
       if (!existente.requisitos && item.requisitos) existente.requisitos = item.requisitos;
       if (existente.latitud === null && typeof item.latitud === 'number') {
         existente.latitud = item.latitud;

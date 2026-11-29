@@ -35,12 +35,11 @@ import '../../styles/Inicio.css';
  *
  * Donde conviven:
  * - Buscador y filtros basados estrictamente en las columnas de la matriz oficial de Filtración:
- *   1. Búsqueda libre (Unidad de Salud, Municipio, Dirección, Nivel de Atención o Servicios).
+  *   1. Búsqueda libre (Unidad de Salud, Municipio, Dirección o Servicios).
  *   2. Pestaña / Servicio (Todos, ITS, Aborto, Ambos).
  *   3. Municipio (columna Municipio).
  *   4. Horario (Cualquier horario, 24 horas, Fines de semana, Lunes a Viernes).
- *   5. Nivel de Atención (columna Nivel de Atención: Primer Nivel, Segundo Nivel, Tercer Nivel - ISSSTE, IMSS Ordinario, ISSSTE, Comunitario / Social, Privado, Sin nivel especificado).
- * - Listado de tarjetas resumidas con Unidad de Salud, Municipio, Dirección, Servicios, Horario y Nivel de Atención.
+  * - Listado de tarjetas resumidas con Unidad de Salud, Municipio, Dirección, Servicios y Horario.
  * - Espacio y contrato de propiedades para el mapa de Jonathan (EspacioMapa).
  * - Al pulsar "Ver detalles" en cualquier tarjeta, muestra la ventana DetalleCentro.
  */
@@ -67,7 +66,6 @@ export default function MapaCentros({
   const [filtroServicio, setFiltroServicio] = useState('todos');
   const [filtroMunicipio, setFiltroMunicipio] = useState('todos');
   const [filtroHorario, setFiltroHorario] = useState('todos');
-  const [filtroNivel, setFiltroNivel] = useState('todos');
   const [soloFavoritos, setSoloFavoritos] = useState(false);
   const [modoVista, setModoVista] = useState('combinada');
   const [esMovilMapa, setEsMovilMapa] = useState(detectarVistaMovilMapa);
@@ -275,22 +273,11 @@ export default function MapaCentros({
         return false;
       }
 
-      if (filtroNivel !== 'todos') {
-        if (filtroNivel === 'sin-especificar') {
-          if (c.nivel_atencion) return false;
-        } else if (
-          (c.nivel_atencion || '').toLowerCase() !== filtroNivel.toLowerCase()
-        ) {
-          return false;
-        }
-      }
-
       if (!busqueda) return true;
 
       const enNombre = normalizarMunicipio(c.nombre).includes(busqueda);
       const enMunicipio = normalizarMunicipio(c.municipio).includes(busqueda);
       const enDireccion = normalizarMunicipio(c.direccion).includes(busqueda);
-      const enNivel = (c.nivel_atencion || '').toLowerCase().includes(busqueda);
       const enServiciosTexto = (c.servicios_texto || '').toLowerCase().includes(busqueda);
       const enServicios =
         Array.isArray(c.servicios) &&
@@ -300,12 +287,11 @@ export default function MapaCentros({
         enNombre ||
         enMunicipio ||
         enDireccion ||
-        enNivel ||
         enServiciosTexto ||
         enServicios
       );
     });
-  }, [clinicasCatalogo, terminoBusqueda, filtroServicio, filtroMunicipio, filtroHorario, filtroNivel, soloFavoritos, favoritosIds]);
+  }, [clinicasCatalogo, terminoBusqueda, filtroServicio, filtroMunicipio, filtroHorario, soloFavoritos, favoritosIds]);
 
   const clinicaActiva = useMemo(
     () =>
@@ -316,7 +302,7 @@ export default function MapaCentros({
   );
 
   // Reinicia automáticamente la paginación cuando cambian los filtros o el origen del catálogo.
-  const claveFiltros = `${terminoBusqueda}|${filtroServicio}|${filtroMunicipio}|${filtroHorario}|${filtroNivel}|${soloFavoritos}|${modoCercanas}|${clinicasCatalogo.length}`;
+  const claveFiltros = `${terminoBusqueda}|${filtroServicio}|${filtroMunicipio}|${filtroHorario}|${soloFavoritos}|${modoCercanas}|${clinicasCatalogo.length}`;
   const paginaMovil = paginacionEstado.clave === claveFiltros ? paginacionEstado.pagina : 1;
 
   const totalPaginasMovil = Math.max(
@@ -353,7 +339,6 @@ export default function MapaCentros({
     setFiltroServicio('todos');
     setFiltroMunicipio('todos');
     setFiltroHorario('todos');
-    setFiltroNivel('todos');
     setSoloFavoritos(false);
     setPaginacionEstado({ clave: '', pagina: 1 });
   };
@@ -488,24 +473,6 @@ export default function MapaCentros({
               </div>
 
               <div className="mapa-filter-right-group">
-                <FiltroDesplegable
-                  value={filtroNivel}
-                  onChange={setFiltroNivel}
-                  ariaLabel="Filtrar por nivel de atención"
-                  className="mapa-select-cost"
-                  options={[
-                    { value: 'todos', label: 'Cualquier nivel de atención' },
-                    { value: 'Primer Nivel', label: 'Primer Nivel' },
-                    { value: 'Segundo Nivel', label: 'Segundo Nivel' },
-                    { value: 'Tercer Nivel - ISSSTE', label: 'Tercer Nivel - ISSSTE' },
-                    { value: 'IMSS Ordinario', label: 'IMSS Ordinario' },
-                    { value: 'ISSSTE', label: 'ISSSTE' },
-                    { value: 'Comunitario / Social', label: 'Comunitario / Social' },
-                    { value: 'Privado', label: 'Privado' },
-                    { value: 'sin-especificar', label: 'Sin nivel especificado (Puntos fijos)' },
-                  ]}
-                />
-
                 <button
                   type="button"
                   onClick={limpiarFiltros}

@@ -1646,7 +1646,7 @@ function MapaCentrosAdmin({ sesion, onSalir }) {
   function recargar() { setCargando(true); setRecarga((v) => v + 1) }
 
   return <>
-    <Encabezado titulo="Mapa de centros" descripcion="Supervisión geográfica con filtros por servicio, municipio, horario, nivel de atención y modos de vista." onSalir={onSalir}
+    <Encabezado titulo="Mapa de centros" descripcion="Supervisión geográfica con filtros por servicio, municipio, horario y modos de vista." onSalir={onSalir}
       acciones={<button type="button" className="admin-btn admin-btn--outline" onClick={recargar} disabled={cargando}><RefreshCw size={17} />Actualizar</button>} />
     <div className="admin-cuerpo">
       {error ? (

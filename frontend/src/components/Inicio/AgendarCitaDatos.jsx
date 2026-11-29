@@ -26,19 +26,14 @@ import { consultarEspaciosClinica, solicitarCita } from '../../api/auth.js';
 import { validarEmail, validarTelefono, normalizarTelefono, MENSAJE_TELEFONO } from '../../utils/validaciones.js';
 import CampoTelefono from '../CampoTelefono.jsx';
 import { leerPerfilLocal, guardarPerfilLocal } from '../../utils/perfilLocal.js';
-import { formatearHorariosResumen } from '../../utils/comparacionFicha.js';
+import { horarioCentro } from '../../utils/centros.js';
+import FolioCita from '../Citas/FolioCita.jsx';
 import '../../styles/Inicio.css';
 
 import { NOMBRE_MIN, NOMBRE_MAX, NOMBRE_MIN as APELLIDOS_MIN, APELLIDOS_MAX, REGEX_NOMBRE as REGEX_SOLO_LETRAS, limpiarTextoNombre } from '../../utils/nombres.mjs';
 
 function formatearHorarioDeCentro(clinica) {
-  if (typeof clinica?.horario === 'string' && clinica.horario.trim()) {
-    return clinica.horario.trim();
-  }
-  if (Array.isArray(clinica?.horarios) && clinica.horarios.length > 0) {
-    return formatearHorariosResumen(clinica.horarios);
-  }
-  return 'Consultar disponibilidad en el Paso 2';
+  return horarioCentro(clinica);
 }
 
 function obtenerRequisitosDeCentro(_clinica, servicioSeleccionado) {
@@ -1042,7 +1037,7 @@ export default function AgendarCitaDatos({
                       <span className="agendar-form-step-label">PASO 3 DE 3</span>
                       <h2 id="agendar-form-heading" className="agendar-form-title">
                         {citaRegistrada
-                          ? `¡Tu cita se pidió correctamente! · Folio ${citaRegistrada.id_cita}`
+                          ? '¡Tu cita se pidió correctamente!'
                           : 'Resumen y confirmación de tu cita'}
                       </h2>
                       <p className="agendar-form-subtitle">
@@ -1062,9 +1057,10 @@ export default function AgendarCitaDatos({
                               '¡La cita se pidió correctamente!'}
                           </strong>
                           <p style={{ margin: '2px 0 0', fontSize: '13px', color: '#414845' }}>
-                            Folio de cita: <code>{citaRegistrada.id_cita}</code> · Estado:{' '}
+                            Estado:{' '}
                             <strong>{citaRegistrada.estado}</strong>
                           </p>
+                          <FolioCita cita={citaRegistrada} />
                         </div>
                       </div>
                     )}
