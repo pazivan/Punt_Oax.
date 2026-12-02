@@ -10,6 +10,10 @@
     "test": "node --test tests/*.test.mjs",
     "test:qa:browser": "playwright test --config playwright.qa.config.mjs",
     "test:google:browser": "playwright test --config playwright.google.config.mjs",
+    "test:agenda:browser": "playwright test --config playwright.agenda.config.mjs",
+    "test:requisitos:browser": "playwright test --config playwright.requisitos.config.mjs",
+    "test:revision:browser": "playwright test --config playwright.requisitos.config.mjs",
+    "test:asistente:browser": "playwright test --config playwright.asistente.config.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

@@ -1,0 +1,134 @@
+.revision-campos,
+.revision-documentos-campos {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  width: 100%;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  box-sizing: border-box;
+}
+
+.revision-campos--revisados,
+.fuentes-clinica.fuentes-clinica--revision,
+.ficha-section.revision-respaldos {
+  padding: 20px;
+  border: 1px solid #d8bc83;
+  border-radius: 12px;
+}
+
+.revision-campos--revisados,
+.revision-respaldos {
+  margin-top: 20px;
+}
+
+.revision-campos--revisados > .panel-clinica-section-title-wrap {
+  padding-top: 0;
+  min-height: 0;
+}
+
+.revision-aviso {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  width: 100%;
+  min-width: 0;
+  padding: 14px 16px;
+  border: 1px solid #d8bc83;
+  border-left-width: 4px;
+  border-radius: 8px;
+  box-sizing: border-box;
+  background: #fff8e9;
+  color: #69480c;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.revision-aviso > svg {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.revision-aviso > div {
+  min-width: 0;
+}
+
+.revision-aviso-etiqueta {
+  display: block;
+  font-size: 14px;
+}
+
+.revision-aviso > div > p {
+  margin: 5px 0 0;
+  color: inherit;
+  font-size: 14px;
+}
+
+.revision-aviso--directo {
+  margin: 12px 0 16px;
+  border-color: #9bbfae;
+  background: #edf7f1;
+  color: #1f4e3d;
+}
+
+.revision-documentos-campos {
+  margin-top: 16px;
+  gap: 12px;
+}
+
+.revision-costos {
+  margin: 16px 0;
+}
+
+.revision-documento {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #d5ddd8;
+  border-radius: 8px;
+  overflow-wrap: anywhere;
+}
+
+.revision-documento .ficha-check-row {
+  min-width: 0;
+}
+
+.revision-documentos-campos input[type="file"] {
+  max-width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 720px) {
+  .revision-campos--revisados,
+  .fuentes-clinica.fuentes-clinica--revision,
+  .ficha-section.revision-respaldos {
+    padding: 12px;
+  }
+
+  .revision-aviso {
+    gap: 8px;
+    padding: 12px;
+  }
+
+  .revision-campos input:not([type="checkbox"]),
+  .revision-campos textarea,
+  .revision-campos select {
+    font-size: 16px;
+  }
+
+  .revision-campos button,
+  .revision-campos .ficha-time-option-check,
+  .revision-documentos-campos .ficha-check-row {
+    min-height: 44px;
+  }
+
+  .revision-documentos-campos button {
+    width: 100%;
+    white-space: normal;
+  }
+}

@@ -297,6 +297,22 @@
   line-height: 1.45;
 }
 
+.ficha-requisitos {
+  margin-top: 16px;
+  min-width: 0;
+}
+
+.ficha-requisitos .ficha-textarea {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 720px) {
+  .ficha-requisitos textarea {
+    font-size: 16px;
+  }
+}
+
 /* Errores por campo: el mensaje vive junto al dato y el borde lo identifica. */
 .ficha-field-error {
   margin: 2px 0 0;

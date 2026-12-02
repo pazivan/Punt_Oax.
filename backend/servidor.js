@@ -48,7 +48,7 @@ const app = express();
 const PUERTO = process.env.PORT || 3000;
 
 // Confía únicamente en proxies locales/internos (nginx/Docker) para obtener req.ip real sin permitir suplantación externa.
-app.set("trust proxy", "loopback, linklocal, uniquelocal");
+app.set("trust proxy", process.env.TRUST_PROXY || "loopback, linklocal, uniquelocal");
 app.use(cors());
 app.use(express.json());
 app.get("/api/municipios", (_req, res) => res.json({ ...fuenteMunicipios, municipios }));
@@ -128,8 +128,19 @@ function validarServicios(valor, { permitirVacio }) {
     if (!permitirVacio && !detalleLimpio) {
       return { error: "Describe específicamente los servicios de cada área seleccionada." };
     }
+    const servicio = { categoria: item.categoria, detalle: detalleLimpio || null };
+    if (Object.hasOwn(item, "requisitos")) {
+      if (item.requisitos !== null && typeof item.requisitos !== "string") {
+        return { error: "Los requisitos de cada servicio deben ser texto." };
+      }
+      const requisitos = item.requisitos?.trim() || null;
+      if (requisitos && requisitos.length > 2000) {
+        return { error: "Los requisitos de cada servicio no pueden superar los 2000 caracteres." };
+      }
+      servicio.requisitos = requisitos;
+    }
     categorias.add(item.categoria);
-    servicios.push({ categoria: item.categoria, detalle: detalleLimpio || null });
+    servicios.push(servicio);
   }
   return { servicios };
 }
@@ -322,8 +333,9 @@ async function cargarFicha(idClinica, db = pool) {
   );
   if (!clinicaResultado.rows.length) return null;
 
-  const [solicitudResultado, serviciosResultado, horariosResultado, documentosResultado] = await Promise.all([
-    db.query(
+  // db puede ser un cliente transaccional: no ejecutar consultas simultáneas
+  // sobre él (pg@9 dejará de admitirlo). El pool también admite esta secuencia.
+  const solicitudResultado = await db.query(
       `SELECT id_solicitud, estado, fecha_solicitud, fecha_resolucion, observaciones,
               tipo_solicitud, motivo, campos_modificados,
               datos_ficha->'ubicacion_solicitada' AS ubicacion_solicitada
@@ -332,16 +344,17 @@ async function cargarFicha(idClinica, db = pool) {
        ORDER BY fecha_solicitud DESC
        LIMIT 1`,
       [idClinica]
-    ),
-    db.query(
-      `SELECT s.id_servicio, s.categoria, s.nombre, cs.detalle_servicio
+    );
+  const serviciosResultado = await db.query(
+      `SELECT s.id_servicio, s.categoria, s.nombre, cs.detalle_servicio, cs.requisitos,
+              cs.costo, cs.costo_texto, cs.requiere_cita
        FROM clinicas_servicios cs
        JOIN servicios s ON s.id_servicio = cs.id_servicio
        WHERE cs.id_clinica = $1 AND cs.activo = TRUE AND s.activo = TRUE
        ORDER BY s.nombre`,
       [idClinica]
-    ),
-    db.query(
+    );
+  const horariosResultado = await db.query(
       `SELECT dia_semana, to_char(hora_apertura, 'HH24:MI') AS apertura,
          to_char(hora_cierre, 'HH24:MI') AS cierre,
          es_24_horas, cruza_medianoche
@@ -349,17 +362,18 @@ async function cargarFicha(idClinica, db = pool) {
        WHERE id_clinica = $1
        ORDER BY dia_semana, hora_apertura`,
       [idClinica]
-    ),
-    db.query(
-      `SELECT id_documento, nombre_original, mime, tamano_bytes, fecha_carga
+    );
+  const documentosResultado = await db.query(
+      `SELECT id_documento, nombre_original, mime, tamano_bytes, fecha_carga, vigente, propuesto
        FROM clinicas_documentos
        WHERE id_clinica = $1
        ORDER BY fecha_carga`,
       [idClinica]
-    ),
-  ]);
+    );
 
   const clinica = clinicaResultado.rows[0];
+  const publicada = ["aprobada", "suspendida"].includes(clinica.estado_publicacion);
+  const documentosVigentes = documentosResultado.rows.filter(d => !publicada || d.vigente);
   const latitud = clinica.latitud == null ? null : Number(clinica.latitud);
   const longitud = clinica.longitud == null ? null : Number(clinica.longitud);
   clinica.latitud = latitud;
@@ -375,7 +389,7 @@ async function cargarFicha(idClinica, db = pool) {
     clinica,
     serviciosResultado.rows,
     horariosResultado.rows,
-    documentosResultado.rows
+    documentosVigentes
   );
   const puedeEditar = !pendiente && !["aprobada", "suspendida"].includes(clinica.estado_publicacion);
   let estadoFicha = "incompleta";
@@ -394,7 +408,8 @@ async function cargarFicha(idClinica, db = pool) {
     faltantes,
     servicios: serviciosResultado.rows,
     horarios: horariosResultado.rows,
-    documentos: documentosResultado.rows,
+    documentos: documentosVigentes,
+    documentos_borrador: publicada ? documentosResultado.rows.filter(d => !d.vigente && d.propuesto) : [],
     postulacion,
     ubicacion_pendiente: ubicacionPendiente,
   };
@@ -452,11 +467,12 @@ async function guardarServicios(client, idClinica, servicios) {
     ).id_servicio;
     idsSeleccionados.push(idServicio);
     await client.query(
-      `INSERT INTO clinicas_servicios (id_clinica, id_servicio, detalle_servicio)
-       VALUES ($1, $2, $3)
+      `INSERT INTO clinicas_servicios (id_clinica, id_servicio, detalle_servicio, requisitos)
+       VALUES ($1, $2, $3, $4)
        ON CONFLICT (id_clinica, id_servicio)
-       DO UPDATE SET detalle_servicio = EXCLUDED.detalle_servicio, activo = TRUE`,
-      [idClinica, idServicio, servicio.detalle]
+       DO UPDATE SET detalle_servicio = EXCLUDED.detalle_servicio, activo = TRUE,
+         requisitos = CASE WHEN $5::boolean THEN EXCLUDED.requisitos ELSE clinicas_servicios.requisitos END`,
+       [idClinica, idServicio, servicio.detalle, servicio.requisitos ?? null, Object.hasOwn(servicio, "requisitos")]
     );
   }
   if (idsSeleccionados.length) {
@@ -707,20 +723,21 @@ app.post(
         "SELECT 1 FROM solicitudes_clinicas WHERE id_clinica = $1 AND estado = 'pendiente' LIMIT 1",
         [req.usuario.id]
       );
-      if (pendientes.length || ["aprobada", "suspendida"].includes(rows[0].estado_publicacion)) {
+      if (pendientes.length || rows[0].estado_publicacion === "suspendida") {
         await client.query("ROLLBACK");
         return res.status(409).json({
-          error: "No se pueden agregar documentos mientras la postulación esté pendiente o la clínica ya esté publicada.",
+          error: "No se pueden agregar documentos mientras exista una solicitud pendiente o la clínica esté suspendida.",
         });
       }
       const { rows: existentes } = await client.query(
-        "SELECT COUNT(*)::int AS total FROM clinicas_documentos WHERE id_clinica = $1",
-        [req.usuario.id]
+        `SELECT COUNT(*)::int AS total FROM clinicas_documentos
+         WHERE id_clinica = $1 AND ($2::boolean = FALSE OR propuesto = TRUE)`,
+        [req.usuario.id, rows[0].estado_publicacion === "aprobada"]
       );
       if (existentes[0].total + req.files.length > MAX_DOCUMENTOS) {
         await client.query("ROLLBACK");
         return res.status(400).json({
-          error: `Puedes adjuntar hasta ${MAX_DOCUMENTOS} documentos en total.`,
+          error: `Puedes adjuntar hasta ${MAX_DOCUMENTOS} documentos por lote de respaldo.`,
         });
       }
 
@@ -732,10 +749,11 @@ app.post(
         archivosGuardados.push(ruta);
         await client.query(
           `INSERT INTO clinicas_documentos
-            (id_clinica, clave_almacenamiento, nombre_original, mime, tamano_bytes, sha256)
-           VALUES ($1, $2, $3, $4, $5, $6)`,
+             (id_clinica, clave_almacenamiento, nombre_original, mime, tamano_bytes, sha256, vigente, propuesto)
+            VALUES ($1, $2, $3, $4, $5, $6, $7, NOT $7)`,
           [req.usuario.id, clave, path.basename(archivo.originalname), archivo.mimetype,
-            archivo.size, createHash("sha256").update(archivo.buffer).digest("hex")]
+            archivo.size, createHash("sha256").update(archivo.buffer).digest("hex"),
+            rows[0].estado_publicacion !== "aprobada"]
         );
       }
       // Preparar la respuesta antes del commit: una lectura fallida todavía
@@ -788,6 +806,16 @@ app.delete(
         "SELECT 1 FROM solicitudes_clinicas WHERE id_clinica = $1 AND estado = 'pendiente' LIMIT 1",
         [req.usuario.id]
       );
+      if (!pendientes.length && rows[0].estado_publicacion === "aprobada") {
+        const retirado = await client.query(`UPDATE clinicas_documentos SET propuesto=FALSE
+          WHERE id_documento=$1 AND id_clinica=$2 AND NOT vigente AND propuesto
+          RETURNING id_documento`, [id, req.usuario.id]);
+        await client.query("COMMIT");
+        return res.status(retirado.rows.length ? 200 : 409).json({
+          mensaje: retirado.rows.length ? "Archivo propuesto retirado; el historial privado se conserva." : undefined,
+          error: retirado.rows.length ? undefined : "Para retirar un documento vigente debes solicitar una revisión.",
+        });
+      }
       if (pendientes.length || ["aprobada", "suspendida"].includes(rows[0].estado_publicacion)) {
         await client.query("ROLLBACK");
         return res.status(409).json({
@@ -946,6 +974,9 @@ app.post(
     if (!motivoRaw) {
       return res.status(400).json({ error: "El motivo de la solicitud es obligatorio." });
     }
+    if (motivoRaw.includes("\0")) {
+      return res.status(400).json({ error: "El motivo contiene caracteres no válidos." });
+    }
     if (motivoRaw.length > 500) {
       return res.status(400).json({ error: "El motivo no puede superar los 500 caracteres." });
     }
@@ -1002,6 +1033,10 @@ app.post(
         horarios: ficha.horarios,
         documentos: ficha.documentos,
         tipo_solicitud: tipoSolicitud,
+        documentos_propuestos: Object.hasOwn(datosNuevos, "documentos_ids")
+          ? [...ficha.documentos, ...ficha.documentos_borrador]
+            .filter(d => datosNuevos.documentos_ids.includes(d.id_documento))
+          : ficha.documentos,
         motivo: motivoRaw,
         campos_modificados: cambios,
         datos_anteriores: datosAnteriores,

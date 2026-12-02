@@ -36,6 +36,7 @@ import EncabezadoClinica from './EncabezadoClinica.jsx'
 import PanelClinica from './PanelClinica.jsx'
 import SelectorUbicacionMapa from './SelectorUbicacionMapa.jsx'
 import EditorHorarios from './EditorHorarios.jsx'
+import RequisitosServicio from './RequisitosServicio.jsx'
 import HistorialSolicitudesClinica from './HistorialSolicitudesClinica.jsx'
 import { areasDesdeServicios } from '../../utils/servicios.mjs'
 
@@ -352,6 +353,8 @@ export default function FichaClinica({ sesion, onSalir }) {
       servicios: 'ficha-servicio-its',
       servicio_its: 'ficha-detalle-its',
       servicio_ile: 'ficha-detalle-ile',
+      requisitos_its: 'ficha-requisitos-its',
+      requisitos_ile: 'ficha-requisitos-ile',
       horarios: 'ficha-dia-0',
       documentos: 'ficha-archivos',
     }[campo] || (campo.startsWith('horario:') ? `ficha-apertura-${campo.split(':')[1]}` : null)
@@ -407,6 +410,18 @@ export default function FichaClinica({ sesion, onSalir }) {
       },
     }))
     limpiarErrores([`servicio_${categoria}`, 'servicios'])
+    setMensaje('')
+  }
+
+  const actualizarRequisitosServicio = (categoria, requisitos) => {
+    setForm(actual => ({
+      ...actual,
+      servicios: {
+        ...actual.servicios,
+        [categoria]: { ...actual.servicios[categoria], requisitos },
+      },
+    }))
+    limpiarError(`requisitos_${categoria}`)
     setMensaje('')
   }
 
@@ -885,23 +900,33 @@ export default function FichaClinica({ sesion, onSalir }) {
                         </span>
                       </label>
                       {valor.seleccionado && (
-                        <div className={`ficha-field ${errores[`servicio_${area.categoria}`] ? 'has-error' : ''}`}>
-                          <label htmlFor={`ficha-detalle-${area.categoria}`}>
-                            Servicios específicos que ofrece tu clínica *
-                          </label>
-                          <textarea
-                            id={`ficha-detalle-${area.categoria}`}
-                            className={`ficha-input ficha-textarea ${errores[`servicio_${area.categoria}`] ? 'is-invalid' : ''}`}
-                            maxLength={2000}
-                            rows={3}
-                            value={valor.detalle}
-                            aria-invalid={Boolean(errores[`servicio_${area.categoria}`])}
-                            aria-describedby={errores[`servicio_${area.categoria}`] ? idError(`servicio_${area.categoria}`) : undefined}
-                            onChange={(evento) => actualizarDetalleServicio(area.categoria, evento.target.value)}
-                            placeholder={area.ayuda}
+                        <>
+                          <div className={`ficha-field ${errores[`servicio_${area.categoria}`] ? 'has-error' : ''}`}>
+                            <label htmlFor={`ficha-detalle-${area.categoria}`}>
+                              Servicios específicos que ofrece tu clínica *
+                            </label>
+                            <textarea
+                              id={`ficha-detalle-${area.categoria}`}
+                              className={`ficha-input ficha-textarea ${errores[`servicio_${area.categoria}`] ? 'is-invalid' : ''}`}
+                              maxLength={2000}
+                              rows={3}
+                              value={valor.detalle}
+                              aria-invalid={Boolean(errores[`servicio_${area.categoria}`])}
+                              aria-describedby={errores[`servicio_${area.categoria}`] ? idError(`servicio_${area.categoria}`) : undefined}
+                              onChange={(evento) => actualizarDetalleServicio(area.categoria, evento.target.value)}
+                              placeholder={area.ayuda}
+                            />
+                            <ErrorCampo errores={errores} campo={`servicio_${area.categoria}`} />
+                          </div>
+                          <RequisitosServicio
+                            id={`ficha-requisitos-${area.categoria}`}
+                            categoria={area.categoria}
+                            valor={valor.requisitos}
+                            disabled={guardando || postulando}
+                            error={errores[`requisitos_${area.categoria}`]}
+                            onChange={requisitos => actualizarRequisitosServicio(area.categoria, requisitos)}
                           />
-                          <ErrorCampo errores={errores} campo={`servicio_${area.categoria}`} />
-                        </div>
+                        </>
                       )}
                     </div>
                   )

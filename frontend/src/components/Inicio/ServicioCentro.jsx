@@ -20,7 +20,7 @@ export default function ServicioCentro({ servicio }) {
       <dl className="detalle-servicio-datos">
         <div>
           <dt><ClipboardList size={16} aria-hidden="true" />Requisitos</dt>
-          <dd>{servicio.requisitos?.trim() || 'No registrados; confirma con el centro.'}</dd>
+          <dd style={{ whiteSpace: 'pre-line' }}>{servicio.requisitos?.trim() || 'No registrados; confirma con el centro.'}</dd>
         </div>
         <div>
           <dt><Coins size={16} aria-hidden="true" />Costo</dt>

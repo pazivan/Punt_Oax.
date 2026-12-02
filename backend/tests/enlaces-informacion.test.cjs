@@ -35,8 +35,8 @@ test("una postulación pendiente no puede alterar las fuentes revisadas", async 
   assert.ok(!cliente.consultas.some(({ sql }) => sql.includes("UPDATE clinicas")));
 });
 
-test("una clínica sin postulación pendiente guarda la URL normalizada", async () => {
-  const cliente = clienteFalso();
+test("un borrador sin postulación pendiente guarda la URL normalizada", async () => {
+  const cliente = clienteFalso({ estado: "borrador" });
   const r = await actualizarEnlacesInformacion(
     { connect: async () => cliente }, "clinica-1",
     { enlaces: [{ titulo: "  Fuente  ", url: "https://example.com" }] }
@@ -44,6 +44,17 @@ test("una clínica sin postulación pendiente guarda la URL normalizada", async 
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.enlaces, [{ titulo: "Fuente", url: "https://example.com/" }]);
   assert.ok(cliente.consultas.some(({ sql }) => sql === "COMMIT"));
+});
+
+test("las fuentes de clínicas publicadas no pueden saltarse la revisión", async () => {
+  for (const estado of ["aprobada", "suspendida"]) {
+    const cliente = clienteFalso({ estado });
+    const r = await actualizarEnlacesInformacion({ connect: async () => cliente },
+      "clinica-1", { enlaces: [{ titulo: "Fuente", url: "https://example.com" }] });
+    assert.equal(r.status, 409);
+    assert.equal(r.body.codigo, "REQUIERE_REVISION");
+    assert.ok(!cliente.consultas.some(({ sql }) => sql.includes("UPDATE clinicas")));
+  }
 });
 
 test("una clínica inexistente no crea fuentes", async () => {

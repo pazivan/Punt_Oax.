@@ -55,7 +55,14 @@ function registrarRutasGoogle(app, {
       if (!origenes.has(req.headers.origin) || req.get('X-Puntoax-Google') !== '1' || !req.is('application/json')) {
         throw fallo(403, 'GOOGLE_CSRF', 'Solicitud no permitida. Recarga la página e inténtalo de nuevo.');
       }
-      if (!await limiteIp(req, 'google')) throw fallo(429, 'GOOGLE_LIMITE', 'Demasiados intentos. Inténtalo más tarde.');
+      // Los desafíos y canjes cuentan, pero no comparten el límite de 20/h de
+      // recuperación por IP. Una red escolar tiene techo agregado y cada
+      // navegador un límite más estricto, sin sustituir nonce/CSRF/contraseña.
+      if (!await limiteIp(req, 'google_red') ||
+          cookieNavegador(req) && !await limiteIp(req, 'google_navegador', cookieNavegador(req))) {
+        res.set('Retry-After', '60');
+        throw fallo(429, 'GOOGLE_LIMITE', 'Demasiados intentos. Inténtalo más tarde.');
+      }
       await fn(req, res);
     } catch (error) {
       // Nunca registrar ID tokens, contraseñas ni respuestas del proveedor.

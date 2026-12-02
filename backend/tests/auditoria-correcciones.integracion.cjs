@@ -120,7 +120,7 @@ test("H08: rechazar solicitud histórica de ubicación conserva clínica aprobad
   assert.equal((await pool.query("SELECT ST_Y(ubicacion_geo::geometry) AS latitud FROM clinicas WHERE id_clinica=$1", [id])).rows[0].latitud, 17.06);
 });
 
-test("H04/H05: controladores reales de agenda publican nocturno y rechazan solapamiento", async () => {
+test("H04/H05: agenda quincenal nocturna evita solapamientos y permite gestionar cupos", async () => {
   const rutas = {};
   const fakeApp = Object.fromEntries(["get", "post", "put", "patch", "delete"].map((metodo) => [metodo, (ruta, ...handlers) => { rutas[`${metodo} ${ruta}`] = handlers.at(-1); }]));
   require("../agendaClinica").registrarRutasAgendaClinica(fakeApp, { pool, autenticarToken() {}, requerirRol: () => () => {} });
@@ -131,23 +131,37 @@ test("H04/H05: controladores reales de agenda publican nocturno y rechazan solap
   await rutas["put /api/clinicas/mi-agenda/horarios"]({ usuario: { id }, body: { horarios: Array.from({ length: 7 }, (_, dia_semana) => ({ dia_semana, apertura: "22:00", cierre: "06:00", cruza_medianoche: true })) } }, horarios);
   assert.equal(horarios.statusCode, 200, JSON.stringify(horarios.body));
   const fecha = (await pool.query("SELECT ((now() AT TIME ZONE 'America/Mexico_City')::date+2)::text f")).rows[0].f;
-  const publicar = async (hora) => {
-    const r = res();
-    await rutas["post /api/clinicas/mi-agenda/espacios"]({ usuario: { id }, body: { id_clinica_servicio: cs, fecha, hora } }, r);
-    return r;
-  };
-  const valido = await publicar("23:00");
-  assert.equal(valido.statusCode, 201, JSON.stringify(valido.body));
-  assert.equal((await publicar("23:30")).statusCode, 409);
-  assert.equal((await publicar("05:00")).statusCode, 201, "madrugada del turno anterior");
-  assert.equal((await publicar("05:30")).statusCode, 409, "la hora completa excede cierre");
-  assert.equal((await publicar("12:00")).statusCode, 409);
+  // Cupo heredado desalineado: el generador debe omitir las horas que lo pisan.
+  await pool.query(`INSERT INTO espacios_disponibles(id_clinica_servicio,fecha_hora_inicio)
+    VALUES($1,($2::date+'23:30'::time) AT TIME ZONE 'America/Mexico_City')`, [cs, fecha]);
+  const agenda = res();
+  await rutas["get /api/clinicas/mi-agenda"]({ usuario: { id } }, agenda);
+  assert.equal(agenda.statusCode, 200);
+  const quincena = agenda.body.servicios[0].generacion_quincenal;
+  const body = { id_clinica_servicio: cs, desde: quincena.desde, hasta: quincena.hasta, dias_semana: [0, 1, 2, 3, 4, 5, 6] };
+  const previa = res();
+  await rutas["post /api/clinicas/mi-agenda/generacion/previsualizar"]({ usuario: { id }, body }, previa);
+  assert.equal(previa.statusCode, 200);
+  assert.ok(previa.body.resumen.omitidos.solapados >= 2);
+  const publicada = res();
+  await rutas["post /api/clinicas/mi-agenda/generacion"]({ usuario: { id }, body: { ...body, huella: previa.body.huella } }, publicada);
+  assert.equal(publicada.statusCode, 201, JSON.stringify(publicada.body));
+  const valido = (await pool.query(`SELECT id_espacio FROM espacios_disponibles
+    WHERE id_clinica_servicio=$1 AND (fecha_hora_inicio AT TIME ZONE 'America/Mexico_City')::time='05:00'
+    AND fecha_hora_inicio>NOW() LIMIT 1`, [cs])).rows[0];
+  assert.ok(valido, "se publica la madrugada del turno anterior");
+  const choques = await pool.query(`SELECT 1 FROM espacios_disponibles a JOIN espacios_disponibles b
+    ON a.id_clinica_servicio=b.id_clinica_servicio AND a.id_espacio<b.id_espacio
+    AND a.fecha_hora_inicio < b.fecha_hora_inicio+INTERVAL '1 hour'
+    AND b.fecha_hora_inicio < a.fecha_hora_inicio+INTERVAL '1 hour'
+    WHERE a.id_clinica_servicio=$1`, [cs]);
+  assert.equal(choques.rows.length, 0);
   const lista = await listarEspaciosDisponibles(pool, id);
   assert.equal(lista.status, 200);
-  assert.ok(lista.body.espacios.some((s) => s.id_espacio === valido.body.id_espacio));
+  assert.ok(lista.body.espacios.some((s) => s.id_espacio === valido.id_espacio));
   const habilitado = res();
-  await pool.query("UPDATE espacios_disponibles SET habilitado=false WHERE id_espacio=$1", [valido.body.id_espacio]);
-  await rutas["patch /api/clinicas/mi-agenda/espacios/:id"]({ usuario: { id }, params: { id: valido.body.id_espacio }, body: { habilitado: true } }, habilitado);
+  await pool.query("UPDATE espacios_disponibles SET habilitado=false WHERE id_espacio=$1", [valido.id_espacio]);
+  await rutas["patch /api/clinicas/mi-agenda/espacios/:id"]({ usuario: { id }, params: { id: valido.id_espacio }, body: { habilitado: true } }, habilitado);
   assert.equal(habilitado.statusCode, 200, "reactivar cupo nocturno");
   const festivo = (await pool.query("INSERT INTO espacios_disponibles(id_clinica_servicio,fecha_hora_inicio,habilitado) VALUES($1,((EXTRACT(YEAR FROM now())::int+1)::text||'-12-25 23:00')::timestamp AT TIME ZONE 'America/Mexico_City',false) RETURNING id_espacio", [cs])).rows[0].id_espacio;
   const rechazo = res();

@@ -1,5 +1,8 @@
 const { validarCoordenadas } = require("./ubicacion");
 const { validarMunicipioEntrada } = require("../frontend/src/utils/municipios.mjs");
+const { REGLAS_CLINICA, REGLAS_SERVICIO } = require("./datosClinica");
+const { validarEnlacesInformacion } = require("./enlacesInformacion");
+const { esUuid } = require("./validacionesCitas");
 
 const ETIQUETAS_TIPO = {
   publica: "Institución pública",
@@ -43,6 +46,19 @@ function calcularCambiosRevisionServidor(fichaActual, body) {
 
   const clinica = fichaActual.clinica || {};
   const tiene = (campo) => Object.hasOwn(body, campo);
+  const registrar = (campo, etiqueta, anterior, nuevo, mostrar = v =>
+    v === null || v === undefined || v === "" ? "No especificado" : typeof v === "boolean" ? (v ? "Sí" : "No") : String(v)) => {
+    if (JSON.stringify(anterior) === JSON.stringify(nuevo)) return false;
+    cambios.push({ campo, etiqueta, valor_anterior: mostrar(anterior), valor_nuevo: mostrar(nuevo) });
+    return true;
+  };
+  const permitidos = new Set(["motivo", "nombre", "tipo_institucion", "municipio", "municipio_clave",
+    "localidad", "codigo_postal", "direccion", "latitud", "longitud", "ubicacion_maps_url",
+    "telefono", "correo_contacto", "sitio_web", "descripcion", "areas_servicio", "servicios",
+    "enlaces_informacion", "documentos_ids"]);
+  for (const campo of Object.keys(body)) {
+    if (!permitidos.has(campo)) errores[campo] = "Este campo no forma parte de una solicitud de actualización.";
+  }
 
   const revisarCampoTexto = (campo, etiqueta, max, validar, msgError, formateador = (v) => v || "No especificado") => {
     if (!tiene(campo)) return;
@@ -52,6 +68,9 @@ function calcularCambiosRevisionServidor(fichaActual, body) {
       return;
     }
     const nuevo = normalizarTexto(raw || "");
+    if (nuevo.includes("\0")) {
+      errores[campo] = "El texto contiene caracteres no válidos."; return;
+    }
     if (nuevo && nuevo.length > max) {
       errores[campo] = `No puede superar los ${max} caracteres.`;
       return;
@@ -107,6 +126,34 @@ function calcularCambiosRevisionServidor(fichaActual, body) {
   }
   revisarCampoTexto("codigo_postal", "Código postal", 5, (v) => /^\d{5}$/.test(v), "El código postal debe tener 5 dígitos.");
   revisarCampoTexto("direccion", "Dirección", 500);
+  revisarCampoTexto("localidad", "Localidad", 100);
+  const esUrl = valor => {
+    try {
+      const url = new URL(valor);
+      return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password;
+    } catch { return false; }
+  };
+  revisarCampoTexto("ubicacion_maps_url", "Enlace de Google Maps", 1000, esUrl,
+    "El enlace debe ser una URL http:// o https:// válida, sin credenciales.");
+  const etiquetasContacto = { telefono: "Teléfono público", correo_contacto: "Correo público",
+    sitio_web: "Sitio web", descripcion: "Descripción de la clínica" };
+  for (const [campo, regla] of Object.entries(REGLAS_CLINICA)) {
+    if (!tiene(campo)) continue;
+    const validado = regla(body[campo]);
+    if (validado.error) { errores[campo] = validado.error; continue; }
+    if (typeof validado.valor === "string" && validado.valor.includes("\0")) {
+      errores[campo] = "El texto contiene caracteres no válidos."; continue;
+    }
+    if (campo === "sitio_web" && validado.valor && !esUrl(validado.valor)) {
+      errores[campo] = "El sitio web no puede contener credenciales."; continue;
+    }
+    const base = regla(clinica[campo] ?? null);
+    const anterior = base.error ? clinica[campo] ?? null : base.valor;
+    if (registrar(campo, etiquetasContacto[campo], anterior, validado.valor)) {
+      datosAnteriores[campo] = anterior;
+      datosNuevos[campo] = validado.valor;
+    }
+  }
 
   let ubicacionSolicitada = null;
   if (tiene("latitud") || tiene("longitud")) {
@@ -136,7 +183,7 @@ function calcularCambiosRevisionServidor(fichaActual, body) {
 
   if (tiene("areas_servicio")) {
     if (!Array.isArray(body.areas_servicio) || body.areas_servicio.length === 0 ||
-        body.areas_servicio.some((c) => !Object.hasOwn(ETIQUETAS_AREA, c))) {
+        body.areas_servicio.some((c) => typeof c !== "string" || !Object.hasOwn(ETIQUETAS_AREA, c))) {
       errores.areas_servicio = "Selecciona al menos un área válida (ITS o ILE).";
     } else {
       const nuevasAreas = [...new Set(body.areas_servicio)].sort();
@@ -150,6 +197,100 @@ function calcularCambiosRevisionServidor(fichaActual, body) {
         });
         datosAnteriores.areas_servicio = actualesAreas;
         datosNuevos.areas_servicio = nuevasAreas;
+      }
+    }
+  }
+
+  if (tiene("servicios")) {
+    if (!Array.isArray(body.servicios) || body.servicios.length > 2) {
+      errores.servicios = "Envía los datos de ITS e ILE como una lista.";
+    } else {
+      const vistos = new Set();
+      const anteriores = [], nuevos = [];
+      const etiquetas = { detalle_servicio: "Detalle del servicio", requisitos: "Requisitos para acudir",
+        costo: "Costo", costo_texto: "Condiciones de cobro / gratuidad", requiere_cita: "Requiere cita previa" };
+      for (const item of body.servicios) {
+        if (!item || typeof item !== "object" || Array.isArray(item) ||
+            typeof item.categoria !== "string" || !Object.hasOwn(ETIQUETAS_AREA, item.categoria) || vistos.has(item.categoria)) {
+          errores.servicios = "No repitas áreas y selecciona únicamente ITS o ILE."; continue;
+        }
+        vistos.add(item.categoria);
+        const actual = (fichaActual.servicios || []).find(s =>
+          String(s.categoria).toLowerCase() === item.categoria &&
+          (!item.id_servicio || s.id_servicio === item.id_servicio));
+        const areasSolicitadas = Array.isArray(body.areas_servicio) ? body.areas_servicio : [];
+        if ((item.id_servicio && (!esUuid(item.id_servicio) || !actual)) ||
+            (!actual && !areasSolicitadas.includes(item.categoria))) {
+          errores.servicios = "El servicio no pertenece a tu clínica ni al área solicitada."; continue;
+        }
+        if (Array.isArray(body.areas_servicio) && !body.areas_servicio.includes(item.categoria)) {
+          errores.servicios = "No envíes datos de un área que estás retirando."; continue;
+        }
+        const cambiosAnteriores = {};
+        const cambiosNuevos = actual ? {} : {
+          detalle_servicio: null, requisitos: null, costo: null, costo_texto: null, requiere_cita: true,
+        };
+        for (const campo of Object.keys(item)) {
+          if (["categoria", "id_servicio"].includes(campo)) continue;
+          const regla = REGLAS_SERVICIO[campo];
+          if (!regla || !Object.hasOwn(REGLAS_SERVICIO, campo)) {
+            errores.servicios = "Campo de servicio no permitido."; continue;
+          }
+          const validado = regla(item[campo]);
+          if (validado.error || (typeof validado.valor === "string" && validado.valor.includes("\0"))) {
+            errores.servicios = validado.error || "El texto contiene caracteres no válidos."; continue;
+          }
+          const valorBase = actual?.[campo] ?? (campo === "requiere_cita" ? true : null);
+          const base = regla(valorBase);
+          const anterior = base.error ? valorBase : base.valor;
+          if (registrar(`${campo}_${item.categoria}`, `${etiquetas[campo]} · ${ETIQUETAS_AREA[item.categoria]}`,
+            anterior, validado.valor)) {
+            cambiosAnteriores[campo] = anterior;
+            cambiosNuevos[campo] = validado.valor;
+          }
+        }
+        if (!actual && (!item.detalle_servicio || !String(item.detalle_servicio).trim())) {
+          errores.servicios = "Describe el servicio del área nueva antes de solicitar su aprobación.";
+        }
+        if (Object.keys(cambiosNuevos).length) {
+          anteriores.push({ categoria: item.categoria, id_servicio: actual?.id_servicio || null, cambios: cambiosAnteriores });
+          nuevos.push({ categoria: item.categoria, id_servicio: actual?.id_servicio || null, cambios: cambiosNuevos });
+        }
+      }
+      if (nuevos.length) {
+        datosAnteriores.servicios = anteriores;
+        datosNuevos.servicios = nuevos;
+      }
+    }
+  }
+
+  if (tiene("enlaces_informacion")) {
+    const validado = validarEnlacesInformacion({ enlaces: body.enlaces_informacion });
+    if (validado.error) errores.enlaces_informacion = validado.error;
+    else {
+      const anteriores = Array.isArray(clinica.enlaces_informacion) ? clinica.enlaces_informacion : [];
+      const mostrar = lista => lista.length ? lista.map(e => `${e.titulo}: ${e.url}`).join("\n") : "Sin fuentes";
+      if (registrar("enlaces_informacion", "Fuentes de información", anteriores, validado.enlaces, mostrar)) {
+        datosAnteriores.enlaces_informacion = anteriores;
+        datosNuevos.enlaces_informacion = validado.enlaces;
+      }
+    }
+  }
+
+  if (tiene("documentos_ids")) {
+    const ids = body.documentos_ids;
+    const disponibles = [...(fichaActual.documentos || []), ...(fichaActual.documentos_borrador || [])];
+    if (!Array.isArray(ids) || !ids.length || ids.length > 5 || new Set(ids).size !== ids.length ||
+        ids.some(id => !esUuid(id) || !disponibles.some(d => d.id_documento === id))) {
+      errores.documentos_ids = "Selecciona entre 1 y 5 documentos propios, sin repetirlos.";
+    } else {
+      const anteriores = (fichaActual.documentos || []).map(d => d.id_documento).sort();
+      const nuevos = [...ids].sort();
+      const mostrar = lista => lista.length ? lista.map(id =>
+        disponibles.find(d => d.id_documento === id)?.nombre_original || id).join("\n") : "Sin documentos";
+      if (registrar("documentos_ids", "Documentos de respaldo", anteriores, nuevos, mostrar)) {
+        datosAnteriores.documentos_ids = anteriores;
+        datosNuevos.documentos_ids = nuevos;
       }
     }
   }

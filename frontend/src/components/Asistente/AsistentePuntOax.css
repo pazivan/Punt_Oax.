@@ -593,3 +593,10 @@
   background: #fdeceb;
   color: #9b2c25;
 }
+.puntoax-asistente-modo {
+  display: block;
+  margin-top: 8px;
+  color: #52665b;
+  font-size: 12px;
+  line-height: 1.5;
+}

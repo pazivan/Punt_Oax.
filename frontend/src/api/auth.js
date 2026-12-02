@@ -30,6 +30,7 @@ async function leerRespuesta(respuesta) {
     if (contenido && typeof contenido === 'object') {
       error.campos = contenido.campos
       error.codigo = contenido.codigo
+      error.generacion_quincenal = contenido.generacion_quincenal
       error.requiere_verificacion = contenido.requiere_verificacion
       error.faltantes = contenido.faltantes
       error.vinculacion = contenido.vinculacion
@@ -369,7 +370,10 @@ export const consultarAgendaClinica = () => enviarConSesion('/api/clinicas/mi-ag
 export const guardarHorariosAgenda = (horarios) => enviarConSesion('/api/clinicas/mi-agenda/horarios', {
   method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ horarios }),
 })
-export const crearCupoClinica = (datos) => enviarConSesion('/api/clinicas/mi-agenda/espacios', {
+export const previsualizarCuposClinica = (datos) => enviarConSesion('/api/clinicas/mi-agenda/generacion/previsualizar', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
+})
+export const confirmarGeneracionCupos = (datos) => enviarConSesion('/api/clinicas/mi-agenda/generacion', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
 })
 export const cambiarCupoClinica = (id, habilitado) => enviarConSesion(`/api/clinicas/mi-agenda/espacios/${encodeURIComponent(id)}`, {

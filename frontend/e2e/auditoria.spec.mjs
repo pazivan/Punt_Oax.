@@ -116,8 +116,11 @@ test('H29: foco inicial, Tab, Escape y devolución al disparador de salida', asy
 test('H07: reserva y cancelación completas por navegador, sin inventar requisitos', async ({ page }) => {
   const cs = (await pool.query("SELECT cs.id_clinica_servicio FROM clinicas_servicios cs JOIN servicios s USING(id_servicio) WHERE cs.id_clinica=$1 AND s.categoria='ITS' AND cs.activo", [centroId])).rows[0].id_clinica_servicio
   const fecha = (await pool.query("SELECT ((now() AT TIME ZONE 'America/Mexico_City')::date+3)::text fecha")).rows[0].fecha
-  const cupo = await llamada('/api/clinicas/mi-agenda/espacios', centro, { id_clinica_servicio: cs, fecha, hora: '16:00' })
-  expect(cupo.status).toBe(201)
+  // Fixture de disponibilidad para el flujo del paciente; la publicación
+  // quincenal tiene su propia cobertura en agenda-periodos.spec.mjs.
+  const cupo = (await pool.query(`INSERT INTO espacios_disponibles(id_clinica_servicio,fecha_hora_inicio)
+    VALUES($1,($2::date+'16:00'::time) AT TIME ZONE 'America/Mexico_City')
+    RETURNING id_espacio`, [cs, fecha])).rows[0]
   await abrir(page, paciente, '/agendar-cita')
   await page.getByRole('button', { name: 'Centro o unidad de salud', exact: true }).click()
   await page.getByRole('option', { name: new RegExp(centro.cuenta.nombre) }).click()
@@ -143,7 +146,7 @@ test('H07: reserva y cancelación completas por navegador, sin inventar requisit
   const cancelada = page.waitForResponse((r) => r.url().includes('/cancelar') && r.request().method() === 'PATCH')
   await page.getByRole('button', { name: /Sí, cancelar/ }).click()
   expect((await cancelada).status()).toBe(200)
-  expect((await pool.query("SELECT count(*)::int n FROM citas WHERE id_espacio=$1 AND estado<>'cancelada'", [cupo.body.id_espacio])).rows[0].n).toBe(0)
+  expect((await pool.query("SELECT count(*)::int n FROM citas WHERE id_espacio=$1 AND estado<>'cancelada'", [cupo.id_espacio])).rows[0].n).toBe(0)
 })
 test('H13: fallo controlado del asistente ofrece mapa sin bloquear navegación', async ({ page }) => {
   await page.route('**/api/asistente/consultar', (route) => route.fulfill({ status: 503, contentType: 'application/json', body: JSON.stringify({ error: 'Proveedor sintético no disponible.' }) }))

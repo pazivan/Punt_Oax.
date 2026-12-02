@@ -145,8 +145,22 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
   const botonAbrirRef = useRef(null)
   const listaRef = useRef(null)
   const enviandoRef = useRef(false)
+  const consultaRef = useRef(null)
+  const ubicacionSolicitudRef = useRef(0)
   const claveCuenta = sesion?.token ? `${sesion.tipo || 'u'}:${sesion.token}` : 'visitante'
   const claveCuentaPreviaRef = useRef(claveCuenta)
+
+  useEffect(() => {
+    setCargando(false)
+    setCargandoUbicacion(false)
+    return () => {
+      ubicacionSolicitudRef.current++
+      const controlador = consultaRef.current
+      consultaRef.current = null
+      controlador?.abort()
+      enviandoRef.current = false
+    }
+  }, [abierto, claveCuenta])
 
   useEffect(() => {
     const desuscribir = suscribirCapasUI(() => {
@@ -255,14 +269,17 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
     }
     setCargandoUbicacion(true)
     setErrorUbicacion('')
+    const solicitud = ++ubicacionSolicitudRef.current
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        if (ubicacionSolicitudRef.current !== solicitud) return
         const lat = Math.round(pos.coords.latitude * 10000) / 10000
         const lng = Math.round(pos.coords.longitude * 10000) / 10000
         setUbicacion({ lat, lng })
         setCargandoUbicacion(false)
       },
       (err) => {
+        if (ubicacionSolicitudRef.current !== solicitud) return
         setErrorUbicacion(obtenerMensajeErrorGeolocalizacion(err))
         setCargandoUbicacion(false)
       },
@@ -280,7 +297,8 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
     setPregunta('')
     setCargando(true)
     const controlador = new AbortController()
-    const plazo = setTimeout(() => controlador.abort(), 45000)
+    consultaRef.current = controlador
+    const plazo = setTimeout(() => controlador.abort(), 35000)
 
     try {
       const datos = await enviarConSesion('/api/asistente/consultar', {
@@ -292,6 +310,7 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
           ...(ubicacion ? { ubicacion } : {}),
         }),
       })
+      if (consultaRef.current !== controlador) return
       setMensajes((prev) => [
         ...prev,
         {
@@ -300,9 +319,12 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
           texto: datos?.respuesta || 'No se recibió respuesta del asistente.',
           fuentes: Array.isArray(datos?.fuentes) ? datos.fuentes : [],
           citas: Array.isArray(datos?.citas) ? datos.citas : [],
+          limitada: datos?.asistencia_limitada === true,
+          privada: datos?.modo === 'local_privado',
         },
       ])
     } catch (err) {
+      if (consultaRef.current !== controlador) return
       setMensajes((prev) => [
         ...prev,
         {
@@ -315,8 +337,11 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
       ])
     } finally {
       clearTimeout(plazo)
-      enviandoRef.current = false
-      setCargando(false)
+      if (consultaRef.current === controlador) {
+        consultaRef.current = null
+        enviandoRef.current = false
+        setCargando(false)
+      }
     }
   }
 
@@ -374,7 +399,8 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
           </header>
 
           <div className="puntoax-asistente-aviso" role="note">
-            Usa un proveedor externo de IA con datos públicos de PuntOax. No compartas datos personales sensibles; no emite diagnósticos médicos.
+            Consulta datos de PuntOax con apoyo de IA externa cuando está disponible. Tus citas se consultan localmente.
+            No compartas información sensible; no emite diagnósticos médicos.
           </div>
 
           <div className="puntoax-asistente-ubicacion-bar">
@@ -412,6 +438,13 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
                 role={m.emisor === 'error' ? 'alert' : undefined}
               >
                 <div>{m.emisor === 'ia' ? renderizarTextoSeguro(m.texto, m.fuentes) : m.texto}</div>
+                {(m.limitada || m.privada) && (
+                  <small className="puntoax-asistente-modo" role="note">
+                    {m.privada
+                      ? 'Consulta local · No enviada a la IA externa'
+                      : 'Asistencia limitada · Consulta local de PuntOax'}
+                  </small>
+                )}
 
                 {Array.isArray(m.citas) && m.citas.length > 0 && (
                   <div className="puntoax-asistente-fuentes">

@@ -186,9 +186,11 @@ async function consultarSolicitud(db, idSolicitud) {
   const documentos = await db.query(
     `SELECT id_documento, nombre_original, mime, tamano_bytes, fecha_carga
      FROM clinicas_documentos
-     WHERE id_clinica = $1
+     WHERE id_clinica = $1 AND ($2::uuid[] IS NULL OR id_documento=ANY($2::uuid[]))
      ORDER BY fecha_carga`,
-    [solicitud.id_clinica]
+    [solicitud.id_clinica, Array.isArray(solicitud.datos_ficha?.documentos)
+      ? [...new Set([...solicitud.datos_ficha.documentos,
+        ...(solicitud.datos_ficha.documentos_propuestos || [])].map(d => d.id_documento))] : null]
   );
   return respuesta(200, { solicitud, documentos: documentos.rows });
 }
@@ -230,9 +232,11 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
     // Las solicitudes antiguas de ubicación tenían el default "postulacion"
     // en la columna, pero el tipo correcto dentro del snapshot.
     const tipoSolicitud = actual.datos_ficha?.tipo_solicitud || actual.tipo_solicitud || "postulacion";
-    const esActualizacionAprobada =
-      actual.estado_clinica === "aprobada" &&
-      ["actualizacion_ubicacion", "actualizacion_informacion"].includes(tipoSolicitud);
+    const esActualizacionAprobada = ["actualizacion_ubicacion", "actualizacion_informacion"].includes(tipoSolicitud);
+    if (decision === "aprobar" && esActualizacionAprobada &&
+        !["aprobada", "suspendida"].includes(actual.estado_clinica)) {
+      return respuesta(409, { error: "La clínica cambió de estado; revisa su situación antes de aprobar esta actualización." });
+    }
     const ubicacionSolicitada =
       actual.datos_ficha?.ubicacion_solicitada || actual.datos_ficha?.datos_nuevos?.ubicacion;
     const datosNuevos = actual.datos_ficha?.datos_nuevos || {};
@@ -249,12 +253,15 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
 
     let clinica;
     if (decision === "aprobar" && esActualizacionAprobada) {
-      const sets = ["estado_publicacion = 'aprobada'"];
+      // Una actualización no vuelve a publicar una clínica suspendida.
+      const sets = ["estado_publicacion = estado_publicacion"];
       const valores = [];
-      for (const campo of ["nombre", "tipo_institucion", "municipio", "municipio_clave", "codigo_postal", "direccion"]) {
+      for (const campo of ["nombre", "tipo_institucion", "municipio", "municipio_clave", "localidad",
+        "codigo_postal", "direccion", "ubicacion_maps_url", "telefono", "correo_contacto", "sitio_web", "descripcion",
+        "enlaces_informacion"]) {
         if (Object.hasOwn(datosNuevos, campo)) {
-          valores.push(datosNuevos[campo]);
-          sets.push(`${campo} = $${valores.length}`);
+          valores.push(campo === "enlaces_informacion" ? JSON.stringify(datosNuevos[campo]) : datosNuevos[campo]);
+          sets.push(`${campo} = $${valores.length}${campo === "enlaces_informacion" ? "::jsonb" : ""}`);
         }
       }
       if (
@@ -304,6 +311,39 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
           );
         }
       }
+      if (Array.isArray(datosNuevos.servicios)) {
+        for (const servicio of datosNuevos.servicios) {
+          const campos = ["detalle_servicio", "requisitos", "costo", "costo_texto", "requiere_cita"]
+            .filter(c => Object.hasOwn(servicio.cambios || {}, c));
+          if (!campos.length) continue;
+          let idServicio = servicio.id_servicio;
+          if (!idServicio) {
+            const encontrado = await db.query("SELECT id_servicio FROM servicios WHERE nombre=$1 AND activo=TRUE",
+              [NOMBRES_SERVICIOS[servicio.categoria]]);
+            idServicio = encontrado.rows[0]?.id_servicio;
+          }
+          const valoresServicio = campos.map(c => servicio.cambios[c]);
+          const n = valoresServicio.length;
+          const actualizado = await db.query(`UPDATE clinicas_servicios SET
+            ${campos.map((c, i) => `${c}=$${i + 1}`).join(", ")}
+            WHERE id_clinica=$${n + 1} AND id_servicio=$${n + 2} AND activo=TRUE
+            RETURNING id_clinica_servicio`, [...valoresServicio, actual.id_clinica, idServicio]);
+          if (!actualizado.rows.length) {
+            return respuesta(409, { error: "El servicio cambió desde la solicitud. No se aplicó ningún cambio; revisa nuevamente." });
+          }
+        }
+      }
+      if (Array.isArray(datosNuevos.documentos_ids)) {
+        const docs = await db.query(`SELECT id_documento FROM clinicas_documentos
+          WHERE id_clinica=$1 AND id_documento=ANY($2::uuid[]) FOR UPDATE`,
+        [actual.id_clinica, datosNuevos.documentos_ids]);
+        if (!datosNuevos.documentos_ids.length || docs.rows.length !== datosNuevos.documentos_ids.length) {
+          return respuesta(409, { error: "Los documentos de la solicitud ya no están disponibles. No se aplicaron los cambios." });
+        }
+        await db.query(`UPDATE clinicas_documentos SET vigente=(id_documento=ANY($2::uuid[])),
+          propuesto=CASE WHEN id_documento=ANY($2::uuid[]) THEN FALSE ELSE propuesto END
+          WHERE id_clinica=$1`, [actual.id_clinica, datosNuevos.documentos_ids]);
+      }
     } else if (
       decision === "aprobar" &&
       ubicacionSolicitada &&
@@ -348,7 +388,9 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
     return respuesta(200, {
       mensaje: decision === "aprobar"
         ? (esActualizacionAprobada
-          ? "Actualización aprobada y publicada en el directorio."
+          ? (actual.estado_clinica === "suspendida"
+            ? "Actualización aprobada. La clínica permanece suspendida y fuera del directorio."
+            : "Actualización aprobada y publicada en el directorio.")
           : "Solicitud aprobada. La clínica ya aparece en el directorio público.")
         : (esActualizacionAprobada
           ? "Solicitud rechazada. La clínica conserva su información publicada anterior."
@@ -522,8 +564,8 @@ async function consultarClinica(db, idClinica) {
     db.query(
       `SELECT id_documento, nombre_original, mime, tamano_bytes, fecha_carga
        FROM clinicas_documentos
-       WHERE id_clinica = $1
-       ORDER BY fecha_carga`,
+        WHERE id_clinica = $1 AND vigente=TRUE
+        ORDER BY fecha_carga`,
       [idClinica]
     ),
     db.query(

@@ -26,7 +26,9 @@ export const CAMPOS_ORDEN = [
   'ubicacion',
   'servicios',
   'servicio_its',
+  'requisitos_its',
   'servicio_ile',
+  'requisitos_ile',
   'horarios',
   'documentos',
 ]
@@ -46,6 +48,8 @@ const IDS_CAMPO = {
   servicios: 'ficha-servicio-its',
   servicio_its: 'ficha-detalle-its',
   servicio_ile: 'ficha-detalle-ile',
+  requisitos_its: 'ficha-requisitos-its',
+  requisitos_ile: 'ficha-requisitos-ile',
   horarios: 'ficha-dia-0',
   documentos: 'ficha-archivos',
 }
@@ -171,6 +175,11 @@ function validarFormatos(form) {
     const coordenadas = validarCoordenadas(form.ubicacion.latitud, form.ubicacion.longitud)
     if (coordenadas.error) errores.ubicacion = coordenadas.error
   }
+  for (const [categoria, servicio] of Object.entries(form.servicios || {})) {
+    if (servicio.seleccionado && servicio.requisitos?.trim().length > 2000) {
+      errores[`requisitos_${categoria}`] = 'Los requisitos no pueden superar los 2000 caracteres.'
+    }
+  }
 
   return errores
 }
@@ -266,7 +275,9 @@ export function construirPayloadFicha(form) {
     ubicacion_maps_url: form.ubicacion_maps_url.trim() || null,
     servicios: Object.entries(form.servicios || {})
       .filter(([, valor]) => valor.seleccionado)
-      .map(([categoria, valor]) => ({ categoria, detalle: valor.detalle.trim() })),
+      .map(([categoria, valor]) => ({
+        categoria, detalle: valor.detalle.trim(), requisitos: valor.requisitos?.trim() || null,
+      })),
     horarios: (form.horarios || []).map((horario) => ({
       dia_semana: horario.dia_semana,
       apertura: horario.es_24_horas ? '00:00' : horario.apertura,

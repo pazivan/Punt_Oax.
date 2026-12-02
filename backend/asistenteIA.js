@@ -27,19 +27,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const MODELO_POR_DEFECTO = "gemini-3.1-flash-lite";
 const MAX_PREGUNTA = 400;
 const MAX_LIMITE_CENTROS = 5;
-const MAX_PASOS_HERRAMIENTA = 4;
-const MAX_LLAMADAS_POR_PASO = 4;
 const MAX_ESPACIOS_RESPUESTA = 15;
-const MAX_REINTENTOS_TRANSITORIOS = 1;
-const RETRASO_REINTENTO_MS = 600;
-const TIMEOUT_GEMINI_MS = 15000;
-const VENTANA_LIMITE_MS = 10 * 60 * 1000;
-const MAX_SOLICITUDES_POR_VENTANA = 15;
-const MAX_ENTRADAS_LIMITADOR = 5000;
-const MAX_CONCURRENCIA_GEMINI = 5;
 const ZONA_HORARIA = "America/Mexico_City";
-
-let consultasActivasGemini = 0;
 
 const DIAS_SEMANA = [
   "Domingo",
@@ -64,7 +53,7 @@ const INSTRUCCION_SISTEMA = [
   "7. Diferencia siempre entre el horario general de atención del centro y la disponibilidad real de cupos para citas, e indica que horarios y disponibilidad pueden cambiar y no quedan garantizados hasta completar la reserva en /agendar-cita.",
   "8. NUNCA emitas diagnósticos médicos, prescripciones ni tratamientos personalizados. Diferencia orientación informativa general de la información oficial del establecimiento.",
   "9. Ante situaciones médicas urgentes o señales de alarma, ofrece orientación general clara para acudir de inmediato a servicios de urgencias o llamar al 911, sin intentar sustituir una valoración médica.",
-  "10. Nunca solicites ni reveles datos privados de terceros ni de quién reservó un cupo. Cuando el usuario pregunte por sus propias citas (citas pendientes, próxima cita, citas por fecha o estado de su cita), llama a la herramienta de citas correspondiente (consultarMisCitas, consultarMiProximaCita, consultarMisCitasPorFecha o consultarEstadoDeMiCita).",
+  "10. Nunca solicites ni reveles datos privados de terceros ni de quién reservó un cupo. Las consultas personales y las citas del paciente se resuelven exclusivamente en el servidor local, nunca mediante este modelo.",
   "11. Responde en español claro, respetuoso y conciso, identificándote como asistente virtual cuando corresponda.",
 ].join("\n");
 
@@ -401,13 +390,14 @@ async function resolverClinicaAprobada(pool, { id_clinica, nombre } = {}) {
      FROM clinicas c
      WHERE ${condicion} AND c.estado_publicacion = 'aprobada'
      ORDER BY c.nombre ASC
-     LIMIT 1`,
+     LIMIT 2`,
     [parametro]
   );
 
   if (!rows.length) {
     return { encontrado: false, clinica: null };
   }
+  if (rows.length > 1) return { error: "Hay varios centros con ese nombre. Indica el nombre completo o el identificador de su ficha." };
   return { encontrado: true, clinica: rows[0] };
 }
 
@@ -453,6 +443,11 @@ function resumirCategoriasServicios(servicios = []) {
     ofrece_ambos: categorias.has("its") && categorias.has("ile"),
     categorias: Array.from(categorias),
   };
+}
+
+function filtrarServicios(servicios, filtro) {
+  if (!["its", "ile"].includes(filtro)) return servicios;
+  return servicios.filter(s => resumirCategoriasServicios([s])[`ofrece_${filtro}`]);
 }
 
 function formatearHorariosAtencion(horarios = []) {
@@ -607,7 +602,7 @@ async function consultarServicios(pool, args = {}) {
     if (!resolucion.encontrado) return { encontrado: false, centros: [] };
 
     const c = resolucion.clinica;
-    const servicios = await obtenerServiciosClinica(pool, c.id_clinica);
+    const servicios = filtrarServicios(await obtenerServiciosClinica(pool, c.id_clinica), servicio);
     const resumen = resumirCategoriasServicios(servicios);
     return {
       encontrado: true,
@@ -730,7 +725,7 @@ async function consultarCostosORequisitos(pool, args = {}, modo = "costos") {
     if (!resolucion.encontrado) return { encontrado: false, centros: [] };
 
     const c = resolucion.clinica;
-    const servicios = await obtenerServiciosClinica(pool, c.id_clinica);
+    const servicios = filtrarServicios(await obtenerServiciosClinica(pool, c.id_clinica), servicioFiltro);
     return {
       encontrado: true,
       fuente_datos: "clinicas_servicios",
@@ -763,7 +758,7 @@ async function consultarCostosORequisitos(pool, args = {}, modo = "costos") {
         nombre: centro.nombre,
         municipio: centro.municipio,
         enlace_ficha: centro.enlace_ficha,
-        [modo]: construirItems(servicios, verificacion),
+        [modo]: construirItems(filtrarServicios(servicios, servicioFiltro), verificacion),
       };
     })
   );
@@ -867,8 +862,9 @@ async function buscarCentrosCercanosAsistente(pool, args = {}, ubicacionUsuario 
       lat: String(ubicacionUsuario.lat),
       lng: String(ubicacionUsuario.lng),
       radio_km: String(radioKm),
-      limite: String(limite),
-      ...(servicio === "its" || servicio === "ile" ? { servicios: servicio } : {}),
+      limite: String(servicio === "ambos" ? 50 : limite),
+      ...(servicio === "its" || servicio === "ile" ? { servicios: servicio }
+        : servicio === "ambos" ? { servicios: "its,ile" } : {}),
     };
 
     const { status, body } = await buscarCentrosCercanosApi(pool, queryCercania);
@@ -876,8 +872,11 @@ async function buscarCentrosCercanosAsistente(pool, args = {}, ubicacionUsuario 
       return { error: body?.error || "Revisa los datos de ubicación proporcionados." };
     }
 
-    const centros = (Array.isArray(body?.centros) ? body.centros : []).map((c) => {
-      const listaServicios = Array.isArray(c.servicios) ? c.servicios : [];
+    const filas = Array.isArray(body?.centros) ? body.centros : [];
+    const centros = filas.filter(c => servicio !== "ambos" ||
+      c.categorias?.includes("its") && c.categorias?.includes("ile")).slice(0, limite).map((c) => {
+      const listaServicios = (Array.isArray(c.servicios) ? c.servicios : [])
+        .map(s => typeof s === "string" ? { nombre: s } : s);
       return {
         id_clinica: c.id_clinica,
         nombre: c.nombre,
@@ -896,7 +895,7 @@ async function buscarCentrosCercanosAsistente(pool, args = {}, ubicacionUsuario 
       radio_km: body.radio_km,
       total: centros.length,
       centros,
-      mensaje: body.mensaje || null,
+      mensaje: body.mensaje || (servicio === "ambos" ? "Filtro de ambos servicios aplicado sobre los 50 centros cercanos consultados." : null),
     };
   }
 
@@ -914,93 +913,6 @@ async function buscarCentrosCercanosAsistente(pool, args = {}, ubicacionUsuario 
     mensaje:
       "No se cuenta con tu ubicación. Para buscar centros cercanos, puedes autorizar tu ubicación aproximada en el botón correspondiente o indicarme tu municipio.",
   };
-}
-
-async function llamarGeminiREST({ apiKey, modelo, contents, systemInstruction, tools, fetchImpl = fetch }) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(modelo)}:generateContent`;
-  const controlador = new AbortController();
-  const temporizador = setTimeout(() => controlador.abort(), TIMEOUT_GEMINI_MS);
-
-  try {
-    const respuesta = await fetchImpl(url, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        systemInstruction: { parts: [{ text: systemInstruction }] },
-        contents,
-        tools: [{ functionDeclarations: tools }],
-        generationConfig: {
-          temperature: 0.2,
-          maxOutputTokens: 750,
-        },
-      }),
-      signal: controlador.signal,
-    });
-
-    const datos = await respuesta.json().catch(() => null);
-    if (!respuesta.ok) {
-      const error = new Error(
-        respuesta.status === 429
-          ? "Se alcanzó temporalmente el límite gratuito del asistente. Inténtalo más tarde."
-          : respuesta.status === 503
-            ? "El modelo de inteligencia artificial presenta alta demanda temporal. Inténtalo en unos segundos."
-            : "El servicio de inteligencia artificial no pudo procesar la consulta en este momento."
-      );
-      error.status = respuesta.status === 429 ? 429 : respuesta.status === 503 ? 503 : 502;
-      throw error;
-    }
-    return datos;
-  } catch (err) {
-    if (err.name === "AbortError") {
-      const errorTiempo = new Error("El asistente tardó demasiado en responder. Inténtalo de nuevo.");
-      errorTiempo.status = 504;
-      throw errorTiempo;
-    }
-    if (err.status) throw err;
-    const errorRed = new Error("No se pudo conectar con el servicio de inteligencia artificial.");
-    errorRed.status = 502;
-    throw errorRed;
-  } finally {
-    clearTimeout(temporizador);
-  }
-}
-
-function crearLimitadorMemoria() {
-  const registros = new Map();
-  return (ip) => {
-    const clave = ip || "anon";
-    const ahora = Date.now();
-    if (registros.size >= MAX_ENTRADAS_LIMITADOR) {
-      for (const [k, v] of registros.entries()) {
-        if (ahora - v.inicio > VENTANA_LIMITE_MS) registros.delete(k);
-      }
-      if (registros.size >= MAX_ENTRADAS_LIMITADOR) return false;
-    }
-    const entrada = registros.get(clave);
-    if (!entrada || ahora - entrada.inicio > VENTANA_LIMITE_MS) {
-      registros.set(clave, { inicio: ahora, conteo: 1 });
-      return true;
-    }
-    if (entrada.conteo >= MAX_SOLICITUDES_POR_VENTANA) return false;
-    entrada.conteo += 1;
-    return true;
-  };
-}
-
-function reducirDatosPersonalesTexto(texto) {
-  if (typeof texto !== "string") return "";
-  return texto
-    .replace(/[A-Z]{4}\d{6}[HM][A-Z]{5}[A-Z0-9]\d/gi, "[CURP omitida]")
-    .replace(/[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}/g, "[correo omitido]")
-    .replace(/(?:\+?52[\s-]?)?(?:\(?\d{2,3}\)?[\s.-]?){2}\d{4}/g, "[teléfono omitido]");
-}
-
-function extraerPartesGemini(datos) {
-  const partes = datos?.candidates?.[0]?.content?.parts;
-  return Array.isArray(partes) ? partes : [];
 }
 
 function agregarFuente(mapaFuentes, centro) {
@@ -1026,27 +938,6 @@ function agregarFuente(mapaFuentes, centro) {
           : {}),
     });
   }
-}
-
-async function llamarGeminiConReintento(
-  llamarGeminiFn,
-  params,
-  { maxReintentos = MAX_REINTENTOS_TRANSITORIOS, retrasoMs = RETRASO_REINTENTO_MS } = {}
-) {
-  let ultimoError;
-  for (let intento = 0; intento <= maxReintentos; intento += 1) {
-    try {
-      return await llamarGeminiFn(params);
-    } catch (error) {
-      ultimoError = error;
-      const esTransitorio = error?.status === 503 || error?.status === 504;
-      if (!esTransitorio || intento >= maxReintentos) {
-        throw error;
-      }
-      await new Promise((resolve) => setTimeout(resolve, retrasoMs * (intento + 1)));
-    }
-  }
-  throw ultimoError;
 }
 
 function registrarFuentesDesdeResultado(mapaFuentes, resultado) {
@@ -1210,256 +1101,12 @@ function construirRespuestaCitasDirecta(nombreHerramienta, resultado) {
   };
 }
 
-async function consultarAsistente({
-  pool,
-  pregunta,
-  ubicacion = null,
-  usuario = null,
-  sesionAsistente = null,
-  obtenerEnv = () => ({
-    apiKey: process.env.GEMINI_API_KEY || "",
-    modelo: process.env.GEMINI_MODEL || MODELO_POR_DEFECTO,
-  }),
-  llamarGeminiFn = llamarGeminiREST,
-}) {
-  if (typeof pregunta !== "string" || !pregunta.trim()) {
-    return { status: 400, body: { error: "Escribe una pregunta para el asistente." } };
-  }
-  const preguntaLimpia = pregunta.trim();
-  if (preguntaLimpia.length > MAX_PREGUNTA) {
-    return {
-      status: 400,
-      body: { error: `La pregunta no puede superar los ${MAX_PREGUNTA} caracteres.` },
-    };
-  }
-
-  let ubicacionValidada = null;
-  if (ubicacion && typeof ubicacion === "object") {
-    const { campos, valores } = validarParametrosCercania({
-      lat: ubicacion.lat,
-      lng: ubicacion.lng,
-      ...(ubicacion.radio_km !== undefined ? { radio_km: ubicacion.radio_km } : {}),
-    });
-    if (campos) {
-      return { status: 400, body: { error: "La ubicación proporcionada no es válida.", campos } };
-    }
-    ubicacionValidada = { lat: valores.lat, lng: valores.lng, radio_km: valores.radio_km };
-  }
-
-  const { apiKey, modelo = MODELO_POR_DEFECTO } = obtenerEnv();
-  if (!apiKey || typeof apiKey !== "string" || !apiKey.trim()) {
-    return {
-      status: 503,
-      body: {
-        error: "El asistente virtual aún no está configurado en este servidor (falta GEMINI_API_KEY).",
-        codigo: "ASISTENTE_NO_CONFIGURADO",
-      },
-    };
-  }
-
-  const pacienteValidado =
-    usuario && usuario.rol === "usuario" && UUID_RE.test(usuario.id || "")
-      ? usuario.id
-      : null;
-
-  const herramientas = {
-    buscarCentros: (args) => buscarCentros(pool, args),
-    obtenerFichaCentro: (args) => obtenerFichaCentro(pool, args),
-    consultarServicios: (args) => consultarServicios(pool, args),
-    consultarHorarios: (args) => consultarHorarios(pool, args),
-    consultarCostos: (args) => consultarCostos(pool, args),
-    consultarRequisitos: (args) => consultarRequisitos(pool, args),
-    consultarDisponibilidad: (args) => consultarDisponibilidad(pool, args),
-    buscarCentrosCercanos: (args) => buscarCentrosCercanosAsistente(pool, args, ubicacionValidada),
-  };
-
-  const herramientasPaciente = {
-    consultarMisCitas: (args) => consultarMisCitas(pool, pacienteValidado, args),
-    consultarMiProximaCita: () => consultarMiProximaCita(pool, pacienteValidado),
-    consultarMisCitasPorFecha: (args) => consultarMisCitasPorFecha(pool, pacienteValidado, args),
-    consultarEstadoDeMiCita: (args) => consultarEstadoDeMiCita(pool, pacienteValidado, args),
-  };
-
-  // Nunca enviamos coordenadas precisas ni PII accidental obvia a Gemini.
-  const preguntaSanitizada = reducirDatosPersonalesTexto(preguntaLimpia);
-  const textoUsuario = ubicacionValidada
-    ? `${preguntaSanitizada}\n[Contexto del sistema: el usuario autorizó compartir su ubicación en el servidor; si pregunta por centros cercanos, llama directamente a buscarCentrosCercanos sin pedirle coordenadas.]`
-    : preguntaSanitizada;
-
-  const contents = [{ role: "user", parts: [{ text: textoUsuario }] }];
-  const herramientasUsadas = [];
-  const mapaFuentes = new Map();
-  const cacheHerramientas = new Map();
-
-  if (consultasActivasGemini >= MAX_CONCURRENCIA_GEMINI) {
-    return {
-      status: 503,
-      body: { error: "El asistente está atendiendo varias consultas simultáneas. Inténtalo en unos segundos." },
-    };
-  }
-
-  consultasActivasGemini += 1;
-  try {
-    for (let paso = 0; paso <= MAX_PASOS_HERRAMIENTA; paso += 1) {
-      const respuestaGemini = await llamarGeminiConReintento(llamarGeminiFn, {
-        apiKey: apiKey.trim(),
-        modelo: (modelo || MODELO_POR_DEFECTO).trim(),
-        contents,
-        systemInstruction: INSTRUCCION_SISTEMA,
-        tools: DECLARACIONES_FUNCIONES,
-      });
-
-      const partes = extraerPartesGemini(respuestaGemini);
-      const llamadas = partes.filter((p) => p?.functionCall && typeof p.functionCall.name === "string");
-
-      if (llamadas.length === 0) {
-        const textoCrudo = partes
-          .map((p) => (typeof p?.text === "string" ? p.text : ""))
-          .join("\n")
-          .trim();
-        if (!textoCrudo) {
-          return {
-            status: 502,
-            body: { error: "El asistente no devolvió una respuesta legible. Intenta reformular tu pregunta." },
-          };
-        }
-
-        const textoValidado = sanitizarEnlacesRespuesta(textoCrudo, new Set(mapaFuentes.keys()));
-        return {
-          status: 200,
-          body: {
-            respuesta: textoValidado,
-            modelo: (modelo || MODELO_POR_DEFECTO).trim(),
-            fuentes: Array.from(mapaFuentes.values()),
-            herramientas_usadas: herramientasUsadas,
-          },
-        };
-      }
-
-      if (paso === MAX_PASOS_HERRAMIENTA) {
-        return {
-          status: 502,
-          body: { error: "El asistente superó el límite de consultas por solicitud. Intenta ser más específico." },
-        };
-      }
-
-      contents.push({ role: "model", parts: partes });
-
-      const respuestasFuncion = [];
-      for (const llamada of llamadas.slice(0, MAX_LLAMADAS_POR_PASO)) {
-        const nombre = llamada.functionCall.name;
-        const args = llamada.functionCall.args && typeof llamada.functionCall.args === "object"
-          ? llamada.functionCall.args
-          : {};
-
-        if (HERRAMIENTAS_CITAS_PACIENTE.has(nombre)) {
-          herramientasUsadas.push(nombre);
-          if (!pacienteValidado) {
-            const sesionExpirada = sesionAsistente?.motivo === "expirada";
-            return {
-              status: 200,
-              body: {
-                respuesta: sesionExpirada
-                  ? "Tu sesión expiró o dejó de ser válida. Por seguridad, inicia sesión nuevamente en [Iniciar sesión](/login) para consultar tus citas."
-                  : "Para consultar tus citas personales necesitas iniciar sesión como paciente en [Iniciar sesión](/login).",
-                modelo: (modelo || MODELO_POR_DEFECTO).trim(),
-                fuentes: [],
-                citas: [],
-                requiere_login: true,
-                herramientas_usadas: herramientasUsadas,
-              },
-            };
-          }
-
-          const resultadoCitas = await herramientasPaciente[nombre](args);
-          if (resultadoCitas?.error) {
-            return { status: 500, body: { error: resultadoCitas.error } };
-          }
-          const salidaDirecta = construirRespuestaCitasDirecta(nombre, resultadoCitas);
-          return {
-            status: 200,
-            body: {
-              respuesta: salidaDirecta.respuesta,
-              modelo: (modelo || MODELO_POR_DEFECTO).trim(),
-              fuentes: [],
-              citas: salidaDirecta.citas,
-              herramientas_usadas: herramientasUsadas,
-            },
-          };
-        }
-
-        const ejecutor = Object.hasOwn(herramientas, nombre) ? herramientas[nombre] : null;
-        if (!ejecutor) {
-          respuestasFuncion.push({
-            functionResponse: {
-              name: nombre,
-              response: { error: "Herramienta no autorizada." },
-            },
-          });
-          continue;
-        }
-
-        const claveCache = claveCacheHerramienta(nombre, args);
-        let resultado;
-        if (cacheHerramientas.has(claveCache)) {
-          resultado = cacheHerramientas.get(claveCache);
-        } else {
-          herramientasUsadas.push(nombre);
-          resultado = await ejecutor(args);
-          cacheHerramientas.set(claveCache, resultado);
-          registrarFuentesDesdeResultado(mapaFuentes, resultado);
-        }
-
-        respuestasFuncion.push({
-          functionResponse: {
-            name: nombre,
-            response: resultado,
-          },
-        });
-      }
-
-      contents.push({ role: "user", parts: respuestasFuncion });
-    }
-  } catch (error) {
-    return {
-      status: error.status || 502,
-      body: {
-        error: error.message || "No se pudo consultar al asistente virtual en este momento.",
-      },
-    };
-  } finally {
-    consultasActivasGemini = Math.max(0, consultasActivasGemini - 1);
-  }
-
-  return {
-    status: 502,
-    body: { error: "No se pudo completar la respuesta del asistente." },
-  };
+function consultarAsistente(opciones) {
+  return require("./asistenteServicio").consultarAsistente(opciones);
 }
 
-function registrarRutasAsistente(app, { pool, autenticarToken, requerirRol }) {
-  const verificarLimite = crearLimitadorMemoria();
-
-  app.post("/api/asistente/consultar", autenticarToken, requerirRol(["usuario"]), async (req, res) => {
-    if (!verificarLimite(req.ip)) {
-      return res.status(429).json({
-        error: "Has realizado demasiadas consultas en poco tiempo. Espera unos minutos antes de intentar de nuevo.",
-      });
-    }
-    try {
-      const resultado = await consultarAsistente({
-        pool,
-        pregunta: req.body?.pregunta,
-        ubicacion: req.body?.ubicacion ?? null,
-        usuario: req.usuario || null,
-        sesionAsistente: req.sesionAsistente || null,
-      });
-      return res.status(resultado.status).json(resultado.body);
-    } catch (error) {
-      console.error("Error en asistente IA:", error.message);
-      return res.status(500).json({ error: "Error interno al procesar la consulta del asistente." });
-    }
-  });
+function registrarRutasAsistente(app, opciones) {
+  return require("./asistenteServicio").registrarRutasAsistente(app, opciones);
 }
 
 module.exports = {
@@ -1483,4 +1130,10 @@ module.exports = {
   HERRAMIENTAS_PLANIFICADAS,
   MODELO_POR_DEFECTO,
   MAX_PREGUNTA,
+  HERRAMIENTAS_CITAS_PACIENTE,
+  INSTRUCCION_SISTEMA,
+  registrarFuentesDesdeResultado,
+  claveCacheHerramienta,
+  construirRespuestaCitasDirecta,
+  validarParametrosCercania,
 };

@@ -2,17 +2,20 @@ import { useState } from 'react'
 import { ExternalLink, Plus, Trash2 } from 'lucide-react'
 import { guardarEnlacesInformacion } from '../../api/auth'
 import { normalizarUrlExterna } from '../../utils/enlaces'
+import AvisoRevision from './AvisoRevision.jsx'
 import './FuentesInformacion.css'
 
-export default function FuentesInformacion({ iniciales = [] }) {
-  const [enlaces, setEnlaces] = useState(Array.isArray(iniciales) ? iniciales : [])
+export default function FuentesInformacion({ iniciales = [], onChange, disabled = false, revision = false }) {
+  const [locales, setEnlaces] = useState(Array.isArray(iniciales) ? iniciales : [])
+  const enlaces = onChange ? iniciales : locales
   const [guardando, setGuardando] = useState(false)
   const [error, setError] = useState('')
   const [mensaje, setMensaje] = useState('')
   const [cambios, setCambios] = useState(false)
 
   const cambiar = (nuevos) => {
-    setEnlaces(nuevos)
+    if (onChange) onChange(nuevos)
+    else setEnlaces(nuevos)
     setCambios(true)
     setError('')
     setMensaje('')
@@ -42,10 +45,13 @@ export default function FuentesInformacion({ iniciales = [] }) {
   }
 
   return (
-    <section className="fuentes-clinica" aria-labelledby="fuentes-clinica-titulo">
+    <section className={`fuentes-clinica${revision ? ' fuentes-clinica--revision' : ''}`} aria-labelledby="fuentes-clinica-titulo">
       <h3 id="fuentes-clinica-titulo">Fuentes de información</h3>
-      <p>Agrega el título y la dirección de cada fuente. Se mostrarán como botones en la ficha pública de tu clínica.</p>
-      <fieldset className="fuentes-clinica-lista" disabled={guardando}>
+      {revision ? <AvisoRevision id="fuentes-revision">
+        Añadir, editar o quitar fuentes requiere aprobación. Comprueba el título y el enlace de cada fuente;
+        los cambios se enviarán con Solicitar actualización y no se publicarán de inmediato.
+      </AvisoRevision> : <p>Agrega el título y la dirección de cada fuente. Se mostrarán como botones en la ficha pública de tu clínica.</p>}
+      <fieldset className="fuentes-clinica-lista" aria-describedby={revision ? 'fuentes-revision' : undefined} disabled={guardando || disabled}>
       {enlaces.map((enlace, indice) => (
         <div className="fuentes-clinica-item" key={indice}>
           <div className="fuentes-clinica-campos">
@@ -77,13 +83,13 @@ export default function FuentesInformacion({ iniciales = [] }) {
       ))}
       </fieldset>
       <div className="fuentes-clinica-acciones">
-        <button type="button" disabled={guardando || enlaces.length >= 20}
+        <button type="button" disabled={guardando || disabled || enlaces.length >= 20}
           onClick={() => cambiar([...enlaces, { titulo: '', url: '' }])}>
           <Plus size={16} aria-hidden="true" /> Añadir fuente de información
         </button>
-        <button type="button" disabled={guardando || !cambios} onClick={guardar}>
+        {!revision && <button type="button" disabled={guardando || disabled || !cambios} onClick={guardar}>
           {guardando ? 'Guardando…' : 'Guardar fuentes'}
-        </button>
+        </button>}
       </div>
       {error && <p role="alert" className="fuentes-clinica-error">{error}</p>}
       {mensaje && <p role="status" className="fuentes-clinica-exito">{mensaje}</p>}

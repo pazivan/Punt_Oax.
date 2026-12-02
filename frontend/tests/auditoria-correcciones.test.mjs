@@ -11,7 +11,10 @@ test('H02: categorías históricas y detalle sobreviven a recarga y serializaci�
   assert.equal(servicios.ile.seleccionado, true)
   const campos = Object.fromEntries(['descripcion', 'telefono', 'correo_contacto', 'sitio_web', 'direccion', 'codigo_postal', 'ubicacion_maps_url', 'municipio', 'nombre'].map((campo) => [campo, '']))
   const payload = construirPayloadFicha({ ...campos, servicios, horarios: [] })
-  assert.deepEqual(payload.servicios, [{ categoria: 'its', detalle: 'Detalle ITS' }, { categoria: 'ile', detalle: 'Detalle ILE' }])
+  assert.deepEqual(payload.servicios, [
+    { categoria: 'its', detalle: 'Detalle ITS', requisitos: null },
+    { categoria: 'ile', detalle: 'Detalle ILE', requisitos: null },
+  ])
   assert.equal(categoriaServicio(' Aborto '), 'ile')
 })
 test('H02: categorías desconocidas no crean áreas ni cambios de revisión ficticios', () => {

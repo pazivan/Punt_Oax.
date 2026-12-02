@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { bloquearDiaClinica, cambiarCupoClinica, consultarAgendaClinica, crearCupoClinica, guardarHorariosAgenda } from '../../api/auth.js'
+import { bloquearDiaClinica, cambiarCupoClinica, consultarAgendaClinica, guardarHorariosAgenda } from '../../api/auth.js'
 import EncabezadoClinica from './EncabezadoClinica.jsx'
 import EditorHorarios from './EditorHorarios.jsx'
-import SelectorHorario from './SelectorHorario.jsx'
+import GenerarCuposPeriodo from './GenerarCuposPeriodo.jsx'
 import '../Citas/Citas.css'
 import './AgendaClinica.css'
 
@@ -20,9 +20,6 @@ const horaMexico = (valor) => new Intl.DateTimeFormat('es-MX', {
 
 export default function AgendaClinica({ sesion, onSalir }) {
   const [agenda, setAgenda] = useState(null)
-  const [servicio, setServicio] = useState('')
-  const [fecha, setFecha] = useState('')
-  const [hora, setHora] = useState('09:00')
   const [dia, setDia] = useState('')
   const [error, setError] = useState('')
   const [mensaje, setMensaje] = useState('')
@@ -33,15 +30,18 @@ export default function AgendaClinica({ sesion, onSalir }) {
     const datos = await consultarAgendaClinica()
     setAgenda(datos)
     setHorarios(datos.horarios)
-    setServicio((actual) => actual || datos.servicios[0]?.id_clinica_servicio || '')
   }, [])
   useEffect(() => {
     consultarAgendaClinica().then((datos) => {
       setAgenda(datos)
       setHorarios(datos.horarios)
-      setServicio(datos.servicios[0]?.id_clinica_servicio || '')
     }).catch((fallo) => setError(fallo.message))
   }, [])
+  useEffect(() => {
+    const refrescar = () => cargar().catch(() => {})
+    window.addEventListener('focus', refrescar)
+    return () => window.removeEventListener('focus', refrescar)
+  }, [cargar])
 
   async function ejecutar(accion) {
     setOcupado(true)
@@ -56,11 +56,7 @@ export default function AgendaClinica({ sesion, onSalir }) {
     finally { setOcupado(false) }
   }
 
-  const limite = agenda?.hoy && (() => {
-    const fechaMaxima = new Date(`${agenda.hoy}T12:00:00Z`)
-    fechaMaxima.setUTCDate(fechaMaxima.getUTCDate() + 14)
-    return fechaMaxima.toISOString().slice(0, 10)
-  })()
+  const limite = agenda?.limite
 
   return (
     <div className="citas-clinica agenda-clinica">
@@ -70,7 +66,7 @@ export default function AgendaClinica({ sesion, onSalir }) {
         <header className="agenda-encabezado">
           <span className="agenda-eyebrow">CLÍNICA · DISPONIBILIDAD</span>
           <h1>Gestionar agenda</h1>
-          <p>Crea cupos de una hora para ITS o ILE durante los próximos 15 días, dentro del horario de atención de tu centro.</p>
+          <p>Publica cupos de una hora en quincenas de 15 días usando el horario registrado de tu centro. La siguiente quincena se habilita un día antes de que empiece.</p>
         </header>
         {error && <p role="alert" className="citas-alerta citas-alerta--error">{error}</p>}
         {mensaje && <p role="status" className="citas-alerta citas-alerta--ok">{mensaje}</p>}
@@ -94,38 +90,10 @@ export default function AgendaClinica({ sesion, onSalir }) {
             </form>
           </section>
 
-          <section className="agenda-card" aria-label="Publicar cupo">
-            <div className="agenda-card-titulo">
-              <h2>Publicar un cupo</h2>
-              <p>Solo se admiten horas futuras dentro del horario registrado y en días laborables. Un cupo de ITS no ocupa el de ILE.</p>
-            </div>
-            <form className="agenda-form" onSubmit={(evento) => { evento.preventDefault(); ejecutar(() => crearCupoClinica({ id_clinica_servicio: servicio, fecha, hora })) }}>
-              <div className="agenda-fila agenda-fila--cupo">
-                <label className="agenda-campo">
-                  <span>Servicio</span>
-                  <select value={servicio} onChange={(evento) => setServicio(evento.target.value)} required>
-                    {agenda.servicios.map((item) => <option key={item.id_clinica_servicio} value={item.id_clinica_servicio}>{item.nombre}</option>)}
-                  </select>
-                </label>
-                <label className="agenda-campo">
-                  <span>Fecha</span>
-                  <input type="date" value={fecha} min={agenda.hoy} max={limite} onChange={(evento) => setFecha(evento.target.value)} required />
-                </label>
-                <div className="agenda-campo">
-                  <label htmlFor="agenda-hora-cupo">Hora de inicio (Oaxaca)</label>
-                  <SelectorHorario
-                    id="agenda-hora-cupo"
-                    value={hora || '09:00'}
-                    onChange={setHora}
-                    disabled={ocupado}
-                    ariaLabel="Hora de inicio del cupo"
-                  />
-                </div>
-                <button type="submit" className="agenda-btn agenda-btn--primario" disabled={ocupado || !agenda.servicios.length}>Publicar cupo</button>
-              </div>
-              <p className="agenda-ayuda">Los cupos del mismo servicio no pueden superponerse. ITS e ILE mantienen disponibilidad independiente.</p>
-            </form>
-          </section>
+          <GenerarCuposPeriodo
+            key={`${agenda.hoy}|${JSON.stringify(agenda.horarios)}|${agenda.servicios.map(s => s.id_clinica_servicio).join(',')}`}
+            agenda={agenda} deshabilitado={ocupado} onTrabajando={setOcupado} onGenerados={cargar}
+          />
 
           <section className="agenda-card" aria-label="Bloquear día">
             <div className="agenda-card-titulo">
@@ -147,7 +115,7 @@ export default function AgendaClinica({ sesion, onSalir }) {
             <dl className="agenda-datos">
               <div>
                 <dt>Festivos nacionales</dt>
-                <dd>{agenda.festivos.length ? agenda.festivos.map((item) => `${item.fecha} (${item.nombre})`).join(', ') : 'Ninguno en los próximos 15 días.'}</dd>
+                <dd>{agenda.festivos.length ? agenda.festivos.map((item) => `${item.fecha} (${item.nombre})`).join(', ') : 'Ninguno en los próximos 60 días.'}</dd>
               </div>
               <div>
                 <dt>Días bloqueados</dt>
@@ -159,7 +127,7 @@ export default function AgendaClinica({ sesion, onSalir }) {
           <section className="agenda-card" aria-label="Cupos próximos">
             <div className="agenda-card-titulo">
               <h2>Cupos próximos</h2>
-              <p>Horarios publicados para los próximos 15 días.</p>
+              <p>Horarios publicados para los próximos 60 días.</p>
             </div>
             {agenda.espacios.length === 0 ? (
               <p className="agenda-vacio">No hay cupos publicados.</p>

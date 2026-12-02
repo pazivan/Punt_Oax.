@@ -43,6 +43,13 @@ async function actualizarEnlacesInformacion(pool, idClinica, body) {
       await client.query("ROLLBACK");
       return { status: 404, body: { error: "No se encontró tu clínica." } };
     }
+    if (["aprobada", "suspendida"].includes(rows[0].estado_publicacion)) {
+      await client.query("ROLLBACK");
+      return { status: 409, body: {
+        codigo: "REQUIERE_REVISION",
+        error: "Las fuentes de una clínica publicada requieren revisión. Inclúyelas en una solicitud de actualización.",
+      } };
+    }
     const pendientes = await client.query(
       "SELECT 1 FROM solicitudes_clinicas WHERE id_clinica = $1 AND estado = 'pendiente' LIMIT 1",
       [idClinica]

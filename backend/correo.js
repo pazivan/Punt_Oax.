@@ -131,14 +131,15 @@ function registrarRutasCorreo(app, { pool, hashearPassword, validarPassword, pro
     }
     return { rol, correo: correo.trim().toLowerCase() };
   };
-  const limiteIp = async (req, tipo) => {
-    const clave = digest(`ip:${tipo}:${req.ip}`);
+  const limiteIp = async (req, tipo, navegador) => {
+    const clave = digest(`ip:${tipo}:${navegador || req.ip}`);
     const { rows } = await pool.query(`INSERT INTO limites_correo (clave, ventana_en, cantidad)
       VALUES ($1, now(), 1) ON CONFLICT (clave) DO UPDATE SET
       cantidad = CASE WHEN limites_correo.ventana_en < now() - interval '1 hour' THEN 1 ELSE limites_correo.cantidad + 1 END,
       ventana_en = CASE WHEN limites_correo.ventana_en < now() - interval '1 hour' THEN now() ELSE limites_correo.ventana_en END
       RETURNING cantidad`, [clave]);
-    return rows[0].cantidad <= (tipo === 'verificar' ? 60 : 20);
+    const limite = tipo === 'verificar' ? 60 : tipo === 'google_red' ? 300 : tipo === 'google_navegador' ? 40 : 20;
+    return rows[0].cantidad <= limite;
   };
   const buscar = async (db, { rol, correo }, bloqueo = '') => {
     const { tabla, id } = ROLES[rol];

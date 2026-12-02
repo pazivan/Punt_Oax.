@@ -18,7 +18,9 @@ test('migración 015 up/down conserva usuarios, identidades heredadas, hashes y 
     db = new Pool({ database: nombre });
     const dir = path.resolve(__dirname, '../../db/migrations');
     for (const f of (await fs.readdir(dir)).filter((f) =>
-      f.endsWith('.up.sql') && !f.startsWith('002') && !f.startsWith('015')).sort()) {
+      // Recrear el estado previo a 015, no aplicar migraciones posteriores
+      // (algunas requieren el catálogo semilla que esta prueba omite).
+      f.endsWith('.up.sql') && !f.startsWith('002') && f.slice(0, 3) < '015').sort()) {
       await db.query(await fs.readFile(path.join(dir, f), 'utf8'));
     }
     const { rows: [usuario] } = await db.query(`INSERT INTO usuarios(correo,password_hash,nombre)

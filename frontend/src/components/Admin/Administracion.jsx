@@ -568,7 +568,7 @@ function PanelInformacion({ solicitud }) {
       {sitio && <a className="admin-link" href={sitio} target="_blank" rel="noopener noreferrer">Ver sitio web <ArrowRight size={15} /></a>}
     </section>
     <section className="admin-panel admin-detalle-bloque"><div className="admin-seccion-titulo"><CheckCircle2 size={19} /><h2>Servicios registrados</h2></div>
-      {servicios.length ? <div className="admin-items">{servicios.map((s, i) => <div className="admin-item" key={s.id_servicio || i}><strong>{texto(s.nombre || s.categoria)}</strong><p>{texto(s.detalle_servicio || s.detalle)}</p></div>)}</div> : <p className="admin-vacio-pequeno">Sin servicios en la ficha recibida.</p>}
+      {servicios.length ? <div className="admin-items">{servicios.map((s, i) => <div className="admin-item" key={s.id_servicio || i}><strong>{texto(s.nombre || s.categoria)}</strong><p>{texto(s.detalle_servicio || s.detalle)}</p><p style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}><strong>Requisitos para acudir:</strong> {texto(s.requisitos)}</p></div>)}</div> : <p className="admin-vacio-pequeno">Sin servicios en la ficha recibida.</p>}
     </section>
     <section className="admin-panel admin-detalle-bloque"><div className="admin-seccion-titulo"><Clock3 size={19} /><h2>Horarios de atención</h2></div>
       {horarios.length ? <div className="admin-horarios">{horarios.map((h, i) => <div className="admin-horario" key={i}><span>{DIAS[Number(h.dia_semana)] || 'Día no especificado'}</span><strong>{h.es_24_horas ? '24 horas' : `${texto(h.apertura)} – ${texto(h.cierre)}${h.cruza_medianoche ? ' (nocturno)' : ''}`}</strong></div>)}</div> : <p className="admin-vacio-pequeno">Sin horarios en la ficha recibida.</p>}
@@ -600,13 +600,13 @@ function Documentos({ documentos }) {
     finally { tarea.current = false; setDescargando(null) }
   }
   return <section className="admin-panel admin-detalle-bloque"><div className="admin-seccion-titulo"><FileText size={19} /><h2>Documentos de respaldo</h2></div>
-    <p className="admin-seccion-ayuda">Archivos privados actuales de la clínica. Solo el administrador puede descargarlos.</p>
+    <p className="admin-seccion-ayuda">Respaldos privados asociados a esta ficha o revisión. Solo el administrador puede descargarlos.</p>
     {errorDocumento && <ErrorCarga error={errorDocumento} recurso="el documento" />}
     {documentos.length ? <div className="admin-documentos">{documentos.map((d) => <div className="admin-documento" key={d.id_documento}><span className="admin-documento-icon"><FileText size={19} /></span><div className="admin-documento-texto"><strong>{d.nombre_original || 'Documento de respaldo'}</strong><small>{typeof d.tamano_bytes === 'number' ? `${Math.ceil(d.tamano_bytes / 1024)} KB · ` : ''}{fecha(d.fecha_carga)}</small></div><button type="button" className="admin-btn admin-btn--outline" disabled={descargando !== null} onClick={() => descargar(d)}><Download size={16} />{descargando === d.id_documento ? 'Descargando…' : 'Descargar'}</button></div>)}</div> : <p className="admin-vacio-pequeno">No hay documentos disponibles para descargar.</p>}
   </section>
 }
 
-function ModalAccion({ accion, procesando, error, observaciones, setObservaciones, cerrar, confirmar }) {
+function ModalAccion({ accion, procesando, error, observaciones, setObservaciones, cerrar, confirmar, actualizacion = false }) {
   const dialogoRef = useRef(null)
   useDialogFocus(dialogoRef, true, cerrar, procesando)
   const esRechazo = accion === 'rechazar'
@@ -619,7 +619,7 @@ function ModalAccion({ accion, procesando, error, observaciones, setObservacione
     <div className="admin-modal-cabecera"><span className={`admin-modal-icon admin-modal-icon--${accion}`}>
       {['aprobar', 'mostrar'].includes(accion) ? <CheckCircle2 size={25} /> : accion === 'rechazar' ? <XCircle size={25} /> : <EyeOff size={25} />}
     </span><button type="button" className="admin-cerrar" onClick={cerrar} disabled={procesando} aria-label="Cerrar"><X size={20} /></button></div>
-    <h2 id="admin-modal-titulo">{NOMBRE_ACCION[accion]}</h2><p id="admin-modal-descripcion">{INFO_ACCION[accion]} ¿Deseas continuar?</p>
+    <h2 id="admin-modal-titulo">{actualizacion && accion === 'aprobar' ? 'Aprobar actualización' : NOMBRE_ACCION[accion]}</h2><p id="admin-modal-descripcion">{actualizacion && accion === 'aprobar' ? 'Se aplicarán únicamente los campos solicitados. Se conservarán los horarios, cupos, reservas y el estado de visibilidad actual.' : actualizacion && accion === 'rechazar' ? 'Se rechazará esta actualización sin cambiar la información vigente. La clínica podrá corregir y enviar otra solicitud.' : INFO_ACCION[accion]} ¿Deseas continuar?</p>
     {esRechazo && <label className="admin-observaciones"><span>Motivo del rechazo administrativo (obligatorio)</span><textarea autoFocus placeholder="Indica qué debe corregir la clínica…" value={observaciones} maxLength={1000} rows={4} onChange={(e) => setObservaciones(e.target.value)} /><small>Mínimo 10 caracteres. {observaciones.trim().length}/1000</small></label>}
     {error && <div className="admin-modal-error" role="alert">{error}</div>}
     <div className="admin-modal-acciones"><button type="button" className="admin-btn admin-btn--outline" onClick={cerrar} disabled={procesando}>Cancelar</button><button type="button" className={`admin-btn ${['rechazar', 'ocultar'].includes(accion) ? 'admin-btn--peligro' : 'admin-btn--primario'}`} disabled={procesando || (esRechazo && observaciones.trim().length < 10)} onClick={confirmar}>{procesando ? 'Guardando…' : `Sí, ${accion === 'mostrar' ? 'mostrar' : accion}`}</button></div>
@@ -662,6 +662,7 @@ function DetalleSolicitud({ idSolicitud, onSalir }) {
   }, [idSolicitud])
 
   const solicitud = detalle?.solicitud
+  const esActualizacion = (solicitud?.datos_ficha?.tipo_solicitud || solicitud?.tipo_solicitud || '').startsWith('actualizacion_')
   const publicado = solicitud?.estado_publicacion
   const estado = solicitud ? estadoEfectivo(solicitud) : null
   const pendiente = solicitud?.estado === 'pendiente'
@@ -696,21 +697,21 @@ function DetalleSolicitud({ idSolicitud, onSalir }) {
   }
 
   return <>
-    <Encabezado titulo="Revisar alta de clínica" descripcion="Verifica la ficha enviada y gestiona el estado de su publicación." onSalir={onSalir}
+    <Encabezado titulo={esActualizacion ? 'Revisar actualización de clínica' : 'Revisar alta de clínica'} descripcion="Verifica la ficha enviada y gestiona el estado de su publicación." onSalir={onSalir}
       acciones={<button type="button" className="admin-btn admin-btn--outline" onClick={cargar} disabled={cargando || procesando}><RefreshCw size={16} />Actualizar</button>} />
     <div className="admin-cuerpo admin-detalle-pagina">
       <button className="admin-volver" type="button" onClick={() => navigate(location.state?.volver || '/admin')}><ArrowLeft size={17} />Volver a solicitudes</button>
       {error && <ErrorCarga error={error} reintentar={cargar} recurso="la solicitud" />}
       {cargando && !detalle ? <Cargando mensaje="Cargando la ficha de revisión…" /> : solicitud && <>
-        <div className="admin-detalle-hero"><div className="admin-detalle-icon"><Building2 size={31} /></div><div className="admin-detalle-hero-texto"><span className="admin-eyebrow">POSTULACIÓN DE CENTRO DE SALUD</span><h2>{texto(solicitud.nombre_clinica)}</h2><div className="admin-detalle-meta"><span><MapPin size={15} />{texto(solicitud.municipio)}</span><span><CalendarDays size={15} />{fecha(solicitud.fecha_solicitud)}</span></div></div><Estado estado={estado} /></div>
+        <div className="admin-detalle-hero"><div className="admin-detalle-icon"><Building2 size={31} /></div><div className="admin-detalle-hero-texto"><span className="admin-eyebrow">{esActualizacion ? 'ACTUALIZACIÓN DE CENTRO DE SALUD' : 'POSTULACIÓN DE CENTRO DE SALUD'}</span><h2>{texto(solicitud.nombre_clinica)}</h2><div className="admin-detalle-meta"><span><MapPin size={15} />{texto(solicitud.municipio)}</span><span><CalendarDays size={15} />{fecha(solicitud.fecha_solicitud)}</span></div></div><Estado estado={estado} /></div>
         {aviso && <div className="admin-aviso admin-aviso--exito" role="status"><CheckCircle2 size={19} /><p>{aviso}</p><button type="button" className="admin-cerrar" aria-label="Cerrar aviso" onClick={() => setAviso('')}><X size={17} /></button></div>}
         <div className="admin-detalle-grid"><div>
           <PanelInformacion solicitud={solicitud} />
           <Documentos key={solicitud.id_solicitud} documentos={Array.isArray(detalle.documentos) ? detalle.documentos : []} />
-        </div><aside className="admin-detalle-lateral"><section className="admin-panel admin-dictamen"><div className="admin-seccion-titulo"><ShieldCheck size={20} /><h2>Dictamen administrativo</h2></div><p className="admin-dictamen-ayuda">Revisa la documentación y decide si la clínica cumple los requisitos para ser publicada.</p><div className="admin-dictamen-estado"><small>Estado de la solicitud</small><Estado estado={solicitud.estado} /></div><div className="admin-dictamen-estado"><small>Publicación actual</small><Estado estado={publicado} /></div>
-            {pendiente && <div className="admin-decisiones"><button type="button" className="admin-btn admin-btn--primario" onClick={() => abrir('aprobar')} disabled={procesando}><Check size={18} />Aprobar clínica</button><button type="button" className="admin-btn admin-btn--peligro-claro" onClick={() => abrir('rechazar')} disabled={procesando}><X size={18} />Rechazar solicitud</button></div>}
+        </div><aside className="admin-detalle-lateral"><section className="admin-panel admin-dictamen"><div className="admin-seccion-titulo"><ShieldCheck size={20} /><h2>Dictamen administrativo</h2></div><p className="admin-dictamen-ayuda">{esActualizacion ? 'Compara los datos vigentes con la propuesta y verifica sus respaldos. El rechazo conserva la información anterior.' : 'Revisa la documentación y decide si la clínica cumple los requisitos para ser publicada.'}</p><div className="admin-dictamen-estado"><small>Estado de la solicitud</small><Estado estado={solicitud.estado} /></div><div className="admin-dictamen-estado"><small>Publicación actual</small><Estado estado={publicado} /></div>
+            {pendiente && <div className="admin-decisiones"><button type="button" className="admin-btn admin-btn--primario" onClick={() => abrir('aprobar')} disabled={procesando}><Check size={18} />{esActualizacion ? 'Aprobar actualización' : 'Aprobar clínica'}</button><button type="button" className="admin-btn admin-btn--peligro-claro" onClick={() => abrir('rechazar')} disabled={procesando}><X size={18} />Rechazar solicitud</button></div>}
             {permiteVisibilidad && <div className="admin-decisiones"><button type="button" className={`admin-btn ${publicado === 'aprobada' ? 'admin-btn--peligro-claro' : 'admin-btn--primario'}`} disabled={procesando} onClick={() => abrir(publicado === 'aprobada' ? 'ocultar' : 'mostrar')}>{publicado === 'aprobada' ? <EyeOff size={18} /> : <Eye size={18} />}{publicado === 'aprobada' ? 'Ocultar del mapa' : 'Volver a mostrar'}</button></div>}
-            {solicitud.estado === 'rechazada' && <p className="admin-dictamen-nota">Esta solicitud fue rechazada y ya no puede resolverse de nuevo. La clínica puede volver a postular.</p>}
+            {solicitud.estado === 'rechazada' && <p className="admin-dictamen-nota">Esta solicitud fue rechazada y ya no puede resolverse de nuevo. La clínica puede corregir y enviar otra solicitud.</p>}
             {solicitud.observaciones && <div className="admin-observaciones-anteriores"><strong>Motivo registrado de la resolución</strong><p>{solicitud.observaciones}</p></div>}
             <div className="admin-dictamen-pie"><CircleHelp size={17} /><span>Las decisiones se guardan directamente en el servidor y requieren una cuenta administradora.</span></div>
           </section>
@@ -718,7 +719,7 @@ function DetalleSolicitud({ idSolicitud, onSalir }) {
         </aside></div>
       </>}
     </div>
-    {accion && <ModalAccion accion={accion} procesando={procesando} error={errorAccion} observaciones={observaciones} setObservaciones={setObservaciones} cerrar={cerrar} confirmar={confirmar} />}
+    {accion && <ModalAccion accion={accion} actualizacion={esActualizacion} procesando={procesando} error={errorAccion} observaciones={observaciones} setObservaciones={setObservaciones} cerrar={cerrar} confirmar={confirmar} />}
   </>
 }
 

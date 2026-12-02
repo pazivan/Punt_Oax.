@@ -3,15 +3,14 @@
  *
  * PUT /api/clinicas/mi-ficha solo permite editar mientras la clínica está en
  * borrador o rechazada. Una vez aprobada, la ficha queda bloqueada. Este módulo
- * permite que el panel de la clínica consulte y actualice los datos de contacto
- * y el detalle de sus servicios SIN volver a pasar por revisión:
+ * permite consultar los datos publicados. Las actualizaciones sensibles
+ * ahora requieren una solicitud y no se publican directamente:
  *
  *   GET   /api/clinicas/mi-ficha/datos-publicados   consultar
- *   PATCH /api/clinicas/mi-ficha/datos-publicados   actualizar
+ *   PATCH /api/clinicas/mi-ficha/datos-publicados   rechazar publicación directa
  *
- * Se pueden cambiar: telefono, correo_contacto, sitio_web, descripcion y, de los
- * servicios que la clínica YA ofrece: detalle_servicio, costo, costo_texto,
- * requisitos y requiere_cita.
+ * telefono, correo_contacto, sitio_web, descripcion y los detalles, costos,
+ * requisitos y condiciones de cita deben enviarse a solicitud-actualizacion.
  *
  * No se pueden cambiar aquí (necesitan revisión del administrador): nombre,
  * dirección, ubicación, tipo de institución, agregar o quitar servicios.
@@ -160,13 +159,13 @@ async function consultarDatosPublicados(db, idClinica) {
     [idClinica]
   );
   return respuesta(200, {
-    clinica: { ...clinica, puede_editar_datos: clinica.estado_publicacion === "aprobada" },
+    clinica: { ...clinica, puede_editar_datos: false, requiere_revision: true },
     servicios: servicios.rows.map((s) => ({ ...s, costo: s.costo === null ? null : Number(s.costo) })),
   });
 }
 
 async function actualizarDatosPublicados(pool, idClinica, body) {
-  const { errores, clinica, servicios } = validarCambios(body);
+  const { errores } = validarCambios(body);
   if (Object.keys(errores).length) {
     return respuesta(400, { error: "Revisa los campos marcados.", campos: errores });
   }
@@ -180,34 +179,10 @@ async function actualizarDatosPublicados(pool, idClinica, body) {
       return respuesta(403, respuestaNoAprobada(rows[0].estado_publicacion));
     }
 
-    const columnas = Object.keys(clinica);
-    if (columnas.length) {
-      const asignaciones = columnas.map((c, i) => `${c} = $${i + 1}`);
-      await db.query(
-        `UPDATE clinicas SET ${asignaciones.join(", ")} WHERE id_clinica = $${columnas.length + 1}`,
-        [...columnas.map((c) => clinica[c]), idClinica]
-      );
-    }
-
-    for (const { id_servicio: idServicio, cambios } of servicios) {
-      const campos = Object.keys(cambios);
-      const asignaciones = campos.map((c, i) => `${c} = $${i + 1}`);
-      const actualizado = await db.query(
-        `UPDATE clinicas_servicios SET ${asignaciones.join(", ")}
-         WHERE id_clinica = $${campos.length + 1} AND id_servicio = $${campos.length + 2} AND activo = TRUE
-         RETURNING id_clinica_servicio`,
-        [...campos.map((c) => cambios[c]), idClinica, idServicio]
-      );
-      if (!actualizado.rows.length) {
-        return respuesta(400, {
-          error: "Uno de los servicios no pertenece a tu clínica. Para agregar un servicio nuevo se necesita revisión.",
-          campos: { servicios: idServicio },
-        });
-      }
-    }
-
-    const datos = await consultarDatosPublicados(db, idClinica);
-    return respuesta(200, { mensaje: "Datos de tu clínica actualizados.", ...datos.body });
+    return respuesta(409, {
+      codigo: "REQUIERE_REVISION",
+      error: "Estos datos requieren revisión administrativa. Envía una solicitud de actualización; tu información publicada se conservará hasta su aprobación.",
+    });
   });
 }
 
@@ -236,4 +211,6 @@ module.exports = {
   consultarDatosPublicados,
   actualizarDatosPublicados,
   validarCambios,
+  REGLAS_CLINICA,
+  REGLAS_SERVICIO,
 };

@@ -58,9 +58,7 @@ export function formatearHorariosResumen(horarios) {
 }
 
 function extraerAreasDesdeFicha(ficha) {
-  const mapa = areasDesdeServicios(ficha?.servicios)
-  for (const area of Object.values(mapa)) area.detalle = normalizarTexto(area.detalle)
-  return mapa
+  return areasDesdeServicios(ficha?.servicios)
 }
 
 function formatearAreas(areasMapa) {
@@ -116,6 +114,8 @@ export function compararFichaConFormulario(ficha, form) {
   }
   revisarTexto(cambiosRevision, 'codigo_postal', 'Código postal', clinicaBase.codigo_postal, form.codigo_postal)
   revisarTexto(cambiosRevision, 'direccion', 'Dirección', clinicaBase.direccion, form.direccion)
+  revisarTexto(cambiosRevision, 'localidad', 'Localidad', clinicaBase.localidad, form.localidad)
+  revisarTexto(cambiosRevision, 'ubicacion_maps_url', 'Enlace de Google Maps', clinicaBase.ubicacion_maps_url, form.ubicacion_maps_url)
 
   const latBase = normalizarCoord(clinicaBase.latitud)
   const lngBase = normalizarCoord(clinicaBase.longitud)
@@ -148,25 +148,54 @@ export function compararFichaConFormulario(ficha, form) {
     })
   }
 
-  // 2. Campos de publicación directa (sin revisión administrativa)
-  revisarTexto(cambiosDirectos, 'telefono', 'Teléfono de contacto', clinicaBase.telefono, form.telefono)
-  revisarTexto(cambiosDirectos, 'correo_contacto', 'Correo de contacto', clinicaBase.correo_contacto, form.correo_contacto)
-  revisarTexto(cambiosDirectos, 'sitio_web', 'Sitio web', clinicaBase.sitio_web, form.sitio_web)
-  revisarTexto(cambiosDirectos, 'descripcion', 'Descripción', clinicaBase.descripcion, form.descripcion)
+  revisarTexto(cambiosRevision, 'telefono', 'Teléfono público', clinicaBase.telefono, form.telefono)
+  revisarTexto(cambiosRevision, 'correo_contacto', 'Correo público', clinicaBase.correo_contacto, form.correo_contacto)
+  revisarTexto(cambiosRevision, 'sitio_web', 'Sitio web', clinicaBase.sitio_web, form.sitio_web)
+  revisarTexto(cambiosRevision, 'descripcion', 'Descripción', clinicaBase.descripcion, form.descripcion)
 
   for (const cat of ['its', 'ile']) {
-    if (areasBase[cat].seleccionado && areasForm[cat].seleccionado && areasBase[cat].detalle !== areasForm[cat].detalle) {
-      cambiosDirectos.push({
-        campo: `detalle_${cat}`,
-        etiqueta: `Detalle de ${ETIQUETAS_AREA[cat]}`,
-        valor_anterior: areasBase[cat].detalle || 'Sin detalle',
-        valor_nuevo: areasForm[cat].detalle || 'Sin detalle',
-        raw_anterior: areasBase[cat].detalle || null,
-        raw_nuevo: areasForm[cat].detalle || null,
-      })
+    if (!areasForm[cat].seleccionado) continue
+    const etiquetas = { detalle: 'Detalle del servicio', requisitos: 'Requisitos para acudir',
+      costo: 'Costo', costo_texto: 'Condiciones de cobro / gratuidad', requiere_cita: 'Requiere cita previa' }
+    for (const [campo, etiqueta] of Object.entries(etiquetas)) {
+      const base = areasBase[cat], actual = form.servicios?.[cat] || {}
+      if (!Object.hasOwn(actual, campo)) continue
+      const normalizar = v => campo === 'costo' ? (v == null || String(v).trim() === '' ? null : Number(v))
+        : campo === 'requiere_cita' ? Boolean(v) : (v || '').trim()
+      const anterior = normalizar(base[campo])
+      const nuevo = normalizar(actual[campo])
+      if (anterior !== nuevo) {
+        const mostrar = v => v === '' || v == null ? 'No registrado' : typeof v === 'boolean' ? (v ? 'Sí' : 'No') : String(v)
+        cambiosRevision.push({
+          campo: `${campo === 'detalle' ? 'detalle_servicio' : campo}_${cat}`,
+          etiqueta: `${etiqueta} · ${ETIQUETAS_AREA[cat]}`,
+          valor_anterior: mostrar(anterior), valor_nuevo: mostrar(nuevo),
+          raw_anterior: anterior, raw_nuevo: nuevo,
+        })
+      }
     }
   }
 
+  if (Array.isArray(form.enlaces_informacion)) {
+    const anteriores = clinicaBase.enlaces_informacion || []
+    const nuevos = form.enlaces_informacion.map(e => ({ titulo: e.titulo.trim(), url: e.url.trim() }))
+    if (JSON.stringify(anteriores) !== JSON.stringify(nuevos)) {
+      const mostrar = lista => lista.map(e => `${e.titulo}: ${e.url}`).join('\n') || 'Sin fuentes'
+      cambiosRevision.push({ campo: 'enlaces_informacion', etiqueta: 'Fuentes de información',
+        valor_anterior: mostrar(anteriores), valor_nuevo: mostrar(nuevos) })
+    }
+  }
+  if (Array.isArray(form.documentos_ids)) {
+    const anteriores = (ficha.documentos || []).map(d => d.id_documento).sort()
+    const nuevos = [...form.documentos_ids].sort()
+    if (JSON.stringify(anteriores) !== JSON.stringify(nuevos)) {
+      const docs = [...(ficha.documentos || []), ...(ficha.documentos_borrador || [])]
+      const mostrar = ids => ids.map(id => docs.find(d => d.id_documento === id)?.nombre_original || id).join('\n') || 'Sin documentos'
+      cambiosRevision.push({ campo: 'documentos_ids', etiqueta: 'Documentos de respaldo',
+        valor_anterior: mostrar(anteriores), valor_nuevo: mostrar(nuevos) })
+    }
+  }
+  // Solo los horarios se publican directamente desde este formulario.
   const horariosBase = normalizarHorarios(ficha.horarios)
   const horariosForm = normalizarHorarios(form.horarios)
   if (JSON.stringify(horariosBase) !== JSON.stringify(horariosForm)) {

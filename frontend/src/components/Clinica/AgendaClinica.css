@@ -69,6 +69,9 @@
   border: 1px solid var(--agenda-borde);
   border-radius: 14px;
   box-shadow: 0 4px 18px rgba(16, 51, 40, .04);
+  min-width: 0;
+  overflow-wrap: anywhere;
+  scroll-margin-top: 100px;
 }
 
 .agenda-card-titulo {
@@ -99,6 +102,31 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  min-width: 0;
+}
+
+/* El editor compartido se adapta aquí sin cambiar la ficha de postulación. */
+.agenda-clinica .ficha-days {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 1fr));
+  align-items: start;
+}
+
+.agenda-clinica .ficha-day-card,
+.agenda-clinica .ficha-time-row-wrap,
+.agenda-clinica .ficha-field {
+  min-width: 0;
+}
+
+.agenda-clinica .ficha-day-header {
+  flex-wrap: wrap;
+}
+
+.agenda-clinica .ficha-time-option-check {
+  min-width: 0;
+}
+
+.agenda-clinica .ficha-time-option-check input {
+  flex-shrink: 0;
 }
 
 .agenda-filas {
@@ -271,6 +299,108 @@
   list-style: none;
 }
 
+.agenda-generacion-campos {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  min-width: 0;
+  margin: 0;
+  padding: 16px 0 0;
+  border: 0;
+}
+
+.agenda-periodo-fila {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+
+.agenda-quincena-bloqueada {
+  padding: 16px;
+  border: 1px solid #e3c990;
+  border-radius: 9px;
+  background: #fff9e9;
+  color: #634c1c;
+  line-height: 1.6;
+}
+
+.agenda-dias-oferta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.agenda-dia-oferta {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid #d7e0da;
+  border-radius: 9px;
+  color: #4d5f56;
+  font-size: 13px;
+}
+
+.agenda-dia-oferta.is-selected {
+  background: #eaf4ee;
+  border-color: #5eaa87;
+  color: #103328;
+}
+
+.agenda-dia-oferta input {
+  accent-color: #103328;
+}
+
+.agenda-dia-oferta:has(input:disabled) {
+  opacity: .55;
+}
+
+.agenda-vista-previa {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border: 1px solid #b9d7c7;
+  border-radius: 12px;
+  background: #f2f8f4;
+  min-width: 0;
+}
+
+.agenda-vista-previa h3,
+.agenda-vista-previa p {
+  margin: 0;
+  line-height: 1.6;
+}
+
+.agenda-preview-dias {
+  display: grid;
+  gap: 8px;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.agenda-preview-dias li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px;
+  border-radius: 8px;
+  background: #fff;
+  font-size: 13px;
+  min-width: 0;
+}
+
+.agenda-vista-previa .agenda-btn,
+.agenda-generacion-campos > .agenda-btn {
+  align-self: flex-start;
+  max-width: 100%;
+  white-space: normal;
+}
+
 .agenda-cupos li {
   display: flex;
   align-items: center;
@@ -389,5 +519,182 @@
 
   .agenda-cupo-acciones {
     justify-content: space-between;
+  }
+}
+
+@media (max-width: 820px), (hover: none) and (pointer: coarse) {
+  .agenda-clinica .agenda-campo input,
+  .agenda-clinica .agenda-campo select,
+  .agenda-clinica .selector-horario-input {
+    /* Evita el zoom automático al enfocar campos en iOS. */
+    font-size: 16px;
+    min-height: 44px;
+  }
+
+  .agenda-clinica .agenda-btn,
+  .agenda-clinica .ficha-link-button,
+  .agenda-clinica .ficha-icon-button {
+    min-height: 44px;
+    touch-action: manipulation;
+  }
+
+  .agenda-clinica .selector-horario {
+    display: flex;
+    width: 100%;
+    min-width: 0;
+    gap: 4px;
+    padding: 6px;
+  }
+
+  .agenda-clinica .selector-horario-col {
+    flex: 1;
+    min-width: 44px;
+    gap: 4px;
+  }
+
+  .agenda-clinica .selector-horario-btn,
+  .agenda-clinica .selector-horario-input {
+    width: 100%;
+    min-width: 44px;
+    height: 44px;
+  }
+
+  .agenda-clinica .ficha-check-row,
+  .agenda-clinica .ficha-time-option-check,
+  .agenda-dia-oferta {
+    min-height: 44px;
+    align-items: center;
+  }
+
+  .agenda-clinica .ficha-check-row input,
+  .agenda-clinica .ficha-time-option-check input,
+  .agenda-dia-oferta input {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    flex-shrink: 0;
+  }
+}
+
+@media (max-width: 680px) {
+  .agenda-principal {
+    gap: 16px;
+    padding-left: 16px;
+    padding-right: 16px;
+    padding-bottom: max(32px, env(safe-area-inset-bottom));
+  }
+
+  .agenda-clinica .ficha-days,
+  .agenda-periodo-fila,
+  .agenda-datos {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .agenda-card {
+    padding: 18px 14px;
+  }
+
+  .agenda-card-titulo h2 {
+    font-size: 21px;
+  }
+
+  .agenda-clinica .ficha-time-row {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .agenda-clinica .ficha-time-row .ficha-icon-button,
+  .agenda-clinica .ficha-24h-badge {
+    grid-column: 1 / -1;
+  }
+
+  .agenda-clinica .ficha-time-options {
+    gap: 4px 12px;
+  }
+
+  .agenda-dias-oferta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .agenda-dia-oferta {
+    min-width: 0;
+    min-height: 46px;
+    padding: 10px;
+    font-size: 14px;
+  }
+
+  .agenda-clinica .agenda-btn {
+    max-width: 100%;
+    white-space: normal;
+    font-size: 14px;
+  }
+
+  .agenda-acciones,
+  .agenda-fila--bloqueo {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .agenda-acciones .agenda-btn,
+  .agenda-fila--bloqueo .agenda-btn,
+  .agenda-vista-previa .agenda-btn,
+  .agenda-generacion-campos > .agenda-btn,
+  .agenda-card > .agenda-btn {
+    width: 100%;
+    align-self: stretch;
+  }
+
+  .agenda-vista-previa,
+  .agenda-quincena-bloqueada {
+    padding: 14px;
+  }
+
+  .agenda-preview-dias {
+    max-height: none;
+    overflow-y: visible;
+  }
+
+  .agenda-preview-dias li {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 4px;
+  }
+
+  .agenda-cupos li {
+    flex-direction: column;
+    align-items: stretch;
+    padding: 14px;
+  }
+
+  .agenda-cupo-acciones {
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .agenda-volver {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 420px) {
+  .agenda-clinica .ficha-time-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+
+  .agenda-clinica .ficha-day-card {
+    padding: 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  .agenda-principal {
+    padding-left: 12px;
+    padding-right: 12px;
   }
 }

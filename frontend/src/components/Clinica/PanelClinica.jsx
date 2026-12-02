@@ -22,14 +22,16 @@ import {
 import {
   consultarCitasClinica,
   consultarMiFicha,
-  guardarBorradorClinica,
   guardarHorariosAgenda,
   leerSesion,
   solicitarActualizacionClinica,
 } from '../../api/auth'
 import EncabezadoClinica from './EncabezadoClinica.jsx'
 import FuentesInformacion from './FuentesInformacion.jsx'
+import DocumentosRevision from './DocumentosRevision.jsx'
+import AvisoRevision from './AvisoRevision.jsx'
 import EditorHorarios from './EditorHorarios.jsx'
+import RequisitosServicio from './RequisitosServicio.jsx'
 import SelectorUbicacionMapa from './SelectorUbicacionMapa.jsx'
 import ModalSolicitudActualizacion from './ModalSolicitudActualizacion.jsx'
 import HistorialSolicitudesClinica from './HistorialSolicitudesClinica.jsx'
@@ -42,7 +44,9 @@ import { validarEmail, validarTelefono } from '../../utils/validaciones'
 import { describirErrorConsulta } from '../../utils/erroresConsulta.js'
 import '../../styles/Inicio.css'
 import '../../css/PanelClinica.css'
-import { areasDesdeServicios, categoriaServicio } from '../../utils/servicios.mjs'
+import { areasDesdeServicios } from '../../utils/servicios.mjs'
+import { construirSolicitudRevision } from '../../utils/revisionClinica.js'
+import './RevisionClinica.css'
 
 function numeroUbicacion(valor) {
   if (valor == null || valor === '') return null
@@ -95,6 +99,8 @@ function estadoInicialDesdeFicha(ficha) {
       confirmada: latitud !== null && longitud !== null,
     },
     servicios,
+    enlaces_informacion: ficha.clinica?.enlaces_informacion || [],
+    documentos_ids: (ficha.documentos || []).map(d => d.id_documento),
     horarios: (ficha.horarios || []).map((horario) => ({
       dia_semana: horario.dia_semana,
       apertura: horario.apertura,
@@ -125,33 +131,6 @@ const ETIQUETA_TIPO_INSTITUCION = {
   otra: 'Otra institución',
 }
 
-function construirPayload(form) {
-  return {
-    nombre: form.nombre.trim(),
-    tipo_institucion: form.tipo_institucion || null,
-    descripcion: form.descripcion.trim() || null,
-    telefono: form.telefono.trim() || null,
-    correo_contacto: form.correo_contacto.trim() || null,
-    sitio_web: form.sitio_web.trim() || null,
-    municipio: form.municipio.trim() || null,
-    ...(form.municipio_clave ? { municipio_clave: form.municipio_clave } : {}),
-    localidad: form.localidad?.trim() || null,
-    direccion: form.direccion.trim() || null,
-    codigo_postal: form.codigo_postal.trim() || null,
-    ubicacion_maps_url: form.ubicacion_maps_url.trim() || null,
-    servicios: Object.entries(form.servicios)
-      .filter(([, valor]) => valor.seleccionado)
-      .map(([categoria, valor]) => ({ categoria, detalle: valor.detalle.trim() })),
-    horarios: form.horarios.map((horario) => ({
-      dia_semana: horario.dia_semana,
-      apertura: horario.es_24_horas ? '00:00' : horario.apertura,
-      cierre: horario.es_24_horas ? '00:00' : horario.cierre,
-      es_24_horas: Boolean(horario.es_24_horas),
-      cruza_medianoche: Boolean(horario.cruza_medianoche) && !horario.es_24_horas,
-    })),
-  }
-}
-
 function validarInformacion(form) {
   if (!resolverMunicipio(form.municipio_clave || form.municipio)) return 'Selecciona un municipio oficial de Oaxaca.'
   if (!form.nombre.trim()) {
@@ -178,9 +157,9 @@ function validarInformacion(form) {
       return `El ${campo} debe iniciar con http:// o https://.`
     }
   }
-  const erroresHorarios = validarHorarios(form.horarios)
-  const primerErrorHorario = Object.values(erroresHorarios)[0]
-  if (primerErrorHorario) return primerErrorHorario
+  if (Object.values(form.servicios).some(s => s.seleccionado && s.requisitos?.trim().length > 2000)) {
+    return 'Los requisitos de cada servicio no pueden superar los 2000 caracteres.'
+  }
   return ''
 }
 
@@ -298,6 +277,7 @@ export default function PanelClinica({ sesion, onSalir }) {
       (area) => ({
         ...area,
         detalle: form.servicios[area.categoria]?.detalle || '',
+        requisitos: form.servicios[area.categoria]?.requisitos || '',
       })
     )
   }, [form])
@@ -412,6 +392,17 @@ export default function PanelClinica({ sesion, onSalir }) {
     setMensaje('')
   }
 
+  const actualizarRequisitosServicio = (categoria, requisitos) => {
+    setForm(actual => ({
+      ...actual,
+      servicios: {
+        ...actual.servicios,
+        [categoria]: { ...actual.servicios[categoria], requisitos },
+      },
+    }))
+    setMensaje('')
+  }
+
   const confirmarUbicacion = ({ latitud, longitud }) => {
     const coords = validarCoordenadas(latitud, longitud)
     if (coords.error) {
@@ -447,6 +438,8 @@ export default function PanelClinica({ sesion, onSalir }) {
     setError('')
     setMensaje('')
     setErrorSolicitud('')
+    const invalido = validarInformacion(form)
+    if (invalido) { setError(invalido); return }
     if (!resolverMunicipio(form.municipio_clave || form.municipio)) {
       setError('Selecciona un municipio oficial de Oaxaca.')
       return
@@ -474,25 +467,7 @@ export default function PanelClinica({ sesion, onSalir }) {
     setEnviandoSolicitud(true)
     setErrorSolicitud('')
     try {
-      const payload = {
-        motivo,
-        nombre: form.nombre.trim(),
-        tipo_institucion: form.tipo_institucion || null,
-        municipio: form.municipio.trim() || null,
-        ...(form.municipio_clave ? { municipio_clave: form.municipio_clave } : {}),
-        codigo_postal: form.codigo_postal.trim() || null,
-        direccion: form.direccion.trim() || null,
-        areas_servicio: Object.entries(form.servicios)
-          .filter(([, valor]) => valor.seleccionado)
-          .map(([categoria]) => categoria),
-      }
-      if (form.ubicacion?.confirmada) {
-        const coords = validarCoordenadas(form.ubicacion.latitud, form.ubicacion.longitud)
-        if (!coords.error) {
-          payload.latitud = coords.latitud
-          payload.longitud = coords.longitud
-        }
-      }
+      const payload = construirSolicitudRevision(form, ficha, motivo)
       const resp = await solicitarActualizacionClinica(payload)
       const actualizada = await consultarMiFicha()
       setFicha(actualizada)
@@ -511,66 +486,17 @@ export default function PanelClinica({ sesion, onSalir }) {
   }
 
   async function persistirCambios() {
-    if (
-      ficha?.clinica?.estado_publicacion === 'aprobada' ||
-      ficha?.clinica?.estado_publicacion === 'suspendida'
-    ) {
-      const token = leerSesion()?.token
-      const serviciosExistentes = Array.isArray(ficha?.servicios) ? ficha.servicios : []
-      const serviciosPatch = serviciosExistentes
-        .filter((s) => s.id_servicio && form.servicios[categoriaServicio(s.categoria)]?.seleccionado)
-        .map((s) => ({
-          id_servicio: s.id_servicio,
-          detalle_servicio: form.servicios[categoriaServicio(s.categoria)]?.detalle?.trim() || null,
-        }))
-
-      const respuestaHttp = await fetch('/api/clinicas/mi-ficha/datos-publicados', {
-        method: 'PATCH',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          telefono: form.telefono.trim() || null,
-          correo_contacto: form.correo_contacto.trim() || null,
-          sitio_web: form.sitio_web.trim() || null,
-          descripcion: form.descripcion.trim() || null,
-          ...(serviciosPatch.length > 0 ? { servicios: serviciosPatch } : {}),
-        }),
-      })
-
-      if (!respuestaHttp.ok) {
-        const errJson = await respuestaHttp.json().catch(() => null)
-        throw new Error(errJson?.error || 'No se pudieron actualizar los datos publicados.')
-      }
-
-      if (ficha?.clinica?.estado_publicacion === 'aprobada') {
-        await guardarHorariosAgenda(
-          form.horarios.map((h) => ({
-            dia_semana: h.dia_semana,
-            apertura: h.es_24_horas ? '00:00' : h.apertura,
-            cierre: h.es_24_horas ? '00:00' : h.cierre,
-            es_24_horas: Boolean(h.es_24_horas),
-            cruza_medianoche: Boolean(h.cruza_medianoche) && !h.es_24_horas,
-          }))
-        )
-      }
-
-      const actualizada = await consultarMiFicha()
-      setFicha(actualizada)
-      return actualizada
-    }
-
-    const respuesta = await guardarBorradorClinica(construirPayload(form))
-    setFicha(respuesta)
-    return respuesta
+    await guardarHorariosAgenda(form.horarios)
+    const actualizada = await consultarMiFicha()
+    setFicha(actualizada)
+    return actualizada
   }
 
   const guardarCambios = async () => {
     if (guardando) return
     setError('')
     setMensaje('')
-    const invalido = validarInformacion(form)
+    const invalido = Object.values(validarHorarios(form.horarios))[0]
     if (invalido) {
       setError(invalido)
       return
@@ -578,7 +504,7 @@ export default function PanelClinica({ sesion, onSalir }) {
     setGuardando(true)
     try {
       await persistirCambios()
-      setMensaje('Los datos de tu clínica se actualizaron correctamente.')
+      setMensaje('Horarios actualizados. Los demás datos solo se publican tras revisión.')
     } catch (err) {
       setError(err.message)
     } finally {
@@ -874,7 +800,10 @@ export default function PanelClinica({ sesion, onSalir }) {
                               {areasSeleccionadas.map((area) => (
                                 <div key={area.categoria} className="panel-clinica-service-box">
                                   <strong>{area.nombre}</strong>
-                                  {area.detalle && <span>{area.detalle}</span>}
+                                   {area.detalle && <span>{area.detalle}</span>}
+                                   <span style={{ whiteSpace: 'pre-line' }}>
+                                     <strong>Requisitos para acudir:</strong> {area.requisitos || 'No registrados.'}
+                                   </span>
                                 </div>
                               ))}
                             </div>
@@ -990,11 +919,11 @@ export default function PanelClinica({ sesion, onSalir }) {
                   <div className="ficha-doc-note" style={{ width: '100%', boxSizing: 'border-box', marginBottom: '12px' }}>
                     <AlertTriangle size={18} aria-hidden="true" />
                     <p>
-                      <strong>¿Cómo se actualizan tus datos?</strong>{' '}
-                      Los datos de contacto, descripción, detalle de servicios y horarios se publican de inmediato con{' '}
-                      <strong>Guardar cambios directos</strong>.{' '}
-                      En cambio, el nombre institucional, tipo de institución, domicilio, áreas de servicio y ubicación geográfica requieren revisión administrativa mediante{' '}
-                      <strong>Solicitar actualización</strong> (sin afectar tus datos publicados mientras se revisan).
+                      <strong>Antes de editar: identifica qué cambios necesitan aprobación.</strong>{' '}
+                      Los bloques marcados con <strong>Requiere revisión</strong> contienen datos importantes para las personas que acuden a tu centro.
+                      Complétalos con información verificada y envía tus cambios con <strong>Solicitar actualización</strong>.
+                      No se publicarán hasta que el administrador los apruebe; mientras tanto, se conserva tu información actual.{' '}
+                      Los campos indicados como opcionales siguen siendo opcionales. Solo los horarios se guardan directamente con <strong>Guardar horarios</strong>.
                     </p>
                   </div>
 
@@ -1017,6 +946,13 @@ export default function PanelClinica({ sesion, onSalir }) {
                     </div>
                   )}
 
+                  <fieldset className="revision-campos revision-campos--revisados"
+                    aria-label="Datos de la clínica que requieren revisión" aria-describedby="panel-datos-revision"
+                    disabled={guardando || enviandoSolicitud || haySolicitudPendiente}>
+                  <AvisoRevision id="panel-datos-revision">
+                    Todos los campos de este bloque —nombre, institución, contacto, domicilio y descripción— requieren aprobación si los modificas.
+                    Revisa que la información sea correcta antes de solicitar la actualización.
+                  </AvisoRevision>
                   <div className="panel-clinica-fields-row">
                     <div className="panel-clinica-field-col">
                       <label htmlFor="panel-nombre" className="panel-clinica-label">
@@ -1150,6 +1086,16 @@ export default function PanelClinica({ sesion, onSalir }) {
                   </div>
 
                   <div className="panel-clinica-field-full">
+                    <label htmlFor="panel-localidad" className="panel-clinica-label">Localidad (opcional)</label>
+                    <input id="panel-localidad" className="panel-clinica-input" maxLength={100}
+                      value={form.localidad} onChange={e => actualizarCampo('localidad', e.target.value)} />
+                  </div>
+                  <div className="panel-clinica-field-full">
+                    <label htmlFor="panel-maps" className="panel-clinica-label">Enlace de Google Maps (opcional)</label>
+                    <input id="panel-maps" type="url" className="panel-clinica-input" maxLength={1000}
+                      value={form.ubicacion_maps_url} onChange={e => actualizarCampo('ubicacion_maps_url', e.target.value)} />
+                  </div>
+                  <div className="panel-clinica-field-full">
                     <label htmlFor="panel-descripcion" className="panel-clinica-label">
                       Descripción de la clínica
                     </label>
@@ -1163,12 +1109,20 @@ export default function PanelClinica({ sesion, onSalir }) {
                       placeholder="Describe brevemente a tu institución y la atención que ofrece."
                     />
                   </div>
+                  </fieldset>
 
-                  <div className="panel-clinica-section-title-wrap" style={{ paddingTop: '28px' }}>
-                    <h3 className="panel-clinica-section-title">
+                  <fieldset className="revision-campos revision-campos--revisados"
+                    aria-labelledby="panel-servicios-titulo" aria-describedby="panel-servicios-revision"
+                    disabled={guardando || enviandoSolicitud || haySolicitudPendiente}>
+                  <div className="panel-clinica-section-title-wrap">
+                    <h3 id="panel-servicios-titulo" className="panel-clinica-section-title">
                       Servicios específicos del centro
                     </h3>
                   </div>
+                  <AvisoRevision id="panel-servicios-revision">
+                    Agregar o retirar ITS/ILE y cambiar sus detalles, requisitos, costos, condiciones de gratuidad o necesidad de cita
+                    se enviará a revisión. Registra solo condiciones confirmadas por tu centro; los requisitos y costos opcionales pueden quedar vacíos.
+                  </AvisoRevision>
 
                   <div className="ficha-area-list" style={{ width: '100%' }}>
                     {AREAS.map((area) => {
@@ -1190,27 +1144,58 @@ export default function PanelClinica({ sesion, onSalir }) {
                             </span>
                           </label>
                           {valor.seleccionado && (
-                            <div className="ficha-field">
-                              <label htmlFor={`ficha-detalle-${area.categoria}`}>
-                                Detalle de los servicios que brinda tu clínica
-                              </label>
-                              <textarea
-                                id={`ficha-detalle-${area.categoria}`}
-                                className="ficha-input ficha-textarea"
-                                maxLength={2000}
-                                rows={3}
-                                value={valor.detalle}
-                                onChange={(evento) =>
-                                  actualizarDetalleServicio(area.categoria, evento.target.value)
-                                }
-                                placeholder={area.ayuda}
+                            <>
+                              <div className="ficha-field">
+                                <label htmlFor={`ficha-detalle-${area.categoria}`}>
+                                  Detalle de los servicios que brinda tu clínica
+                                </label>
+                                <textarea
+                                  id={`ficha-detalle-${area.categoria}`}
+                                  className="ficha-input ficha-textarea"
+                                  maxLength={2000}
+                                  rows={3}
+                                  value={valor.detalle}
+                                  onChange={(evento) =>
+                                    actualizarDetalleServicio(area.categoria, evento.target.value)
+                                  }
+                                  placeholder={area.ayuda}
+                                />
+                              </div>
+                              <RequisitosServicio
+                                id={`panel-requisitos-${area.categoria}`}
+                                categoria={area.categoria}
+                                valor={valor.requisitos}
+                                disabled={guardando || enviandoSolicitud}
+                                onChange={requisitos => actualizarRequisitosServicio(area.categoria, requisitos)}
                               />
-                            </div>
+                              <div className="ficha-grid revision-costos">
+                                <label className="ficha-field">Costo en MXN · {area.categoria.toUpperCase()} (opcional)
+                                  <input className="ficha-input" type="number" min="0" max="99999999" step="0.01"
+                                    value={valor.costo} onChange={e => setForm(actual => ({ ...actual, servicios: {
+                                      ...actual.servicios, [area.categoria]: { ...actual.servicios[area.categoria], costo: e.target.value },
+                                    } }))} />
+                                </label>
+                                <label className="ficha-field">Condiciones de cobro / gratuidad · {area.categoria.toUpperCase()}
+                                  <input className="ficha-input" maxLength={100} value={valor.costo_texto}
+                                    onChange={e => setForm(actual => ({ ...actual, servicios: {
+                                      ...actual.servicios, [area.categoria]: { ...actual.servicios[area.categoria], costo_texto: e.target.value },
+                                    } }))} />
+                                </label>
+                              </div>
+                              <label className="ficha-time-option-check">
+                                <input type="checkbox" checked={valor.requiere_cita}
+                                  onChange={e => setForm(actual => ({ ...actual, servicios: {
+                                    ...actual.servicios, [area.categoria]: { ...actual.servicios[area.categoria], requiere_cita: e.target.checked },
+                                  } }))} />
+                                Requiere cita previa · {area.categoria.toUpperCase()}
+                              </label>
+                            </>
                           )}
                         </div>
                       )
                     })}
                   </div>
+                  </fieldset>
 
                   <div className="panel-clinica-section-title-wrap" style={{ paddingTop: '28px' }}>
                     <h3 className="panel-clinica-section-title">
@@ -1218,6 +1203,10 @@ export default function PanelClinica({ sesion, onSalir }) {
                     </h3>
                   </div>
 
+                  <AvisoRevision id="panel-horarios-directos" directo>
+                    Los horarios no necesitan aprobación administrativa. Usa Guardar horarios para actualizarlos,
+                    incluso si tienes una solicitud en revisión. Este botón no guarda los cambios de los otros bloques.
+                  </AvisoRevision>
                   <EditorHorarios
                     horarios={form.horarios}
                     idPrefijo="panel"
@@ -1229,11 +1218,18 @@ export default function PanelClinica({ sesion, onSalir }) {
                     }}
                   />
 
-                  <div className="panel-clinica-section-title-wrap" style={{ paddingTop: '28px' }}>
-                    <h3 className="panel-clinica-section-title">
+                  <fieldset className="revision-campos revision-campos--revisados"
+                    aria-labelledby="panel-ubicacion-titulo" aria-describedby="panel-ubicacion-revision"
+                    disabled={guardando || enviandoSolicitud || haySolicitudPendiente}>
+                  <div className="panel-clinica-section-title-wrap">
+                    <h3 id="panel-ubicacion-titulo" className="panel-clinica-section-title">
                       Ubicación geográfica del centro
                     </h3>
                   </div>
+                  <AvisoRevision id="panel-ubicacion-revision">
+                    Confirma que el punto corresponda a la ubicación real de tu centro.
+                    Mover o confirmar el marcador no publica el cambio: debes enviarlo con Solicitar actualización y esperar su aprobación.
+                  </AvisoRevision>
 
                   <div style={{ width: '100%' }}>
                     {ficha?.ubicacion_pendiente && (
@@ -1259,7 +1255,18 @@ export default function PanelClinica({ sesion, onSalir }) {
                       onCorregir={corregirUbicacion}
                     />
                   </div>
-
+                  </fieldset>
+                  <FuentesInformacion iniciales={form.enlaces_informacion} revision
+                    disabled={guardando || enviandoSolicitud || haySolicitudPendiente}
+                    onChange={enlaces => actualizarCampo('enlaces_informacion', enlaces)} />
+                  <DocumentosRevision ficha={ficha} seleccionados={form.documentos_ids}
+                    disabled={guardando || enviandoSolicitud || haySolicitudPendiente}
+                    onSeleccionar={ids => actualizarCampo('documentos_ids', ids)}
+                    onActualizar={datos => {
+                      setFicha(datos)
+                      const disponibles = [...datos.documentos, ...(datos.documentos_borrador || [])].map(d => d.id_documento)
+                      setForm(actual => ({ ...actual, documentos_ids: actual.documentos_ids.filter(id => disponibles.includes(id)) }))
+                    }} />
                   {(comparacionCambios.hayCambiosDirectos || comparacionCambios.hayCambiosRevision) && (
                     <div className="ficha-doc-note" role="status" style={{ width: '100%', boxSizing: 'border-box', marginTop: '14px' }}>
                       <CheckCircle2 size={18} aria-hidden="true" />
@@ -1297,12 +1304,12 @@ export default function PanelClinica({ sesion, onSalir }) {
                         disabled={guardando || !comparacionCambios.hayCambiosDirectos}
                         title={
                           comparacionCambios.hayCambiosDirectos
-                            ? 'Publicar cambios de contacto, descripción, detalles o horarios'
+                            ? 'Guardar únicamente los horarios; no publica datos pendientes de revisión'
                             : 'No hay cambios directos pendientes por guardar'
                         }
                       >
                         <Save size={15} color="#FFFFFF" aria-hidden="true" />
-                        <span>{guardando ? 'Guardando…' : 'Guardar cambios directos'}</span>
+                        <span>{guardando ? 'Guardando…' : 'Guardar horarios'}</span>
                       </button>
 
                       <button
@@ -1338,7 +1345,6 @@ export default function PanelClinica({ sesion, onSalir }) {
                   recargaTrigger={recargaSolicitudes}
                 />
               )}
-              <FuentesInformacion iniciales={ficha?.clinica?.enlaces_informacion} />
             </div>
           </div>
         </div>

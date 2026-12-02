@@ -79,7 +79,7 @@ function describirFecha(isoFecha) {
   };
 }
 
-function rangoDeConsulta(dias = 30) {
+function rangoDeConsulta(dias = 59) {
   const hoy = new Date();
   const hasta = new Date(hoy);
   hasta.setDate(hoy.getDate() + dias);
