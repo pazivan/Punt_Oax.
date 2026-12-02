@@ -22,6 +22,8 @@ import {
   registrarCierreCapa,
 } from '../../utils/uiOverlays.js';
 
+const SIN_CITAS = [];
+
 function detectarMovilNotif() {
   if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false;
   return window.matchMedia('(max-width: 768px)').matches;
@@ -36,9 +38,10 @@ function detectarMovilNotif() {
 export default function CampanaNotificaciones({ sesion, citasPreCargadas = null, enPostulacion = false }) {
   const esUsuarioNormal = !sesion?.tipo || sesion?.tipo === 'usuario';
   const esClinica = sesion?.tipo === 'clinica';
+  const cuentaId = sesion?.cuenta?.id;
   const [abierto, setAbierto] = useState(false);
   const [esMovil, setEsMovil] = useState(detectarMovilNotif);
-  const [citasInternas, setCitasInternas] = useState([]);
+  const [citasInternas, setCitasInternas] = useState(null);
   const [solicitudesClinica, setSolicitudesClinica] = useState([]);
   const [errorCitas, setErrorCitas] = useState(false);
   const [cargando, setCargando] = useState(
@@ -99,13 +102,16 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
       };
     }
 
-    if (!esUsuarioNormal || Array.isArray(citasPreCargadas)) return undefined;
+    if (!esUsuarioNormal || (!abierto && Array.isArray(citasPreCargadas))) return undefined;
 
     let activo = true;
     consultarCitasUsuario({ forzar: abierto, segundoPlano: !abierto })
       .then((res) => {
         if (!activo) return;
-        setCitasInternas(Array.isArray(res?.citas) ? res.citas : []);
+        setCitasInternas({
+          cuentaId, precarga: citasPreCargadas, citas: Array.isArray(res?.citas) ? res.citas : SIN_CITAS,
+        });
+        setErrorCitas(false);
         setAhora(Date.now());
       })
       .catch(() => {
@@ -119,7 +125,7 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
     return () => {
       activo = false;
     };
-  }, [esUsuarioNormal, esClinica, citasPreCargadas, abierto]);
+  }, [esUsuarioNormal, esClinica, citasPreCargadas, abierto, cuentaId]);
 
   // Actualiza el reloj cada minuto para mantener al día el cálculo de "cuánto falta"
   useEffect(() => {
@@ -179,11 +185,16 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
     return contenidoPanel;
   };
 
-  const fuenteCitas = Array.isArray(citasPreCargadas) ? citasPreCargadas : citasInternas;
+  const fuenteCitas = citasInternas && citasInternas.cuentaId === cuentaId && citasInternas.precarga === citasPreCargadas
+    ? citasInternas.citas
+    : (citasPreCargadas ?? SIN_CITAS);
   const citasProximas = useMemo(
     () => filtrarCitas(fuenteCitas, 'proximas', ahora),
     [fuenteCitas, ahora]
   );
+  const avisosCancelacion = useMemo(() => fuenteCitas
+    .filter(cita => cita.estado === 'cancelada' && cita.aviso_cancelacion_en)
+    .sort((a, b) => Date.parse(b.aviso_cancelacion_en) - Date.parse(a.aviso_cancelacion_en)), [fuenteCitas]);
   const solicitudesResueltas = useMemo(
     () => solicitudesClinica.filter((s) => s.estado === 'aprobada' || s.estado === 'rechazada'),
     [solicitudesClinica]
@@ -315,7 +326,7 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
     );
   }
 
-  const totalProximas = citasProximas.length;
+  const totalAvisos = citasProximas.length + avisosCancelacion.length;
 
   return (
     <div className="notif-wrapper" ref={contenedorRef}>
@@ -325,24 +336,24 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
         className={`notif-bell-btn${abierto ? ' is-open' : ''}`}
         onClick={() => {
           setAhora(Date.now());
-          if (!abierto && !Array.isArray(citasPreCargadas)) {
+          if (!abierto) {
             setCargando(true);
             setErrorCitas(false);
           }
           setAbierto((prev) => !prev);
         }}
         aria-label={
-          totalProximas > 0
-            ? `Notificaciones: tienes ${totalProximas} cita${totalProximas === 1 ? '' : 's'} próxima${totalProximas === 1 ? '' : 's'}`
+          totalAvisos > 0
+            ? `Notificaciones de citas: ${totalAvisos}`
             : 'Notificaciones de citas'
         }
         aria-expanded={abierto}
-        title="Recordatorios de citas próximas"
+        title="Avisos y recordatorios de citas"
       >
         <Bell size={18} color="#001D14" />
-        {totalProximas > 0 && (
+        {totalAvisos > 0 && (
           <span className="notif-badge" aria-hidden="true">
-            {totalProximas > 9 ? '9+' : totalProximas}
+            {totalAvisos > 9 ? '9+' : totalAvisos}
           </span>
         )}
       </button>
@@ -353,12 +364,12 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
           className={`notif-dropdown${esMovil ? ' is-mobile-sheet' : ''}`}
           role="dialog"
           aria-modal={esMovil ? 'true' : undefined}
-          aria-label="Recordatorios de citas próximas"
+          aria-label="Avisos y recordatorios de citas"
         >
           <header className="notif-dropdown-header">
             <div className="notif-dropdown-header-text">
-              <span className="notif-dropdown-eyebrow">RECORDATORIOS</span>
-              <h3 className="notif-dropdown-title">Tus citas próximas</h3>
+              <span className="notif-dropdown-eyebrow">NOTIFICACIONES</span>
+              <h3 className="notif-dropdown-title">Avisos y recordatorios de citas</h3>
             </div>
             <button
               type="button"
@@ -375,7 +386,7 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
               <p className="notif-empty-text">Consultando tus recordatorios…</p>
             ) : errorCitas ? (
               <p className="notif-empty-text" role="alert">No se pudieron consultar tus citas. Cierra y vuelve a abrir las notificaciones para reintentar.</p>
-            ) : totalProximas === 0 ? (
+            ) : totalAvisos === 0 ? (
               <div className="notif-empty-box">
                 <CalendarClock size={24} color="#596763" aria-hidden="true" />
                 <p className="notif-empty-title">No tienes citas próximas</p>
@@ -393,6 +404,14 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
               </div>
             ) : (
               <ul className="notif-list">
+                {avisosCancelacion.map(cita => (
+                  <li key={cita.id_cita} className="notif-item">
+                    <span className="notif-countdown-pill is-urgent">Cancelada por la clínica</span>
+                    <p className="notif-clinic-name">{cita.nombre_clinica || 'Centro de salud'}</p>
+                    <p className="notif-date-text">{formatearFechaCita(cita.fecha_hora_inicio)}</p>
+                    <Link to="/agendar-cita" onClick={cerrarPanel}>Consultar otra disponibilidad</Link>
+                  </li>
+                ))}
                 {citasProximas.map((cita) => {
                   const tiempo = calcularTiempoRestanteCita(cita.fecha_hora_inicio, ahora);
                   return (

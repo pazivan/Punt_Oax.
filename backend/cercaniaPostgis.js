@@ -4,6 +4,8 @@
  * con el contrato completo del catálogo público en main.
  */
 
+const { enHorarioReservableSql } = require("./horarios");
+
 const PUNTO_REFERENCIA_OAXACA = Object.freeze({
   lat: 17.0654,
   lng: -96.7236,
@@ -50,6 +52,7 @@ const CONSULTA_CENTROS_CERCANOS = `
         AND s.activo = TRUE
         AND ed.habilitado = TRUE
         AND ed.fecha_hora_inicio > NOW()
+        AND ${enHorarioReservableSql("ed.fecha_hora_inicio", "cs.id_clinica")}
         AND NOT EXISTS (
           SELECT 1 FROM citas ci WHERE ci.id_espacio = ed.id_espacio AND ci.estado <> 'cancelada'
         )

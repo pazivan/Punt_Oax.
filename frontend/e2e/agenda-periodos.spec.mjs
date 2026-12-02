@@ -105,6 +105,124 @@ for (const width of [1280, 390]) {
   })
 }
 
+test('#144: el editor conserva el turno heredado y permite guardar una jornada de 24 horas', async ({ page }, info) => {
+  const c = datos.get(info.testId)
+  const { rows: [noche] } = await pool.query(`INSERT INTO horarios_atencion
+    (id_clinica,dia_semana,hora_apertura,hora_cierre,cruza_medianoche)
+    VALUES($1,1,'22:00','06:00',true) RETURNING id_horario`, [c.id])
+  await page.goto('/mi-clinica/agenda')
+  const editor = page.getByRole('region', { name: 'Horario de atención', exact: true })
+  const lunes = editor.locator('.ficha-day-card').filter({
+    has: page.getByRole('checkbox', { name: 'Lunes', exact: true }),
+  })
+  await expect(lunes.getByText(/Turno nocturno registrado: 22:00–06:00/)).toBeVisible()
+  await expect(editor.getByRole('checkbox', { name: /turno nocturno/i })).toHaveCount(0)
+  await lunes.getByRole('checkbox', { name: '24 horas', exact: true }).check()
+  await editor.getByRole('button', { name: 'Guardar horario', exact: true }).click()
+  await expect(page.getByRole('status').filter({ hasText: 'Horario actualizado' })).toBeVisible()
+  await page.reload()
+  await expect(lunes.getByRole('checkbox', { name: '24 horas', exact: true })).toBeChecked()
+  await expect(lunes.getByText(/Turno nocturno registrado/)).toBeVisible()
+  const { rows } = await pool.query(`SELECT id_horario FROM horarios_atencion
+    WHERE id_clinica = $1 AND cruza_medianoche`, [c.id])
+  expect(rows).toEqual([noche])
+})
+
+test('#144: los filtros del mapa usan el horario de atención y no la existencia de cupos', async ({ page }, info) => {
+  const c = datos.get(info.testId)
+  const { rows: [noche] } = await pool.query(`INSERT INTO clinicas(nombre,estado_publicacion,municipio_clave)
+    VALUES('Centro sintético de noche','aprobada','20067') RETURNING id_clinica`)
+  try {
+    await pool.query(`INSERT INTO horarios_atencion
+      (id_clinica,dia_semana,hora_apertura,hora_cierre,es_24_horas,cruza_medianoche)
+      VALUES($1,6,'00:00','00:00',true,false),($2,1,'22:00','06:00',false,true)`, [c.id, noche.id_clinica])
+    const catalogo = await fetch(`${api}/api/clinicas`, { headers: { Authorization: `Bearer ${c.token}` } })
+    expect(catalogo.status).toBe(200)
+    const centros = await catalogo.json()
+    expect(centros.find(centro => centro.id_clinica === c.id)).toMatchObject({
+      modalidad_horario: '24-horas', acepta_citas: false,
+    })
+
+    await page.route('https://**/*', route => route.abort())
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto('/mapa')
+    const lista = page.getByRole('region', { name: 'Listado de centros y mapa' }).getByRole('list')
+    const jornada = lista.getByText('Centro de prueba agenda', { exact: true })
+    const nocturno = lista.getByText('Centro sintético de noche', { exact: true })
+    const elegir = async nombre => {
+      await page.getByRole('button', { name: 'Filtrar por horario de atención' }).click()
+      await page.getByRole('option', { name: nombre, exact: true }).click()
+    }
+    await expect(nocturno).toBeVisible()
+    await elegir('Lunes a Viernes')
+    await expect(jornada).toBeVisible()
+    await expect(nocturno).toBeVisible()
+    await elegir('Abre fines de semana (Sáb / Dom)')
+    await expect(jornada).toBeVisible()
+    await expect(nocturno).toHaveCount(0)
+    await elegir('Abierto 24 horas')
+    await expect(jornada).toBeVisible()
+    await expect(nocturno).toHaveCount(0)
+    await expect(page.getByText(/Los cupos para citas se consultan por separado/)).toBeVisible()
+    await elegir('Cualquier horario')
+    await expect(nocturno).toBeVisible()
+  } finally {
+    await pool.query('DELETE FROM clinicas WHERE id_clinica=$1', [noche.id_clinica])
+  }
+})
+
+test('#146: confirma el número de reservas y muestra el aviso en la campana del paciente', async ({ page }, info) => {
+  const c = datos.get(info.testId)
+  const correo = `agenda-aviso-${randomUUID()}@example.invalid`
+  const password = `AgendaSegura!${randomUUID()}`
+  const hash = await bcrypt.hash(password, 4)
+  const { rows: [usuario] } = await pool.query(`INSERT INTO usuarios(correo,password_hash,correo_verificado_en)
+    VALUES($1,$2,now()) RETURNING id_usuario`, [correo, hash])
+  const paciente = await page.context().newPage()
+  try {
+    const fecha = new Date(Date.parse(`${c.desde}T12:00:00Z`) + 2 * 86400000).toISOString().slice(0, 10)
+    const { rows: [cupo] } = await pool.query(`INSERT INTO espacios_disponibles(id_clinica_servicio,fecha_hora_inicio)
+      VALUES($1,($2::date+'09:00'::time) AT TIME ZONE 'America/Mexico_City') RETURNING id_espacio`, [c.cs, fecha])
+    const { rows: [cita] } = await pool.query(`INSERT INTO citas(id_usuario,id_espacio)
+      VALUES($1,$2) RETURNING id_cita`, [usuario.id_usuario, cupo.id_espacio])
+
+    await page.goto('/mi-clinica/agenda')
+    const seccion = page.getByRole('region', { name: 'Bloquear día', exact: true })
+    await seccion.getByLabel('Fecha', { exact: true }).fill(fecha)
+    const abrir = seccion.getByRole('button', { name: 'Bloquear día', exact: true })
+    await abrir.click()
+    const dialogo = page.getByRole('dialog', { name: `¿Bloquear el día ${fecha}?` })
+    await expect(dialogo.getByText(/Citas futuras afectadas: 1\./)).toBeVisible()
+    await dialogo.getByRole('button', { name: 'Volver', exact: true }).click()
+    await expect(dialogo).toBeHidden()
+    const { rows: [sinCancelar] } = await pool.query('SELECT estado FROM citas WHERE id_cita=$1', [cita.id_cita])
+    expect(sinCancelar.estado).toBe('confirmada')
+    await abrir.click()
+    await dialogo.getByRole('button', { name: 'Confirmar bloqueo', exact: true }).click()
+    await expect(page.getByRole('status').filter({ hasText: 'Citas canceladas: 1.' })).toBeVisible()
+
+    const login = await fetch(`${api}/api/auth/login-usuario`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ correo, password }),
+    })
+    expect(login.status).toBe(200)
+    const body = await login.json()
+    await paciente.addInitScript(s => localStorage.setItem('puntoax-sesion', JSON.stringify(s)), {
+      tipo: 'usuario', cuenta: body.usuario, token: body.token, iniciada_en: Date.now(), politica: body.sesion_politica,
+    })
+    await paciente.goto('/inicio')
+    await paciente.getByRole('button', { name: /^Notificaciones de citas/ }).click()
+    const campana = paciente.getByRole('dialog', { name: 'Avisos y recordatorios de citas' })
+    const aviso = campana.getByRole('listitem').filter({ hasText: 'Cancelada por la clínica' })
+    await expect(aviso).toHaveCount(1)
+    await expect(aviso).toContainText('09:00')
+    await expect(aviso.getByRole('link', { name: 'Consultar otra disponibilidad' })).toHaveAttribute('href', '/agendar-cita')
+  } finally {
+    await paciente.close()
+    await pool.query("DELETE FROM sesiones_activas WHERE rol='usuario' AND cuenta_id=$1", [usuario.id_usuario])
+    await pool.query('DELETE FROM usuarios WHERE id_usuario=$1', [usuario.id_usuario])
+  }
+})
+
 test('no confirma una vista previa antigua si cambia el horario guardado', async ({ page, request }, info) => {
   const c = datos.get(info.testId)
   await page.goto('/mi-clinica/agenda')

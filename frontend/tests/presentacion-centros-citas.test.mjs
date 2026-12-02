@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
-import { horarioCentro, horarioTexto } from '../src/utils/centros.js'
+import { coincideFiltroHorario, horarioCentro, horarioTexto } from '../src/utils/centros.js'
 import { folioCita } from '../src/utils/citasClinica.js'
 
 test('el horario escrito se muestra aunque no existan franjas: caso CESSA Tlalixtac', () => {
@@ -31,6 +31,23 @@ test('mapa, tarjeta y ficha utilizan la misma fuente de horario', () => {
   ]) {
     assert.match(readFileSync(new URL(archivo, import.meta.url), 'utf8'), /horarioCentro\(/, archivo)
   }
+})
+
+test('el mapa filtra por horario de atención, independientemente de los cupos', () => {
+  const jornada = {
+    modalidad_horario: '24-horas',
+    horarios: [{ dia_semana: 1 }, { dia_semana: 6, es_24_horas: true }],
+    acepta_citas: false,
+  }
+  const nocturno = { horarios: [{ dia_semana: 1, cruza_medianoche: true }], acepta_citas: true }
+  const sinHorario = { horarios: [], modalidad_horario: null }
+  const centros = [jornada, nocturno, sinHorario]
+  const filtrar = tipo => centros.filter(centro => coincideFiltroHorario(centro, tipo))
+  assert.deepEqual(filtrar('todos'), centros)
+  assert.deepEqual(filtrar('lunes-viernes'), [jornada, nocturno])
+  assert.deepEqual(filtrar('fines-semana'), [jornada])
+  assert.deepEqual(filtrar('24-horas'), [jornada])
+  assert.equal(coincideFiltroHorario({ horarios: [], modalidad_horario: 'lunes-viernes' }, 'lunes-viernes'), true)
 })
 
 test('el folio abreviado conserva el identificador real sin mostrarlo en el título de confirmación', () => {

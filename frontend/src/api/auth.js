@@ -379,8 +379,11 @@ export const confirmarGeneracionCupos = (datos) => enviarConSesion('/api/clinica
 export const cambiarCupoClinica = (id, habilitado) => enviarConSesion(`/api/clinicas/mi-agenda/espacios/${encodeURIComponent(id)}`, {
   method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ habilitado }),
 })
-export const bloquearDiaClinica = (fecha) => enviarConSesion('/api/clinicas/mi-agenda/bloqueos', {
+export const previsualizarBloqueoDiaClinica = (fecha) => enviarConSesion('/api/clinicas/mi-agenda/bloqueos/previsualizar', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fecha }),
+})
+export const bloquearDiaClinica = ({ fecha, huella }) => enviarConSesion('/api/clinicas/mi-agenda/bloqueos', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fecha, huella }),
 })
 
 // Citas del paciente autenticado: el servidor filtra por su JWT.

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { bloquearDiaClinica, cambiarCupoClinica, consultarAgendaClinica, guardarHorariosAgenda } from '../../api/auth.js'
+import {
+  bloquearDiaClinica, cambiarCupoClinica, consultarAgendaClinica, guardarHorariosAgenda, previsualizarBloqueoDiaClinica,
+} from '../../api/auth.js'
+import ModalConfirmacion from '../Inicio/ModalConfirmacion.jsx'
 import EncabezadoClinica from './EncabezadoClinica.jsx'
 import EditorHorarios from './EditorHorarios.jsx'
 import GenerarCuposPeriodo from './GenerarCuposPeriodo.jsx'
@@ -21,6 +24,7 @@ const horaMexico = (valor) => new Intl.DateTimeFormat('es-MX', {
 export default function AgendaClinica({ sesion, onSalir }) {
   const [agenda, setAgenda] = useState(null)
   const [dia, setDia] = useState('')
+  const [bloqueoPorConfirmar, setBloqueoPorConfirmar] = useState(null)
   const [error, setError] = useState('')
   const [mensaje, setMensaje] = useState('')
   const [ocupado, setOcupado] = useState(false)
@@ -54,6 +58,20 @@ export default function AgendaClinica({ sesion, onSalir }) {
         ? ` Citas canceladas: ${resultado.citas_canceladas}.` : ''))
     } catch (fallo) { setError(fallo.message || 'No se pudo actualizar la agenda.') }
     finally { setOcupado(false) }
+  }
+
+  async function prepararBloqueo(evento) {
+    evento.preventDefault()
+    setOcupado(true)
+    setError('')
+    setMensaje('')
+    try {
+      setBloqueoPorConfirmar(await previsualizarBloqueoDiaClinica(dia))
+    } catch (fallo) {
+      setError(fallo.message || 'No se pudieron consultar las citas afectadas.')
+    } finally {
+      setOcupado(false)
+    }
   }
 
   const limite = agenda?.limite
@@ -100,14 +118,11 @@ export default function AgendaClinica({ sesion, onSalir }) {
               <h2>Bloquear un día</h2>
               <p>Al bloquearlo se cancelarán automáticamente las citas futuras de ese día. Las citas canceladas permanecerán en el historial del paciente y de la clínica.</p>
             </div>
-            <form className="agenda-form" onSubmit={(evento) => {
-              evento.preventDefault()
-              if (window.confirm(`¿Bloquear ${dia}? Se cancelarán todas las citas futuras de ese día.`)) ejecutar(() => bloquearDiaClinica(dia))
-            }}>
+            <form className="agenda-form" onSubmit={prepararBloqueo}>
               <div className="agenda-fila agenda-fila--bloqueo">
                 <label className="agenda-campo">
                   <span>Fecha</span>
-                  <input type="date" value={dia} min={agenda.hoy} max={limite} onChange={(evento) => setDia(evento.target.value)} required />
+                  <input type="date" value={dia} min={agenda.hoy} max={limite} onChange={(evento) => setDia(evento.target.value)} disabled={ocupado} required />
                 </label>
                 <button type="submit" className="agenda-btn agenda-btn--peligro" disabled={ocupado}>Bloquear día</button>
               </div>
@@ -143,7 +158,8 @@ export default function AgendaClinica({ sesion, onSalir }) {
                       <span className={`agenda-estado ${item.ocupado ? 'is-ocupado' : item.habilitado ? 'is-disponible' : 'is-deshabilitado'}`}>
                         {item.ocupado ? 'Reservado' : item.habilitado ? 'Disponible' : 'Deshabilitado'}
                       </span>
-                      {!item.ocupado && (
+                      {item.solo_nocturno && <small>Solo cubierto por un turno nocturno</small>}
+                      {!item.ocupado && !item.solo_nocturno && (
                         <button type="button" className="agenda-btn agenda-btn--ghost" disabled={ocupado} onClick={() => ejecutar(() => cambiarCupoClinica(item.id_espacio, !item.habilitado))}>
                           {item.habilitado ? 'Deshabilitar' : 'Habilitar'}
                         </button>
@@ -156,6 +172,20 @@ export default function AgendaClinica({ sesion, onSalir }) {
           </section>
         </>}
       </main>
+      {bloqueoPorConfirmar && (
+        <ModalConfirmacion
+          abierto
+          titulo={`¿Bloquear el día ${bloqueoPorConfirmar.fecha}?`}
+          mensaje={`Citas futuras afectadas: ${bloqueoPorConfirmar.citas_afectadas}. Si confirmas, se cancelarán y cada paciente recibirá un aviso.`}
+          textoCancelar="Volver"
+          textoConfirmar="Confirmar bloqueo"
+          onCancelar={() => setBloqueoPorConfirmar(null)}
+          onConfirmar={() => {
+            setBloqueoPorConfirmar(null)
+            ejecutar(() => bloquearDiaClinica(bloqueoPorConfirmar))
+          }}
+        />
+      )}
     </div>
   )
 }

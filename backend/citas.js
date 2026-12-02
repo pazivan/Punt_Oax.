@@ -21,13 +21,13 @@ const {
   validarPermisoRol,
   validarPertenenciaCita,
   validarDisponibilidadHorario,
-  validarEnHorarioAtencion,
   validarTransicionEstadoCita,
 } = require("./validacionesCitas");
 const { festivoNacional } = require("./agendaClinica");
+const { cancelarCitasPorClinica } = require("./cancelacionesClinica");
 const { esEstadoOperativo, respuestaNoAprobada } = require("./clinicasEstado");
 const { validarTelefono, normalizarTelefono } = require("./validacionesRegistro");
-const { fechaValida, DURACION_CITA_MINUTOS, enHorarioSql } = require("./horarios");
+const { fechaValida, enHorarioSql, enHorarioReservableSql } = require("./horarios");
 const { errorNombre } = require("../frontend/src/utils/nombres.mjs");
 
 const ESTADOS = Array.from(ESTADOS_VALIDOS);
@@ -42,6 +42,7 @@ const COLUMNAS_CITA = `
   ci.id_cita,
   ci.estado,
   ci.fecha_reserva,
+  ac.creado_en AS aviso_cancelacion_en,
   ed.id_espacio,
   ed.fecha_hora_inicio,
   s.nombre AS nombre_servicio,
@@ -66,6 +67,7 @@ const JOINS_CITA = `
   INNER JOIN servicios s ON s.id_servicio = cs.id_servicio
   INNER JOIN clinicas cl ON cl.id_clinica = cs.id_clinica
   INNER JOIN usuarios u ON u.id_usuario = ci.id_usuario
+  LEFT JOIN avisos_cancelacion_cita ac ON ac.id_cita = ci.id_cita
 `;
 
 async function obtenerCitaDeUsuario(db, idUsuario, idCita) {
@@ -142,8 +144,8 @@ async function listarEspaciosDisponibles(db, idClinica, { desde, hasta, servicio
      WHERE cs.id_clinica = $1
        AND ($2::uuid IS NULL OR s.id_servicio = $2::uuid)
         AND ed.habilitado = TRUE AND cs.activo = TRUE AND s.activo = TRUE
-        AND (NOT EXISTS (SELECT 1 FROM horarios_atencion ha WHERE ha.id_clinica = cs.id_clinica)
-             OR ${enHorarioSql('ed.fecha_hora_inicio', 'cs.id_clinica')})
+        AND (${enHorarioReservableSql('ed.fecha_hora_inicio', 'cs.id_clinica')}
+             OR (ed.fecha_hora_inicio <= NOW() AND ${enHorarioSql('ed.fecha_hora_inicio', 'cs.id_clinica')}))
        AND ($5::boolean OR ed.fecha_hora_inicio > NOW())
        AND ed.fecha_hora_inicio >= COALESCE($3::date::timestamp AT TIME ZONE 'America/Mexico_City', NOW())
        AND ed.fecha_hora_inicio < COALESCE(($4::date + 1)::timestamp AT TIME ZONE 'America/Mexico_City',
@@ -236,15 +238,14 @@ async function solicitarCita(pool, idUsuario, cuerpo) {
       );
       if (choque.rows.length) return respuesta(409, { error: "Ya tienes otra cita que se superpone con este horario. Cada cita dura una hora." });
 
-      // Validar si la clínica tiene franjas de horarios_atencion y si el turno cae dentro de ellas
+      // Comparar la hora completa con la misma regla de disponibilidad, una vez bloqueado el cupo.
       if (e.id_clinica) {
-        const { rows: horariosClinica } = await db.query(
-          `SELECT dia_semana, hora_apertura, hora_cierre, es_24_horas, cruza_medianoche
-           FROM horarios_atencion WHERE id_clinica = $1`,
-          [e.id_clinica]
+        const { rows: [cobertura] } = await db.query(
+          `SELECT ${enHorarioReservableSql('ed.fecha_hora_inicio', '$2::uuid')} AS valido
+           FROM espacios_disponibles ed WHERE ed.id_espacio = $1`,
+          [idEspacio, e.id_clinica]
         );
-        if (horariosClinica.length > 0 &&
-            !validarEnHorarioAtencion(e.fecha_hora_inicio, horariosClinica, "America/Mexico_City", DURACION_CITA_MINUTOS)) {
+        if (!cobertura?.valido) {
           return respuesta(409, {
             error: "El horario seleccionado no coincide con los días y horas de atención de la clínica.",
           });
@@ -378,6 +379,12 @@ async function actualizarEstadoCitaClinica(pool, idClinica, idCita, cuerpo) {
     });
     if (!validacion.valida) {
       return respuesta(validacion.status, { error: validacion.motivo });
+    }
+
+    if (nuevoEstado === "cancelada") {
+      const [cita] = await cancelarCitasPorClinica(db, idClinica, [idCita]);
+      return cita ? respuesta(200, { mensaje: "Estado de la cita actualizado.", cita })
+        : respuesta(409, { error: "La cita ya no se puede cancelar." });
     }
 
     const actualizada = await db.query(

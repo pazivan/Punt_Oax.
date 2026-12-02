@@ -21,6 +21,7 @@ import EncabezadoUsuario from './EncabezadoUsuario.jsx';
 import PiePagina from './PiePagina.jsx';
 import FiltroDesplegable from './FiltroDesplegable.jsx';
 import EncabezadoClinica from '../Clinica/EncabezadoClinica.jsx';
+import { coincideFiltroHorario } from '../../utils/centros.js';
 import {
   claveFavoritosCuenta,
   consultarClinicasCercanas,
@@ -269,7 +270,7 @@ export default function MapaCentros({
         return false;
       }
 
-      if (filtroHorario !== 'todos' && c.modalidad_horario !== filtroHorario) {
+      if (!coincideFiltroHorario(c, filtroHorario)) {
         return false;
       }
 
@@ -462,7 +463,7 @@ export default function MapaCentros({
                 <FiltroDesplegable
                   value={filtroHorario}
                   onChange={setFiltroHorario}
-                  ariaLabel="Filtrar por disponibilidad de horario"
+                  ariaLabel="Filtrar por horario de atención"
                   options={[
                     { value: 'todos', label: 'Cualquier horario' },
                     { value: '24-horas', label: 'Abierto 24 horas' },
@@ -482,6 +483,10 @@ export default function MapaCentros({
                 </button>
               </div>
             </section>
+
+            {filtroHorario === '24-horas' && (
+              <p role="status">El centro atiende 24 horas al menos un día. Los cupos para citas se consultan por separado.</p>
+            )}
 
             {/* Selector de ubicación cercana, favoritos y modo de visualización */}
             <div className="mapa-view-toolbar">

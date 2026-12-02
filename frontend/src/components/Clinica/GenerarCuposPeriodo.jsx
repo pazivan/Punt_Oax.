@@ -78,7 +78,7 @@ export default function GenerarCuposPeriodo({ agenda, deshabilitado, onTrabajand
         <p>Usaremos el horario semanal que guardaste en tu ficha para una quincena de 15 días. Cada servicio tiene su propio bloqueo quincenal.</p>
       </div>
       {!diasDisponibles.length && (
-        <p className="agenda-ayuda">Guarda primero un horario semanal de atención para generar cupos.</p>
+        <p className="agenda-ayuda">Guarda un horario de atención que no cruce la medianoche para generar cupos.</p>
       )}
       <form className="agenda-form" onSubmit={e => { e.preventDefault(); consultar() }}>
         <fieldset className="agenda-generacion-campos" disabled={bloqueado || !diasDisponibles.length}>
@@ -110,7 +110,7 @@ export default function GenerarCuposPeriodo({ agenda, deshabilitado, onTrabajand
               </label>
             ))}
           </div>
-          <p className="agenda-ayuda">Los días se refieren a la fecha de inicio de cada cupo. Se respetan las pausas, turnos nocturnos y jornadas de 24 horas. Solo se crean horas completas; no se generan citas automáticamente.</p>
+          <p className="agenda-ayuda">Se generan cupos de una hora respetando las pausas y las jornadas de 24 horas. Los turnos nocturnos registrados no generan cupos nuevos.</p>
           <button className="agenda-btn agenda-btn--ghost" type="submit" disabled={!disponible || !servicio || !dias.length}>
             {trabajando ? 'Procesando…' : disponible ? 'Ver vista previa' : 'Generación quincenal bloqueada'}
           </button>
