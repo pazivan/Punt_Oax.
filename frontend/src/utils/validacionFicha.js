@@ -309,3 +309,13 @@ export function construirPayloadFicha(form) {
 
   return payload
 }
+
+export function correoContactoInicial(clinica) {
+  if (clinica?.correo_contacto) return clinica.correo_contacto
+  if (clinica?.estado_publicacion !== 'borrador') return ''
+  if (!clinica?.correo_verificado_en) return ''
+  const acceso = typeof clinica?.correo_acceso === 'string' ? clinica.correo_acceso.trim().toLowerCase() : ''
+  if (!acceso || !/^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/.test(acceso)) return ''
+  if (/\.(invalid|local|ejemplo|example)$/i.test(acceso)) return ''
+  return acceso
+}

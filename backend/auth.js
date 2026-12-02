@@ -17,9 +17,9 @@ if (!JWT_SECRET || JWT_SECRET.length < 32) {
 }
 const BCRYPT_ROUNDS = 10;
 
-const INACTIVIDAD_PREDETERMINADA_MS = 15 * 60 * 1000; // 15 minutos
+const INACTIVIDAD_PREDETERMINADA_MS = 24 * 60 * 60 * 1000; // 24 horas
 const ADVERTENCIA_PREDETERMINADA_MS = 60 * 1000; // 60 segundos
-const ABSOLUTA_PREDETERMINADA_MS = 8 * 60 * 60 * 1000; // 8 horas
+const ABSOLUTA_PREDETERMINADA_MS = 24 * 60 * 60 * 1000; // 24 horas
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -36,7 +36,7 @@ function leerNumeroPositivo(valor, fallback) {
 function obtenerConfiguracionSesion(env = process.env) {
   const inactividadMs = env.SESSION_IDLE_TIMEOUT_MS !== undefined
     ? leerNumeroPositivo(env.SESSION_IDLE_TIMEOUT_MS, INACTIVIDAD_PREDETERMINADA_MS)
-    : leerNumeroPositivo(env.SESSION_IDLE_TIMEOUT_MINUTES, 15) * 60 * 1000;
+    : leerNumeroPositivo(env.SESSION_IDLE_TIMEOUT_MINUTES, 24 * 60) * 60 * 1000;
 
   const advertenciaRaw = env.SESSION_WARNING_MS !== undefined
     ? leerNumeroPositivo(env.SESSION_WARNING_MS, ADVERTENCIA_PREDETERMINADA_MS)
@@ -44,7 +44,7 @@ function obtenerConfiguracionSesion(env = process.env) {
 
   const absolutaMs = env.SESSION_ABSOLUTE_TIMEOUT_MS !== undefined
     ? leerNumeroPositivo(env.SESSION_ABSOLUTE_TIMEOUT_MS, ABSOLUTA_PREDETERMINADA_MS)
-    : leerNumeroPositivo(env.SESSION_ABSOLUTE_TIMEOUT_HOURS, 8) * 60 * 60 * 1000;
+    : leerNumeroPositivo(env.SESSION_ABSOLUTE_TIMEOUT_HOURS, 24) * 60 * 60 * 1000;
 
   // La advertencia nunca debe igualar ni superar el tiempo de inactividad.
   const advertenciaMs = Math.min(advertenciaRaw, Math.max(1000, Math.floor(inactividadMs * 0.5)));

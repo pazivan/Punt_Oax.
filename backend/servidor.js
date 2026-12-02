@@ -321,7 +321,7 @@ function evaluarFaltantes(clinica, servicios, horarios, documentos) {
 
 async function cargarFicha(idClinica, db = pool) {
   const clinicaResultado = await db.query(
-    `SELECT c.id_clinica, c.nombre, c.correo_acceso, c.descripcion, c.tipo_institucion,
+    `SELECT c.id_clinica, c.nombre, c.correo_acceso, c.correo_verificado_en, c.descripcion, c.tipo_institucion,
        c.telefono, c.correo_contacto, c.sitio_web, c.municipio, c.municipio_clave, c.localidad, c.direccion,
        c.codigo_postal, c.ubicacion_maps_url, c.enlaces_informacion,
        c.estado_publicacion, c.fecha_registro,
