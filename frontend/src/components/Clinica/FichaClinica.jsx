@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import CampoTelefono from '../CampoTelefono.jsx'
 import SelectorMunicipio from './SelectorMunicipio.jsx'
-import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   Building2,
@@ -217,7 +216,7 @@ export default function FichaClinica({ sesion, onSalir }) {
           {aviso.reintentar && <button type="button" className="ficha-btn-primary" onClick={cargarFicha}>
             Reintentar
           </button>}
-          <Link to="/mi-perfil" className="ficha-inline-link">Ir a mi perfil</Link>
+          <button type="button" className="ficha-btn-secondary" onClick={onSalir}>Cerrar sesión</button>
         </main>
       </div>
     )
@@ -267,7 +266,6 @@ export default function FichaClinica({ sesion, onSalir }) {
             se habilitarán en una etapa posterior.
           </p>
           <div className="ficha-pending-actions">
-            <Link to="/mi-perfil" className="ficha-btn-secondary">Mi perfil</Link>
             <button type="button" className="ficha-btn-primary" onClick={onSalir}>Cerrar sesión</button>
           </div>
           <div style={{ marginTop: '24px', width: '100%', textAlign: 'left' }}>
@@ -304,7 +302,7 @@ export default function FichaClinica({ sesion, onSalir }) {
                 ? 'Revisa las observaciones de la revisión administrativa y vuelve a enviar tu postulación.'
                 : 'La clínica ya no puede modificarse desde este flujo en su estado actual.'}
           </p>
-          <Link to="/mi-perfil" className="ficha-btn-secondary">Ir a mi perfil</Link>
+          <button type="button" className="ficha-btn-secondary" onClick={onSalir}>Cerrar sesión</button>
         </main>
       </div>
     )

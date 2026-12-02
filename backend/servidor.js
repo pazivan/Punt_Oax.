@@ -26,6 +26,12 @@ const { registrarRutasAsistente } = require("./asistenteIA");
 const { registrarRutasAgendaClinica } = require("./agendaClinica");
 const { registrarRutasCercania } = require("./cercania");
 const { registrarRutasDatosClinica } = require("./datosClinica");
+const {
+  registrarRutasPerfilClinica,
+  respuestaPerfilBloqueadoPostulacion,
+  detectarCamposProtegidosEnBody,
+  rechazarActualizacionDirectaPerfilClinica,
+} = require("./perfilClinica");
 const { calcularCambiosRevisionServidor } = require("./comparacionFicha");
 const { validarCoordenadas } = require("./ubicacion");
 const { municipios, fuenteMunicipios, resolverMunicipio, validarMunicipioEntrada } = require("../frontend/src/utils/municipios.mjs");
@@ -1792,7 +1798,24 @@ app.post("/api/auth/login-admin", async (req, res) => {
 
 // Cambio de contraseña para la cuenta autenticada. Verifica la contraseña
 // actual antes de reemplazarla; no invalida la sesión en curso.
+// Para clínicas en etapa de postulación (no aprobadas), el apartado de Perfil /
+// Datos de la cuenta está restringido.
 app.patch("/api/auth/cambiar-password", autenticarToken, async (req, res) => {
+  if (req.usuario.rol === "clinica") {
+    const estado = req.usuario.estado_publicacion || await consultarEstadoClinica(pool, req.usuario.id);
+    if (!esEstadoOperativo(estado)) {
+      return res.status(403).json(respuestaPerfilBloqueadoPostulacion(estado));
+    }
+    const camposProtegidos = detectarCamposProtegidosEnBody(req.body);
+    if (camposProtegidos.length > 0) {
+      return res.status(403).json({
+        codigo: "REQUIERE_REVISION",
+        error: "No se pueden modificar el nombre ni datos sujetos a revisión desde este endpoint.",
+        campos_bloqueados: camposProtegidos,
+      });
+    }
+  }
+
   const { passwordActual, passwordNueva } = req.body || {};
 
   if (typeof passwordActual !== "string" || !passwordActual ||
@@ -1879,7 +1902,28 @@ app.get("/api/auth/perfil", autenticarToken, (req, res) => {
   });
 });
 
-app.patch("/api/auth/perfil", autenticarToken, requerirRol(["usuario"]), async (req, res) => {
+async function manejarActualizacionPerfilDirecta(req, res, next) {
+  if (req.usuario?.rol === "clinica") {
+    try {
+      const { status, body } = await rechazarActualizacionDirectaPerfilClinica(
+        pool,
+        req.usuario.id,
+        req.body
+      );
+      return res.status(status).json(body);
+    } catch (error) {
+      console.error("Error al validar actualización directa de perfil de clínica:", error.message);
+      return res.status(500).json({ error: "No se pudo procesar la solicitud de perfil." });
+    }
+  }
+  return requerirRol(["usuario"])(req, res, next);
+}
+
+app.put("/api/auth/perfil", autenticarToken, manejarActualizacionPerfilDirecta, (_req, res) => {
+  return res.status(405).json({ error: "Usa PATCH /api/auth/perfil para actualizar tus datos de contacto." });
+});
+
+app.patch("/api/auth/perfil", autenticarToken, manejarActualizacionPerfilDirecta, async (req, res) => {
   const { nombre, apellidos, telefono } = req.body || {};
   const errorDatos = errorNombre(nombre) || errorNombre(apellidos, { apellidos: true });
   if (errorDatos) return res.status(400).json({ error: errorDatos });
@@ -1954,6 +1998,9 @@ registrarRutasAsistente(app, { pool, autenticarToken, requerirRol });
 
 // Datos de la clínica publicada desde su panel (Sprint 7 · issue #65). Ver backend/datosClinica.js
 registrarRutasDatosClinica(app, { pool, autenticarToken, requerirRol });
+
+// Perfil / Datos de la cuenta de clínica (bloqueo en postulación y campos de solo lectura).
+registrarRutasPerfilClinica(app, { pool, autenticarToken, requerirRol });
 app.use((error, _req, res, _next) => {
   if (error.type === "entity.parse.failed") return res.status(400).json({ error: "El cuerpo JSON de la petición no es válido." });
   if (error.type === "entity.too.large") return res.status(413).json({ error: "La petición supera el tamaño permitido." });

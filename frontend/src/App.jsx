@@ -670,6 +670,7 @@ function App() {
   }
 
   if (pathname === '/mi-perfil') {
+    const esRolClinica = sesion?.tipo === ROLES.CLINICA || perfil?.rol === ROLES.CLINICA
     return (
       <>
         <RutaPrivada
@@ -680,7 +681,13 @@ function App() {
           onReintentar={reintentarVerificacionPerfil}
           rolesPermitidos={[ROLES.USUARIO, ROLES.CLINICA]}
         >
-          <MiPerfil sesion={sesion} perfil={perfil} onSalir={salir} sinEncabezado={esUsuarioOVisitanteConHeader} />
+          {esRolClinica ? (
+            <RutaClinicaAprobada>
+              <MiPerfil sesion={sesion} perfil={perfil} onSalir={salir} sinEncabezado={esUsuarioOVisitanteConHeader} />
+            </RutaClinicaAprobada>
+          ) : (
+            <MiPerfil sesion={sesion} perfil={perfil} onSalir={salir} sinEncabezado={esUsuarioOVisitanteConHeader} />
+          )}
         </RutaPrivada>
         {modalConfirmacionSalir}
       </>

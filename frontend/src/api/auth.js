@@ -460,6 +460,10 @@ export function consultarMiFicha() {
   return enviarConSesion('/api/clinicas/mi-ficha')
 }
 
+export function consultarPerfilClinica() {
+  return enviarConSesion('/api/clinicas/mi-perfil')
+}
+
 export function guardarBorradorClinica(datos) {
   return enviarConSesion('/api/clinicas/mi-ficha', {
     method: 'PUT',

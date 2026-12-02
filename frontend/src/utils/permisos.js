@@ -35,6 +35,50 @@ export function esClinicaAprobada(perfil, sesion) {
 }
 
 /**
+ * Determina si la cuenta autenticada puede ingresar al apartado Mi perfil / Datos de la cuenta.
+ * Las clínicas en etapa de postulación (no aprobadas) tienen restringido este apartado.
+ */
+export function puedeAccederPerfil(perfil, sesion) {
+  const rol = perfil?.rol || sesion?.tipo
+  if (rol === ROLES.USUARIO) return true
+  if (rol === ROLES.CLINICA) return esClinicaAprobada(perfil, sesion)
+  return false
+}
+
+/**
+ * Campos de la clínica que requieren validación administrativa (definidos en comparacionFicha.js)
+ * y por tanto deben permanecer en modo estrictamente solo lectura dentro de Datos de la cuenta.
+ */
+export const CAMPOS_SOLO_LECTURA_PERFIL_CLINICA = Object.freeze([
+  'correo_acceso',
+  'nombre',
+  'tipo_institucion',
+  'municipio',
+  'municipio_clave',
+  'localidad',
+  'codigo_postal',
+  'direccion',
+  'ubicacion',
+  'ubicacion_maps_url',
+  'telefono',
+  'correo_contacto',
+  'sitio_web',
+  'descripcion',
+  'areas_servicio',
+  'servicios',
+  'enlaces_informacion',
+  'documentos_ids',
+])
+
+/**
+ * Campos/acciones de una clínica aprobada que no requieren autorización administrativa.
+ */
+export const CAMPOS_DIRECTOS_CLINICA = Object.freeze([
+  'password',
+  'horarios',
+])
+
+/**
  * Obtiene la ruta de inicio autorizada según el rol y estado de la cuenta.
  */
 export function obtenerDestinoPorRol(perfil, sesion) {
@@ -78,7 +122,7 @@ export function obtenerDestinoPostLogin(destinoSolicitado, perfil, sesion) {
   if (rol === ROLES.CLINICA) {
     const permitidas = esClinicaAprobada(perfil, sesion)
       ? ['/panel-clinica', '/mi-clinica', '/mi-clinica/citas', '/mi-clinica/agenda', '/mi-perfil', '/informacion-util', '/conocenos']
-      : ['/mi-clinica', '/mi-perfil', '/informacion-util', '/conocenos']
+      : ['/mi-clinica', '/informacion-util', '/conocenos']
     return permitidas.includes(pathname) ? limpia : porDefecto
   }
 
