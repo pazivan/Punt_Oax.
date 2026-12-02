@@ -8,7 +8,6 @@ export default function SelectorMunicipio({ value, onChange, ...props }) {
   const seleccionado = resolverMunicipio(value)
   return (
     <div className="selector-municipio">
-      <small>Estado: Oaxaca</small>
       <FiltroDesplegable {...props}
         ariaLabel="Municipio de Oaxaca"
         value={seleccionado?.cvegeo || ''}
@@ -16,8 +15,12 @@ export default function SelectorMunicipio({ value, onChange, ...props }) {
         searchable
         searchPlaceholder="Buscar municipio (sin acentos)"
         placeholder="Selecciona un municipio"
-        onChange={(clave) => onChange(resolverMunicipio(clave).nombre, clave)}
+        onChange={(clave) => {
+          const mun = resolverMunicipio(clave)
+          if (mun) onChange(mun.nombre, mun.cvegeo)
+        }}
       />
+      <small>Estado: Oaxaca (570 municipios oficiales)</small>
       {value && !seleccionado && <small role="status">Municipio anterior: {value}. Selecciona su nombre oficial.</small>}
     </div>
   )
