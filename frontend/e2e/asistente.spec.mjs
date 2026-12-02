@@ -106,3 +106,30 @@ test('cerrar cancela la petición y no inserta respuestas antiguas al reabrir', 
   await expect(page.getByText('Respuesta antigua que no debe mostrarse', { exact: true })).toHaveCount(0)
   expect(peticiones).toBe(2)
 })
+
+test('cancelar conserva abierto el panel, libera el formulario y descarta una respuesta tardía', async ({ page }) => {
+  let soltar
+  const retenida = new Promise(resolve => { soltar = resolve })
+  let peticiones = 0
+  await page.route('**/api/asistente/consultar', async route => {
+    peticiones++
+    if (peticiones === 1) {
+      await retenida
+      await route.fulfill({ json: { respuesta: 'Respuesta cancelada tardía' } }).catch(() => {})
+    } else {
+      await route.fulfill({ json: { respuesta: 'Consulta nueva correcta', modo: 'local', asistencia_limitada: true } })
+    }
+  })
+  await abrir(page)
+  await enviar(page, 'Centros en Oaxaca de Juárez')
+  await expect(page.getByRole('status')).toContainText('Consultando catálogo')
+  await page.getByRole('button', { name: 'Cancelar consulta', exact: true }).click()
+  await expect(page.getByRole('dialog')).toBeVisible()
+  await expect(page.getByText('Consulta cancelada. Puedes hacer otra pregunta.', { exact: true })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Escribe tu pregunta para el asistente' })).toBeFocused()
+  await enviar(page, 'Centros en Salina Cruz')
+  await expect(page.getByText('Consulta nueva correcta', { exact: true })).toBeVisible()
+  soltar()
+  await expect(page.getByText('Respuesta cancelada tardía', { exact: true })).toHaveCount(0)
+  expect(peticiones).toBe(2)
+})

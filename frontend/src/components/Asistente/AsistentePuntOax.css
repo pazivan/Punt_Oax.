@@ -600,3 +600,13 @@
   font-size: 12px;
   line-height: 1.5;
 }
+.puntoax-asistente-cancelar {
+  display: block;
+  margin-top: 8px;
+  padding: 4px 0;
+  border: 0;
+  background: transparent;
+  color: #103328;
+  text-decoration: underline;
+  cursor: pointer;
+}

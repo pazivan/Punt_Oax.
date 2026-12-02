@@ -9,7 +9,8 @@ const resilienciaCompartida = crearResiliencia();
 const entorno = () => ({
   apiKey: process.env.GEMINI_API_KEY || '',
   modelo: process.env.GEMINI_MODEL || herramientas.MODELO_POR_DEFECTO,
-  secundario: process.env.GEMINI_FALLBACK_VERIFICADO === '1' ? process.env.GEMINI_FALLBACK_MODEL || '' : '',
+  secundario: process.env.GEMINI_FALLBACK_VERIFICADO === '1'
+    ? process.env.GEMINI_FALLBACK_MODEL || 'gemini-3.5-flash-lite' : '',
 });
 const registrarEvento = evento => console.info(JSON.stringify(evento));
 const respuesta = (status, body) => ({ status, body });
@@ -41,6 +42,7 @@ async function consultarAsistente({
   const inicio = Date.now();
   const metricas = { solicitud_id: solicitudId, llamadas_modelo: 0, reintentos: 0, modelo: null,
     proveedor: 'local', respaldo_local: false, categoria_error: null, cola_ms: 0,
+    lecturas_completadas: 0, consulta_ms: 0, gemini_ms: 0, respuestas_modelo: 0,
     consultas_concurrentes: resiliencia.cola.estado().activas };
   let salida;
   try {
@@ -68,14 +70,21 @@ async function consultarAsistente({
         if (cache.has(clave)) return cache.get(clave);
         if (usadas.length >= 12) throw fallo('limite_herramientas');
         usadas.push(nombre);
-        const dato = await ejecutarLectura(pool, db => {
-          if (herramientas.HERRAMIENTAS_CITAS_PACIENTE.has(nombre)) {
-            if (usuario?.rol !== 'usuario' || !UUID.test(usuario.id || '')) throw fallo('requiere_login', 401);
-            return herramientas[nombre](db, usuario.id, args);
-          }
-          if (nombre === 'buscarCentrosCercanos') return herramientas.buscarCentrosCercanosAsistente(db, args, ubicacionValidada);
-          return herramientas[nombre](db, args);
-        }, { signal: senal, ms: config.herramientaMs, cola: resiliencia.colaLecturas });
+        const inicioLectura = Date.now();
+        let dato;
+        try {
+          dato = await ejecutarLectura(pool, db => {
+            if (herramientas.HERRAMIENTAS_CITAS_PACIENTE.has(nombre)) {
+              if (usuario?.rol !== 'usuario' || !UUID.test(usuario.id || '')) throw fallo('requiere_login', 401);
+              return herramientas[nombre](db, usuario.id, args);
+            }
+            if (nombre === 'buscarCentrosCercanos') return herramientas.buscarCentrosCercanosAsistente(db, args, ubicacionValidada);
+            return herramientas[nombre](db, args);
+          }, { signal: senal, ms: config.herramientaMs, cola: resiliencia.colaLecturas });
+          metricas.lecturas_completadas++;
+        } finally {
+          metricas.consulta_ms += Date.now() - inicioLectura;
+        }
         cache.set(clave, dato);
         herramientas.registrarFuentesDesdeResultado(mapaFuentes, dato);
         return dato;
@@ -84,6 +93,7 @@ async function consultarAsistente({
         respuesta: herramientas.sanitizarEnlacesRespuesta(texto, new Set(mapaFuentes.keys())),
         fuentes: [...mapaFuentes.values()].slice(0, 5), citas: [], herramientas_usadas: usadas,
         modo, asistencia_limitada: limitada, modelo: modo === 'gemini' ? metricas.modelo : null, ...extra,
+        origen_datos: metricas.lecturas_completadas ? 'postgresql' : 'orientacion_local',
       });
       if (plan.tipo === 'personal') {
         if (usuario?.rol !== 'usuario' || !UUID.test(usuario.id || '')) {
@@ -107,11 +117,16 @@ async function consultarAsistente({
         if (!ficha.encontrado) return completar(describirResultado('obtenerFichaCentro', ficha), 'local', true);
         delete plan.args.nombre;
         plan.args.id_clinica = ficha.centro.id_clinica;
+        // La ficha completa recién leída también responde a su ID canónico.
+        cache.set(herramientas.claveCacheHerramienta('obtenerFichaCentro',
+          { id_clinica: ficha.centro.id_clinica }), ficha);
         if (plan.herramienta === 'buscarCentros') plan.herramienta = 'obtenerFichaCentro';
       }
       const local = async motivo => {
-        metricas.respaldo_local = true;
-        metricas.categoria_error ||= motivo;
+        const limitada = motivo !== 'consulta_geografica_local';
+        metricas.respaldo_local = limitada;
+        metricas.motivo_local = motivo;
+        if (limitada) metricas.categoria_error ||= motivo;
         const nombre = plan.herramienta;
         if (['consultarHorarios', 'consultarDisponibilidad', 'obtenerFichaCentro'].includes(nombre) &&
             !plan.args.id_clinica) {
@@ -132,7 +147,7 @@ async function consultarAsistente({
         const propiedades = herramientas.DECLARACIONES_FUNCIONES.find(d => d.name === nombre).parameters.properties;
         for (const clave of Object.keys(args)) if (!Object.hasOwn(propiedades, clave)) delete args[clave];
         const datos = await ejecutar(nombre, args);
-        return completar(describirResultado(nombre, datos), 'local', true);
+        return completar(describirResultado(nombre, datos), 'local', limitada);
       };
       if (plan.herramienta === 'buscarCentrosCercanos') return local('consulta_geografica_local');
       const env = obtenerEnv();
@@ -200,7 +215,10 @@ async function consultarAsistente({
   } finally {
     try {
       logger({ evento: 'asistente_consulta', fecha: new Date().toISOString(), ...metricas,
-        proveedor: metricas.llamadas_modelo ? 'gemini' : 'local',
+        modo_respuesta: salida?.body.modo || 'error',
+        generada_por_gemini: salida?.body.modo === 'gemini',
+        proveedor: salida?.body.modo === 'gemini' ? 'gemini' : 'local',
+        proveedor_intentado: metricas.llamadas_modelo ? 'gemini' : null,
         http: salida?.status || 500, duracion_ms: Date.now() - inicio });
     } catch { /* La observabilidad no debe impedir responder. */ }
   }
@@ -218,7 +236,8 @@ function registrarRutasAsistente(app, {
     if (!porCuenta(cuenta) || !porRed(req.ip) || activas.has(cuenta)) {
       res.set('Retry-After', '60');
       logger({ evento: 'asistente_consulta', fecha: new Date().toISOString(), solicitud_id: id,
-        http: 429, categoria_error: 'limite_abuso', proveedor: 'local', respaldo_local: false });
+        http: 429, categoria_error: 'limite_abuso', proveedor: 'local', respaldo_local: false,
+        modo_respuesta: 'error', generada_por_gemini: false, proveedor_intentado: null });
       return res.status(429).json({ error: 'Demasiadas consultas. Espera un momento antes de intentar de nuevo.', codigo: 'ASISTENTE_LIMITE' });
     }
     activas.add(cuenta);

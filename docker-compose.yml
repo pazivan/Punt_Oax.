@@ -51,9 +51,10 @@ services:
       - DOCUMENTS_PRIVATE_DIR=/var/lib/puntoax/documentos
       - GEMINI_API_KEY=${GEMINI_API_KEY:-}
       - GEMINI_MODEL=${GEMINI_MODEL:-gemini-3.1-flash-lite}
-      # Secundario desactivado hasta comprobar acceso, Function Calling y nivel gratuito.
-      - GEMINI_FALLBACK_MODEL=${GEMINI_FALLBACK_MODEL:-}
-      - GEMINI_FALLBACK_VERIFICADO=${GEMINI_FALLBACK_VERIFICADO:-0}
+      # Secundario verificado, con la misma clave. Solo ante fallos recuperables;
+      # GEMINI_FALLBACK_VERIFICADO=0 permite desactivarlo sin cambiar la clave.
+      - GEMINI_FALLBACK_MODEL=${GEMINI_FALLBACK_MODEL:-gemini-3.5-flash-lite}
+      - GEMINI_FALLBACK_VERIFICADO=${GEMINI_FALLBACK_VERIFICADO:-1}
       - ASISTENTE_TOTAL_MS=${ASISTENTE_TOTAL_MS:-30000}
       - ASISTENTE_PROVEEDOR_MS=${ASISTENTE_PROVEEDOR_MS:-20000}
       - ASISTENTE_RESERVA_LOCAL_MS=${ASISTENTE_RESERVA_LOCAL_MS:-7000}

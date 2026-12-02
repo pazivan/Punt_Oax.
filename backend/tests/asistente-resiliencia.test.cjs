@@ -7,6 +7,7 @@ const { llamarGeminiREST } = require('../geminiProveedor');
 const { interpretarConsulta } = require('../asistenteLocal');
 const { ejecutarLectura } = require('../asistenteConsultas');
 const express = require('express');
+const { getEventListeners } = require('node:events');
 const { requerirRol } = require('../auth');
 
 const CENTRO = '11111111-1111-4111-8111-111111111111';
@@ -354,4 +355,230 @@ test('circuito entreabierto admite una sola sonda concurrente', async () => {
   liberarSonda(respuestaModelo([{ text: 'Recuperado' }]));
   await sonda;
   assert.equal(resiliencia.estado().circuitos[params.modelo].hasta, 0);
+});
+
+test('métricas distinguen texto generado, lecturas PostgreSQL y recuperación local', async () => {
+  for (const modo of ['gemini', 'fallo', 'privado']) {
+    const eventos = [];
+    const r = await consulta({
+      ...(modo === 'privado' ? { pregunta: 'Mi próxima cita' } : {}),
+      llamarGeminiFn: modo === 'fallo' ? async () => { throw fallo('gemini_503', 503); } : normal,
+      logger: e => eventos.push(e),
+    });
+    const e = eventos[0];
+    assert.equal(e.modo_respuesta, r.body.modo);
+    assert.equal(e.generada_por_gemini, modo === 'gemini');
+    assert.equal(e.proveedor, modo === 'gemini' ? 'gemini' : 'local');
+    assert.equal(e.proveedor_intentado, modo === 'privado' ? null : 'gemini');
+    assert.equal(r.body.origen_datos, 'postgresql');
+    assert.ok(e.lecturas_completadas > 0);
+    assert.ok(!JSON.stringify(e).includes(USUARIO));
+  }
+});
+
+test('429 concurrentes no acortan una espera Retry-After anterior más larga', async () => {
+  const resiliencia = crearResiliencia({ config: configuracion(), reloj: () => 100000 });
+  const rechazos = [];
+  const fn = () => new Promise((_, reject) => { rechazos.push(reject); });
+  const signal = new AbortController().signal;
+  const opciones = () => ({ signal, metricas: { llamadas_modelo: 0, reintentos: 0 } });
+  const pendientes = Promise.allSettled([
+    resiliencia.llamar(fn, { modelo: 'gemini-3.1-flash-lite', contents: [] }, opciones()),
+    resiliencia.llamar(fn, { modelo: 'gemini-3.1-flash-lite', contents: [] }, opciones()),
+  ]);
+  await esperar(0);
+  rechazos[0](Object.assign(fallo('cuota', 429), { retryAfterMs: 60000 }));
+  await esperar(0);
+  rechazos[1](Object.assign(fallo('cuota', 429), { retryAfterMs: 1000 }));
+  await pendientes;
+  assert.equal(resiliencia.estado().cuotaHasta, 160000);
+});
+
+test('no presenta texto truncado por MAX_TOKENS como una respuesta generada correcta', async () => {
+  const r = await consulta({ llamarGeminiFn: async p => p.contents.length === 1 ? funcion() : {
+    candidates: [{ finishReason: 'MAX_TOKENS', content: { parts: [{ text: 'Datos incompletos' }] } }],
+  } });
+  assert.equal(r.body.modo, 'local');
+  assert.ok(!r.body.respuesta.includes('Datos incompletos'));
+});
+
+test('orientación urgente tiene prioridad sobre consultar citas personales', async () => {
+  let llamadas = 0;
+  const pool = poolFalso();
+  const r = await consulta({ pool, pregunta: 'No puedo respirar, ¿cuándo es mi próxima cita?',
+    llamarGeminiFn: async () => { llamadas++; return funcion(); } });
+  assert.equal(r.status, 200);
+  assert.match(r.body.respuesta, /911/);
+  assert.equal(llamadas, 0);
+  assert.equal(pool.estado.consultas, 0);
+});
+
+test('plazos y colas retiran sus listeners después de consultas repetidas', async () => {
+  const control = new AbortController();
+  const cola = crearCola({ concurrencia: 1, colaMax: 1, colaMs: 100 });
+  for (let i = 0; i < 100; i++) {
+    assert.equal(await conPlazo(async () => 'correcto', { signal: control.signal, ms: 50 }), 'correcto');
+    const liberar = await cola.adquirir(control.signal);
+    const retenida = cola.adquirir(control.signal);
+    liberar();
+    (await retenida)();
+    assert.equal(getEventListeners(control.signal, 'abort').length, 0);
+  }
+  assert.deepEqual(cola.estado(), { activas: 0, en_cola: 0 });
+  assert.equal(cola.estadisticas().pico_activas, 1);
+  assert.equal(cola.estadisticas().pico_cola, 1);
+});
+
+test('recuperación tras una herramienta no duplica lecturas ya completadas', async () => {
+  const eventos = [];
+  const r = await consulta({ llamarGeminiFn: async p => {
+    if (p.contents.length === 1) return funcion('buscarCentros', { municipio: 'Oaxaca de Juárez', servicio: 'its' });
+    throw fallo('gemini_503', 503);
+  }, logger: e => eventos.push(e) });
+  assert.equal(r.body.modo, 'local');
+  assert.deepEqual(r.body.herramientas_usadas, ['buscarCentros']);
+  assert.equal(eventos[0].lecturas_completadas, 1);
+  assert.equal(eventos[0].respuestas_modelo, 1);
+  assert.equal(eventos[0].generada_por_gemini, false);
+});
+
+test('cercanía local prevista no se contabiliza como una caída de Gemini', async () => {
+  const eventos = [];
+  const r = await consulta({ pregunta: 'Centros cerca de Oaxaca de Juárez',
+    llamarGeminiFn: async () => { throw Error('No debe llamar al proveedor'); }, logger: e => eventos.push(e) });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.modo, 'local');
+  assert.equal(r.body.asistencia_limitada, false);
+  assert.equal(eventos[0].categoria_error, null);
+  assert.equal(eventos[0].respaldo_local, false);
+  assert.equal(eventos[0].proveedor_intentado, null);
+});
+
+test('503 transitorio se recupera mediante un solo reintento y registra la generación real', async () => {
+  let llamadas = 0;
+  const eventos = [];
+  const r = await consulta({ llamarGeminiFn: async p => {
+    llamadas++;
+    if (llamadas === 1) throw fallo('gemini_503', 503);
+    return normal(p);
+  }, logger: e => eventos.push(e) });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.modo, 'gemini');
+  assert.equal(llamadas, 3);
+  assert.equal(eventos[0].reintentos, 1);
+  assert.equal(eventos[0].categoria_error, 'gemini_503');
+  assert.equal(eventos[0].generada_por_gemini, true);
+  assert.equal(eventos[0].respaldo_local, false);
+});
+
+test('resolver una ficha por nombre no repite la misma lectura al convertirla a ID', async () => {
+  const eventos = [];
+  const r = await consulta({ pregunta: 'Ficha del centro "Centro sintético"',
+    obtenerEnv: () => ({}), logger: e => eventos.push(e) });
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.herramientas_usadas, ['obtenerFichaCentro']);
+  assert.equal(eventos[0].lecturas_completadas, 1);
+  assert.equal(r.body.fuentes[0].id_clinica, CENTRO);
+});
+
+test('tres niveles configurados: principal, secundario y respaldo PostgreSQL comparten una sola clave', async () => {
+  for (const nivel of ['principal', 'secundario', 'local']) {
+    const modelos = [], claves = [];
+    const r = await consulta({
+      obtenerEnv: () => ({ apiKey: 'misma-clave-sintetica', modelo: 'gemini-3.1-flash-lite', secundario: 'gemini-3.5-flash-lite' }),
+      llamarGeminiFn: async p => {
+        modelos.push(p.modelo); claves.push(p.apiKey);
+        if (nivel === 'local' || nivel === 'secundario' && p.modelo === 'gemini-3.1-flash-lite') throw fallo('gemini_503', 503);
+        return normal(p);
+      },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.origen_datos, 'postgresql');
+    assert.equal(new Set(claves).size, 1);
+    assert.equal(r.body.modo, nivel === 'local' ? 'local' : 'gemini');
+    assert.equal(r.body.modelo, nivel === 'local' ? null :
+      nivel === 'principal' ? 'gemini-3.1-flash-lite' : 'gemini-3.5-flash-lite');
+    if (nivel === 'principal') assert.ok(modelos.every(m => m === 'gemini-3.1-flash-lite'));
+    if (nivel === 'local') assert.deepEqual(modelos, ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite']);
+  }
+});
+
+test('configuración efectiva activa el secundario verificado y permite desactivarlo', async () => {
+  const nombres = ['GEMINI_API_KEY', 'GEMINI_MODEL', 'GEMINI_FALLBACK_MODEL', 'GEMINI_FALLBACK_VERIFICADO'];
+  const previas = Object.fromEntries(nombres.map(n => [n, process.env[n]]));
+  try {
+    process.env.GEMINI_API_KEY = 'clave-sintetica-configuracion';
+    process.env.GEMINI_MODEL = 'gemini-3.1-flash-lite';
+    delete process.env.GEMINI_FALLBACK_MODEL;
+    for (const habilitado of ['1', '0']) {
+      process.env.GEMINI_FALLBACK_VERIFICADO = habilitado;
+      const modelos = [];
+      const r = await consulta({ obtenerEnv: undefined, llamarGeminiFn: async p => {
+        modelos.push(p.modelo);
+        if (p.modelo === 'gemini-3.1-flash-lite') throw fallo('gemini_503', 503);
+        return normal(p);
+      } });
+      assert.equal(r.body.modo, habilitado === '1' ? 'gemini' : 'local');
+      assert.equal(modelos.includes('gemini-3.5-flash-lite'), habilitado === '1');
+    }
+  } finally {
+    for (const n of nombres) {
+      if (previas[n] === undefined) delete process.env[n];
+      else process.env[n] = previas[n];
+    }
+  }
+});
+
+test('403 y respuesta inválida no activan el secundario', async () => {
+  for (const [categoria, status] of [['configuracion_proveedor', 403], ['respuesta_invalida', 502]]) {
+    const modelos = [];
+    const r = await consulta({
+      obtenerEnv: () => ({ apiKey: 'prueba', modelo: 'gemini-3.1-flash-lite', secundario: 'gemini-3.5-flash-lite' }),
+      llamarGeminiFn: async p => { modelos.push(p.modelo); throw fallo(categoria, status); },
+    });
+    assert.equal(r.body.modo, 'local');
+    assert.deepEqual(modelos, ['gemini-3.1-flash-lite']);
+  }
+});
+
+test('caída de ambos modelos: una llamada a cada uno y circuitos abiertos sin tráfico adicional', async () => {
+  const resiliencia = crearResiliencia({ config: configuracion({ circuitoMs: 10000 }), reloj: () => 100000 });
+  const modelos = [];
+  const opciones = { resiliencia,
+    obtenerEnv: () => ({ apiKey: 'prueba', modelo: 'gemini-3.1-flash-lite', secundario: 'gemini-3.5-flash-lite' }),
+    llamarGeminiFn: async p => { modelos.push(p.modelo); throw fallo('gemini_503', 503); } };
+  for (let i = 0; i < 4; i++) assert.equal((await consulta(opciones)).body.modo, 'local');
+  assert.equal(modelos.length, 6); // Tres fallos por modelo; la cuarta consulta no llama a ninguno.
+  assert.deepEqual(resiliencia.cola.estado(), { activas: 0, en_cola: 0 });
+  assert.ok(Object.values(resiliencia.estado().circuitos).every(c => c.hasta > 100000));
+});
+
+test('failover por timeout o conexión respeta el mismo presupuesto global', async () => {
+  for (const categoria of ['gemini_timeout', 'conexion']) {
+    const modelos = [];
+    const r = await consulta({
+      obtenerEnv: () => ({ apiKey: 'prueba', modelo: 'gemini-3.1-flash-lite', secundario: 'gemini-3.5-flash-lite' }),
+      llamarGeminiFn: async p => {
+        modelos.push(p.modelo);
+        if (p.modelo === 'gemini-3.1-flash-lite') throw fallo(categoria, 502);
+        return normal(p);
+      },
+    });
+    assert.equal(r.body.modelo, 'gemini-3.5-flash-lite');
+    assert.equal(modelos.length, 3);
+  }
+  const resiliencia = crearResiliencia({ config: configuracion({ proveedorMs: 60, intentoMs: 45 }) });
+  let llamadas = 0, cancelado = false;
+  const r = await consulta({ resiliencia,
+    obtenerEnv: () => ({ apiKey: 'prueba', modelo: 'gemini-3.1-flash-lite', secundario: 'gemini-3.5-flash-lite' }),
+    llamarGeminiFn: async p => {
+      llamadas++;
+      try { await esperar(35, undefined, { signal: p.signal }); }
+      catch { cancelado = p.signal.aborted; throw p.signal.reason; }
+      throw fallo('gemini_503', 503);
+    } });
+  assert.equal(r.body.modo, 'local');
+  assert.equal(llamadas, 2);
+  assert.equal(cancelado, true);
+  assert.deepEqual(resiliencia.cola.estado(), { activas: 0, en_cola: 0 });
 });

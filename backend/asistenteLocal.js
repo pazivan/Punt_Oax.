@@ -10,6 +10,8 @@ const municipiosOrdenados = municipios.map(m => ({ nombre: m.nombre, clave: norm
 function interpretarConsulta(pregunta) {
   const texto = normalizar(pregunta);
   const args = {};
+  // Una mención de citas no debe ocultar una señal de alarma explícita.
+  if (/\b(urgencia|emergencia|sangrado abundante|no puedo respirar|desmayo)\b/.test(texto)) return { tipo: 'urgencia' };
   const personal = /\b(mi|mis)\s+(proxima[s]?\s+)?cita[s]?\b|\b(tengo|tenia)\s+(una\s+)?citas?\b/.test(texto);
   if (personal) {
     const fecha = texto.match(/\b\d{4}-\d{2}-\d{2}\b/)?.[0];
@@ -28,7 +30,6 @@ function interpretarConsulta(pregunta) {
     return { tipo: 'personal', herramienta: 'consultarMisCitas', args: { estado } };
   }
   // Nada de estos textos se remite a Gemini, ni siquiera para clasificarlos.
-  if (/\b(urgencia|emergencia|sangrado abundante|no puedo respirar|desmayo)\b/.test(texto)) return { tipo: 'urgencia' };
   if (/\b(tengo|siento|soy|estoy|me duele|mi nombre|me llamo|diagnostico|tratamiento|sintoma|embarazada|positivo|positiva|curp|expediente|mi domicilio|mi direccion)\b/.test(texto) ||
       /\bcitas? de (?!centros?\b|clinicas?\b|salud\b)/.test(texto) ||
       /@|\b\d{6,}\b|\b\d{1,3}[.,]\d{3,}/.test(texto.replace(UUID, ''))) return { tipo: 'privada' };

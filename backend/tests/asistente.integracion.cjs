@@ -16,6 +16,7 @@ const { festivoNacional } = require('../agendaClinica');
 const { sumarDias } = require('../generadorCupos');
 const { registrarRutasCorreo } = require('../correo');
 const { registrarRutasGoogle } = require('../googleAuth');
+const { probarSeis } = require('../scripts/probar-asistente-seis');
 let servidor, base, centro, cs, cita, paciente, otro, clinica, admin;
 const eventos = [];
 let llamadasProveedor = 0;
@@ -101,6 +102,10 @@ test('respaldo consulta PostgreSQL real: ficha, servicios, horarios, costos, req
     assert.match(r.body.respuesta, new RegExp(nombre));
     assert.equal(r.body.fuentes[0].id_clinica, centro);
     assert.ok(r.id);
+    if (prefijo === 'Ficha') {
+      assert.deepEqual(r.body.herramientas_usadas, ['obtenerFichaCentro']);
+      assert.equal(eventos.at(-1).lecturas_completadas, 1);
+    }
     if (prefijo === 'Costos') assert.match(r.body.respuesta, /no registrado|pendiente/);
     if (prefijo === 'Requisitos') assert.match(r.body.respuesta, /Requisitos confirmados sintéticos/);
     if (prefijo === 'Disponibilidad') assert.match(r.body.respuesta, /Cupos disponibles consultados: 1/);
@@ -144,6 +149,33 @@ test('PostgreSQL cancela una consulta lenta y permite reutilizar el pool', async
   assert.equal((await pool.query('SELECT 1 AS bien')).rows[0].bien, 1);
 });
 
+test('tres niveles con PostgreSQL real y Gemini simulado conservan ficha, fuentes y clave única', async () => {
+  for (const nivel of ['principal', 'secundario', 'local']) {
+    const modelos = [], claves = [];
+    const r = await consultarAsistente({ pool, usuario: paciente,
+      pregunta: `Ficha del centro "${nombre}"`, logger: () => {},
+      resiliencia: crearResiliencia({ config: configuracionAsistente({}) }),
+      obtenerEnv: () => ({ apiKey: 'clave-sintetica-sin-acceso', modelo: 'gemini-3.1-flash-lite',
+        secundario: 'gemini-3.5-flash-lite' }),
+      llamarGeminiFn: async p => {
+        modelos.push(p.modelo); claves.push(p.apiKey);
+        if (nivel === 'local' || nivel === 'secundario' && p.modelo === 'gemini-3.1-flash-lite') {
+          throw Object.assign(new Error('Simulado'), { categoria: 'gemini_503', status: 503 });
+        }
+        return { candidates: [{ content: { parts: p.contents.length === 1
+          ? [{ functionCall: { name: 'obtenerFichaCentro', args: { id_clinica: centro } } }]
+          : [{ text: 'Consulta sintética con fuente registrada en PuntOax.' }] } }] };
+      } });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.origen_datos, 'postgresql');
+    assert.equal(r.body.fuentes[0].id_clinica, centro);
+    assert.equal(r.body.modo, nivel === 'local' ? 'local' : 'gemini');
+    assert.equal(new Set(claves).size, 1);
+    assert.equal(modelos.length, nivel === 'secundario' ? 3 : 2);
+    assert.deepEqual(r.body.herramientas_usadas, ['obtenerFichaCentro']);
+  }
+});
+
 test('Google admite 20 navegadores de una red pero conserva el límite individual', async () => {
   const pedir = cookie => fetch(base + '/api/auth/google/desafio', { method: 'POST', headers: {
     Origin: 'http://localhost:5173', 'Content-Type': 'application/json', 'X-Puntoax-Google': '1',
@@ -179,6 +211,14 @@ test('carga HTTP local con autenticación y PostgreSQL reales: 1/6/10/20 pacient
     assert.ok(respuestas.every(r => r.status === 200 && r.body.modo === 'local'));
     assert.ok(respuestas.every(r => r.body.fuentes.some(f => f.id_clinica === centro)));
     assert.equal(llamadasProveedor, 0);
+    if (usuarios === 6) {
+      const seis = await probarSeis({ base, ejecutar: true, gratisConfirmado: true,
+        tokens: grupo.map(actor => actor.token) });
+      assert.equal(seis.errores, 0);
+      assert.equal(seis.respuestas_locales, 6);
+      assert.equal(seis.generadas_por_gemini, 0);
+      assert.equal(llamadasProveedor, 0);
+    }
     latencias.sort((a, b) => a - b);
     const p = n => Math.round(latencias[Math.ceil(latencias.length * n) - 1] * 10) / 10;
     console.log(JSON.stringify({ evento: 'carga_http_postgres_local', usuarios, muestras: latencias.length,

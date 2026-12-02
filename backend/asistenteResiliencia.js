@@ -54,9 +54,11 @@ async function conPlazo(trabajo, { signal, ms, categoria = 'tiempo_agotado' }) {
 
 function crearCola({ concurrencia, colaMax, colaMs }) {
   let activas = 0;
+  let picoActivas = 0, picoCola = 0;
   const cola = [];
   function permiso() {
     activas++;
+    picoActivas = Math.max(picoActivas, activas);
     let liberado = false;
     return () => {
       if (liberado) return;
@@ -67,6 +69,7 @@ function crearCola({ concurrencia, colaMax, colaMs }) {
   }
   return {
     estado: () => ({ activas, en_cola: cola.length }),
+    estadisticas: () => ({ pico_activas: picoActivas, pico_cola: picoCola }),
     adquirir: async (signal) => {
       signal?.throwIfAborted();
       if (activas < concurrencia) return permiso();
@@ -84,6 +87,7 @@ function crearCola({ concurrencia, colaMax, colaMs }) {
         timer = setTimeout(() => { retirar(); reject(fallo('cola_agotada')); }, colaMs);
         signal?.addEventListener('abort', cancelar, { once: true });
         cola.push(entrada);
+        picoCola = Math.max(picoCola, cola.length);
       });
     },
   };
@@ -131,16 +135,25 @@ function crearResiliencia({ config = configuracionAsistente(), reloj = Date.now,
           consumirLlamada(metricas);
           metricas.modelo = modelo;
           // Firmas/pensamientos de un modelo no son transferibles al secundario.
-          const datos = await conPlazo(s => llamar({ ...params, modelo, signal: s,
-            contents: modelo === params.modelo ? params.contents : params.contents.slice(0, 1) }),
-            { signal, ms: config.intentoMs, categoria: 'gemini_timeout' });
+          const inicioLlamada = reloj();
+          let datos;
+          try {
+            datos = await conPlazo(s => llamar({ ...params, modelo, signal: s,
+              contents: modelo === params.modelo ? params.contents : params.contents.slice(0, 1) }),
+              { signal, ms: config.intentoMs, categoria: 'gemini_timeout' });
+          } finally {
+            metricas.gemini_ms = (metricas.gemini_ms || 0) + Math.max(0, reloj() - inicioLlamada);
+          }
           const partes = datos?.candidates?.[0]?.content?.parts;
-          if (!Array.isArray(partes) || !partes.length ||
+          const fin = datos?.candidates?.[0]?.finishReason;
+          if (fin && fin !== 'STOP' || !Array.isArray(partes) || !partes.length ||
               !partes.every(p => p && typeof p === 'object' && !Array.isArray(p)) ||
               !partes.some(p => typeof p.text === 'string' && p.text.trim() ||
                 typeof p.functionCall?.name === 'string' && p.functionCall.name.length > 0)) {
             throw fallo('respuesta_invalida', 502);
           }
+          metricas.respuestas_modelo = (metricas.respuestas_modelo || 0) + 1;
+          metricas.http_proveedor = 200;
           c.fallos = 0; c.hasta = 0; c.prueba = false;
           return datos;
         } catch (error) {
@@ -159,7 +172,8 @@ function crearResiliencia({ config = configuracionAsistente(), reloj = Date.now,
             }
           }
           if (categoria === 'cuota') {
-            cuotaHasta = reloj() + Math.max(config.cuotaMs, Math.min(error.retryAfterMs || 0, 3600000));
+            cuotaHasta = Math.max(cuotaHasta,
+              reloj() + Math.max(config.cuotaMs, Math.min(error.retryAfterMs || 0, 3600000)));
             throw fallo('cuota', 429); // Nunca cambiar de modelo ni reintentar para eludir cuotas.
           }
           if ((transitorio || categoria === 'circuito_abierto') && secundario && modelo !== secundario) {
@@ -167,7 +181,9 @@ function crearResiliencia({ config = configuracionAsistente(), reloj = Date.now,
             metricas.modelo_secundario = true;
             continue;
           }
-          if (transitorio && reintento < config.reintentos && !(c?.hasta)) {
+          // Si el principal y su respaldo ya fallaron, continuar localmente:
+          // no amplificar una caída general con otro intento del secundario.
+          if (transitorio && !metricas.modelo_secundario && reintento < config.reintentos && !(c?.hasta)) {
             reintento++;
             metricas.reintentos++;
             await esperar(config.retrasoMs * 2 ** (reintento - 1) * (0.5 + azar()), undefined, { signal });

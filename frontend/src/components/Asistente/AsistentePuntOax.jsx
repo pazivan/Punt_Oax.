@@ -154,7 +154,7 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
     setCargando(false)
     setCargandoUbicacion(false)
     return () => {
-      ubicacionSolicitudRef.current++
+      ubicacionSolicitudRef.current += 1
       const controlador = consultaRef.current
       consultaRef.current = null
       controlador?.abort()
@@ -343,6 +343,20 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
         setCargando(false)
       }
     }
+  }
+
+  function cancelarConsulta() {
+    const controlador = consultaRef.current
+    if (!controlador) return
+    consultaRef.current = null
+    controlador.abort()
+    enviandoRef.current = false
+    setCargando(false)
+    setMensajes(prev => [...prev, {
+      id: `cancelada-${Date.now()}`, emisor: 'ia',
+      texto: 'Consulta cancelada. Puedes hacer otra pregunta.',
+    }])
+    requestAnimationFrame(() => inputRef.current?.focus())
   }
 
   const esPacienteAutenticado = sesion?.tipo === 'usuario'
@@ -569,6 +583,9 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
                   <LoaderCircle size={16} className="puntoax-asistente-spin" aria-hidden="true" />
                   Consultando catálogo de PuntOax…
                 </span>
+                <button type="button" className="puntoax-asistente-cancelar" onClick={cancelarConsulta}>
+                  Cancelar consulta
+                </button>
               </div>
             )}
           </div>
