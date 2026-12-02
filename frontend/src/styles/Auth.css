@@ -573,6 +573,7 @@
 .auth-local-fields { border: 0; margin: 0; padding: 0; min-width: 0; }
 .auth-google { display: grid; gap: 12px; margin: 0 0 16px; min-width: 0; }
 .auth-google-button { width: 100%; min-width: 0; overflow: hidden; }
+.auth-google-button:not([hidden]) {display: flex; justify-content: center;}
 .auth-google-button[inert] { opacity: .6; }
 .auth-google p { margin: 0; font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .auth-google .auth-google-divider { color: #596763; text-align: center; padding-top: 4px; }
