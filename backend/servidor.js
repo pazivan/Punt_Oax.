@@ -36,6 +36,7 @@ const {
   consultarEstadoClinica,
   esEstadoOperativo,
   respuestaNoAprobada,
+  requerirClinicaAprobada,
 } = require("./clinicasEstado");
 const { registrarRutasCorreo, permitido } = require("./correo");
 const { registrarRutasGoogle } = require("./googleAuth");
@@ -1085,8 +1086,8 @@ app.post(
   }
 );
 
-// Datos exclusivos del mapa y catálogo interactivo: requieren sesión válida.
-app.get("/api/clinicas", autenticarToken, async (req, res) => {
+// Datos exclusivos del mapa y catálogo interactivo: requieren sesión válida y clínica aprobada.
+app.get("/api/clinicas", autenticarToken, requerirClinicaAprobada({ pool }), async (req, res) => {
   try {
     const { nombre, municipio, municipio_clave, servicios } = req.query;
 
@@ -1300,7 +1301,7 @@ app.get("/api/clinicas", autenticarToken, async (req, res) => {
 });
 
 // La ficha solo expone centros aprobados para cuentas autenticadas y usa el identificador real de la sede.
-app.get("/api/clinicas/:id", autenticarToken, async (req, res) => {
+app.get("/api/clinicas/:id", autenticarToken, requerirClinicaAprobada({ pool }), async (req, res) => {
   const { id } = req.params;
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
     return res.status(400).json({ error: "Identificador de clínica no válido" });
@@ -1732,7 +1733,7 @@ app.post("/api/auth/login-admin", async (req, res) => {
 
 // Cambio de contraseña para la cuenta autenticada. Verifica la contraseña
 // actual antes de reemplazarla; no invalida la sesión en curso.
-app.patch("/api/auth/cambiar-password", autenticarToken, async (req, res) => {
+app.patch("/api/auth/cambiar-password", autenticarToken, requerirClinicaAprobada({ pool }), async (req, res) => {
   const { passwordActual, passwordNueva } = req.body || {};
 
   if (typeof passwordActual !== "string" || !passwordActual ||

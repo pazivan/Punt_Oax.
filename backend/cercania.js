@@ -11,6 +11,7 @@
 
 const { fichaPublica } = require("./catalogoPublico");
 const { consultarCentrosCercanos } = require("./cercaniaPostgis");
+const { requerirClinicaAprobada } = require("./clinicasEstado");
 
 const RADIO_PREDETERMINADO_KM = 10;
 const LIMITE_PREDETERMINADO = 10;
@@ -115,7 +116,9 @@ async function buscarCentrosCercanos(db, query) {
 // Registro de la ruta (debe ir ANTES de GET /api/clinicas/:id)
 // ------------------------------------------------------------------
 function registrarRutasCercania(app, { pool, autenticarToken } = {}) {
-  const middlewares = typeof autenticarToken === "function" ? [autenticarToken] : [];
+  const middlewares = typeof autenticarToken === "function"
+    ? [autenticarToken, requerirClinicaAprobada({ pool })]
+    : [];
   app.get("/api/clinicas/cercanas", ...middlewares, async (req, res) => {
     try {
       const { status, body } = await buscarCentrosCercanos(pool, req.query);

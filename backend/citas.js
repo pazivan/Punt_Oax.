@@ -24,7 +24,7 @@ const {
 const { festivoNacional } = require("./agendaClinica");
 const { cancelarCitasPorClinica } = require("./cancelacionesClinica");
 const { finCitaSql, citaConcluidaSql, revisionAtencionSql, registrarAtencion } = require("./estadosAtencion");
-const { esEstadoOperativo, respuestaNoAprobada } = require("./clinicasEstado");
+const { esEstadoOperativo, respuestaNoAprobada, requerirClinicaAprobada } = require("./clinicasEstado");
 const { validarTelefono, normalizarTelefono } = require("./validacionesRegistro");
 const { fechaValida, enHorarioSql, enHorarioReservableSql } = require("./horarios");
 const { errorNombre } = require("../frontend/src/utils/nombres.mjs");
@@ -508,7 +508,7 @@ function registrarRutasCitas(app, { pool, autenticarToken, requerirRol }) {
   const soloUsuario = [autenticarToken, requerirRol(["usuario"])];
   const soloClinica = [autenticarToken, requerirRol(["clinica"])];
 
-  app.get("/api/clinicas/:id/espacios", autenticarToken,
+  app.get("/api/clinicas/:id/espacios", autenticarToken, requerirClinicaAprobada({ pool }),
     manejar("consultar los horarios disponibles", (req) =>
       listarEspaciosDisponibles(pool, req.params.id, {
         desde: req.query.desde,

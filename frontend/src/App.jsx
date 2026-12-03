@@ -22,7 +22,7 @@ import AsistentePuntOax from './components/Asistente/AsistentePuntOax.jsx'
 import { RutaPrivada } from './RutaPrivada.jsx'
 import { CargandoSesion, ErrorSesionTemporal } from './components/EstadoSesion.jsx'
 import { describirErrorConsulta } from './utils/erroresConsulta.js'
-import { ROLES, obtenerDestinoPorRol, obtenerDestinoPostLogin } from './utils/permisos.js'
+import { ROLES, esClinicaAprobada, obtenerDestinoPorRol, obtenerDestinoPostLogin } from './utils/permisos.js'
 import {
   cerrarSesion,
   consultarClinicasCatalogo,
@@ -121,8 +121,11 @@ function App() {
   }, [navigate, sesionToken])
 
   useEffect(() => {
-    // El catálogo del mapa requiere sesión válida.
+    // El catálogo del mapa requiere sesión válida y clínica aprobada si el rol es clínica.
     if ((!['/mapa', '/directorio', '/agendar-cita'].includes(pathname) && !/^\/centro\/[^/]+$/.test(pathname)) || !sesionToken) {
+      return undefined
+    }
+    if (sesion?.tipo === ROLES.CLINICA && (verificandoPerfil || !esClinicaAprobada(perfil, sesion))) {
       return undefined
     }
     const controlador = new AbortController()
@@ -148,7 +151,7 @@ function App() {
 
     cargarClinicas()
     return () => controlador.abort()
-  }, [pathname, sesionToken, reintentoCatalogo])
+  }, [pathname, sesionToken, sesion, perfil, verificandoPerfil, reintentoCatalogo])
 
   useEffect(() => {
     // Cada navegación comienza arriba; los enlaces internos de la ficha
@@ -560,6 +563,24 @@ function App() {
   }
 
    if (pathname === '/mapa' || pathname === '/directorio' || /^\/centro\/[^/]+$/.test(pathname)) {
+    const contenidoMapa = error ? (
+      <ErrorSesionTemporal
+        titulo="No se pudo cargar el mapa"
+        mensaje={error}
+        onReintentar={() => setReintentoCatalogo((valor) => valor + 1)}
+        rutaInicio={sesion ? obtenerDestinoPorRol(perfil, sesion) : '/conocenos'}
+        textoInicio="Ir al inicio"
+      />
+    ) : (
+      <MapaCentros
+        idCentroRuta={pathname.startsWith('/centro/') ? pathname.slice(8) : ''}
+        sesion={sesion}
+        onSalir={salir}
+        clinicas={clinicasVisibles}
+        cargando={cargando}
+        sinEncabezado={esUsuarioOVisitanteConHeader}
+      />
+    )
     return (
       <>
         <RutaPrivada
@@ -571,24 +592,9 @@ function App() {
           rolesPermitidos={[ROLES.USUARIO, ROLES.CLINICA, ROLES.ADMINISTRADOR]}
           avisoNoAutenticado={AVISO_MAPA_AUTENTICACION}
         >
-          {error ? (
-            <ErrorSesionTemporal
-              titulo="No se pudo cargar el mapa"
-              mensaje={error}
-              onReintentar={() => setReintentoCatalogo((valor) => valor + 1)}
-              rutaInicio={sesion ? obtenerDestinoPorRol(perfil, sesion) : '/conocenos'}
-              textoInicio="Ir al inicio"
-            />
-          ) : (
-            <MapaCentros
-              idCentroRuta={pathname.startsWith('/centro/') ? pathname.slice(8) : ''}
-              sesion={sesion}
-              onSalir={salir}
-              clinicas={clinicasVisibles}
-              cargando={cargando}
-              sinEncabezado={esUsuarioOVisitanteConHeader}
-            />
-          )}
+          {perfil?.rol === ROLES.CLINICA ? (
+            <RutaClinicaAprobada>{contenidoMapa}</RutaClinicaAprobada>
+          ) : contenidoMapa}
         </RutaPrivada>
         {modalConfirmacionSalir}
       </>
@@ -672,6 +678,9 @@ function App() {
   }
 
   if (pathname === '/mi-perfil') {
+    const contenidoPerfil = (
+      <MiPerfil sesion={sesion} perfil={perfil} onSalir={salir} sinEncabezado={esUsuarioOVisitanteConHeader} />
+    )
     return (
       <>
         <RutaPrivada
@@ -682,7 +691,9 @@ function App() {
           onReintentar={reintentarVerificacionPerfil}
           rolesPermitidos={[ROLES.USUARIO, ROLES.CLINICA]}
         >
-          <MiPerfil sesion={sesion} perfil={perfil} onSalir={salir} sinEncabezado={esUsuarioOVisitanteConHeader} />
+          {perfil?.rol === ROLES.CLINICA ? (
+            <RutaClinicaAprobada>{contenidoPerfil}</RutaClinicaAprobada>
+          ) : contenidoPerfil}
         </RutaPrivada>
         {modalConfirmacionSalir}
       </>
