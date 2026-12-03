@@ -3,6 +3,7 @@ import {
   limpiarActividadLocal,
   registrarActividadLocal,
 } from '../utils/sesionInactividad.js'
+import { borrarBorradorAgenda, leerBorradorAgenda } from '../utils/borradorAgenda.js'
 
 function mensajeError(estado) {
   if (estado === 400) return 'Revisa los datos enviados e inténtalo de nuevo.'
@@ -139,8 +140,11 @@ export function leerSesion() {
       }
     }
     sessionStorage.removeItem(CLAVE_SESION)
-    return validarSesion(valor)
+    const sesion = validarSesion(valor)
+    leerBorradorAgenda(sesion)
+    return sesion
   } catch {
+    borrarBorradorAgenda()
     return null
   }
 }
@@ -165,6 +169,7 @@ export function guardarSesion(respuesta, tipo) {
     throw new Error('La respuesta de inicio de sesión no es válida.')
   }
   const ahora = Date.now()
+  borrarBorradorAgenda()
   const sesion = {
     token: respuesta.token,
     cuenta,
@@ -200,6 +205,7 @@ export function invalidarCacheCitas() {
 }
 
 export function cerrarSesion() {
+  borrarBorradorAgenda()
   invalidarCacheCitas()
   limpiarActividadLocal()
   try {
@@ -267,6 +273,11 @@ export async function enviarConSesion(ruta, opciones = {}) {
 
   try {
     const datos = await leerRespuesta(respuesta)
+    if (leerSesion()?.token !== token) {
+      const error = new Error('La sesión cambió mientras se procesaba la solicitud. Vuelve a consultar con la cuenta actual.')
+      error.codigo = 'SESION_CAMBIADA'
+      throw error
+    }
     if (!segundoPlano) registrarActividadLocal(Date.now())
     if (datos?.sesion_politica) actualizarPoliticaSesionLocal(datos.sesion_politica)
     return datos
@@ -366,7 +377,12 @@ export function consultarCitasClinica() {
   return enviarConSesion('/api/clinicas/mi-citas')
 }
 
-export const consultarAgendaClinica = () => enviarConSesion('/api/clinicas/mi-agenda')
+export const consultarAgendaClinica = ({ desde, hasta } = {}) => {
+  const query = new URLSearchParams()
+  if (desde) query.set('desde', desde)
+  if (hasta) query.set('hasta', hasta)
+  return enviarConSesion(`/api/clinicas/mi-agenda${query.size ? `?${query}` : ''}`)
+}
 export const guardarHorariosAgenda = (horarios) => enviarConSesion('/api/clinicas/mi-agenda/horarios', {
   method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ horarios }),
 })
@@ -379,8 +395,20 @@ export const confirmarGeneracionCupos = (datos) => enviarConSesion('/api/clinica
 export const cambiarCupoClinica = (id, habilitado) => enviarConSesion(`/api/clinicas/mi-agenda/espacios/${encodeURIComponent(id)}`, {
   method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ habilitado }),
 })
-export const bloquearDiaClinica = (fecha) => enviarConSesion('/api/clinicas/mi-agenda/bloqueos', {
+export const previsualizarBloqueoDiaClinica = (fecha) => enviarConSesion('/api/clinicas/mi-agenda/bloqueos/previsualizar', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fecha }),
+})
+export const bloquearDiaClinica = ({ fecha, huella }) => enviarConSesion('/api/clinicas/mi-agenda/bloqueos', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ fecha, huella }),
+})
+export const desbloquearDiaClinica = (fecha) => enviarConSesion(`/api/clinicas/mi-agenda/bloqueos/${encodeURIComponent(fecha)}`, {
+  method: 'DELETE',
+})
+export const previsualizarBloqueoHorarios = (datos) => enviarConSesion('/api/clinicas/mi-agenda/espacios/seleccion/previsualizar', {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
+})
+export const cambiarHorariosClinica = (datos) => enviarConSesion('/api/clinicas/mi-agenda/espacios/seleccion', {
+  method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
 })
 
 // Citas del paciente autenticado: el servidor filtra por su JWT.
@@ -415,12 +443,24 @@ export async function cancelarCitaUsuario(idCita) {
   return respuesta
 }
 
+export function consultarCitaUsuario(idCita) {
+  return enviarConSesion(`/api/citas/${encodeURIComponent(idCita)}`, { cache: 'no-store' })
+}
+
+export function recuperarReserva(idOperacion) {
+  return enviarConSesion(`/api/citas/operaciones/${encodeURIComponent(idOperacion)}`)
+}
+
 // La clínica solo puede operar sobre citas de sus propios servicios (lo valida el servidor).
-export function actualizarEstadoCitaClinica(idCita, estado) {
+export function consultarHistorialAtencion(idCita) {
+  return enviarConSesion(`/api/citas/${encodeURIComponent(idCita)}/historial-atencion`)
+}
+
+export function actualizarEstadoCitaClinica(idCita, estado, opciones = {}) {
   return enviarConSesion(`/api/citas/${encodeURIComponent(idCita)}/estado`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ estado }),
+    body: JSON.stringify({ estado, ...opciones }),
   })
 }
 
@@ -438,6 +478,7 @@ export function consultarEspaciosClinica(idClinica, { desde, hasta, incluirEstad
 
 export async function solicitarCita(idEspacio, datosContacto = {}) {
   const cuerpo = { id_espacio: idEspacio }
+  if (typeof datosContacto?.id_operacion === 'string') cuerpo.id_operacion = datosContacto.id_operacion
   if (typeof datosContacto?.telefono === 'string' && datosContacto.telefono.trim()) {
     cuerpo.telefono = datosContacto.telefono.trim()
   }
@@ -492,8 +533,20 @@ export function solicitarActualizacionClinica(datos) {
   })
 }
 
-export function consultarMisSolicitudesClinica() {
-  return enviarConSesion('/api/clinicas/mi-ficha/solicitudes')
+export function consultarMisSolicitudesClinica({ segundoPlano = false } = {}) {
+  return enviarConSesion('/api/clinicas/mi-ficha/solicitudes', { segundoPlano })
+}
+
+export function consultarAvisosPendientes() {
+  return enviarConSesion('/api/notificaciones/pendientes', { segundoPlano: true, cache: 'no-store' })
+}
+
+export function reconocerAvisos(avisos) {
+  return enviarConSesion('/api/notificaciones/vistas', {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ avisos }),
+  })
 }
 
 export async function subirDocumentosClinica(archivos) {

@@ -1,6 +1,8 @@
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
-const { validarGeneracion, planificarCupos, sumarDias, estadoQuincenal } = require('../generadorCupos');
+const {
+  validarGeneracion, validarTramosComplementarios, planificarCupos, sumarDias, periodoPredeterminado, lotesDeFechas,
+} = require('../generadorCupos');
 
 const parametros = {
   id_clinica_servicio: '11111111-1111-4111-8111-111111111111',
@@ -14,37 +16,43 @@ const plan = (candidatos, existentes = [], extras = {}) => planificarCupos({
   festivo: () => false, parametros, ...extras,
 });
 
-test('valida fechas reales, quincenas exactas de 15 días y selección de días', () => {
+test('valida fechas reales, orden, pasado y selección de días sin limitar la duración', () => {
   assert.equal(validarGeneracion(parametros, '2026-12-01'), null);
   for (const cambio of [
-    { desde: '2026-11-30' }, { hasta: '2027-02-01' }, { hasta: '2027-01-02' },
-    { desde: '2026-02-30' }, { hasta: '2026-12-01' }, { hasta: '2026-12-14' },
-    { hasta: '2026-12-16' }, { dias_semana: [] },
+    { desde: '2026-11-30' }, { hasta: '2026-11-30' }, { hasta: '2027-02-29' },
+    { desde: '2026-02-30' }, { desde: null }, { hasta: '0000-01-01' },
+    { hasta: '10000-01-01' }, { dias_semana: [] },
     { dias_semana: [1, 1] }, { dias_semana: [7] }, { dias_semana: ['1'] },
     { id_clinica_servicio: 'invalido' },
   ]) assert.ok(validarGeneracion({ ...parametros, ...cambio }, '2026-12-01'), JSON.stringify(cambio));
+  for (const hasta of ['2026-12-01', '2026-12-14', '2027-03-01', '2027-12-01', '2028-02-29', '9999-12-31']) {
+    assert.equal(validarGeneracion({ ...parametros, hasta }, '2026-12-01'), null);
+  }
   assert.equal(sumarDias('2026-12-31', 1), '2027-01-01');
 });
 
-test('primera quincena desde hoy, bloqueo hasta la víspera y sin encadenar bloques', () => {
-  assert.deepEqual(estadoQuincenal('2026-12-01'), {
-    desde: '2026-12-01', hasta: '2026-12-15', ultima_hasta: null,
-    disponible_desde: '2026-12-01', puede_generar: true,
-  });
-  assert.equal(estadoQuincenal('2026-12-14', '2026-12-15').puede_generar, false);
-  assert.deepEqual(estadoQuincenal('2026-12-15', '2026-12-15'), {
-    desde: '2026-12-16', hasta: '2026-12-30', ultima_hasta: '2026-12-15',
-    disponible_desde: '2026-12-15', puede_generar: true,
-  });
-  assert.equal(estadoQuincenal('2026-12-15', '2026-12-30').puede_generar, false);
-  assert.equal(estadoQuincenal('2026-12-16', '2026-12-15').desde, '2026-12-16');
-  assert.equal(estadoQuincenal('2027-01-04', '2026-12-15').desde, '2027-01-04');
+test('propone los próximos 15 días desde hoy', () => {
+  assert.deepEqual(periodoPredeterminado('2026-12-01'), { desde: '2026-12-01', hasta: '2026-12-15' });
+  assert.deepEqual(periodoPredeterminado('9999-12-30'), { desde: '9999-12-30', hasta: '9999-12-31' });
 });
 
-test('las quincenas cruzan meses, años y febrero bisiesto con 15 días reales', () => {
-  assert.equal(estadoQuincenal('2026-12-29').hasta, '2027-01-12');
-  assert.equal(estadoQuincenal('2027-02-20').hasta, '2027-03-06');
-  assert.equal(estadoQuincenal('2028-02-20').hasta, '2028-03-05');
+test('el intervalo predeterminado cruza meses, años y febrero bisiesto', () => {
+  assert.equal(periodoPredeterminado('2026-12-29').hasta, '2027-01-12');
+  assert.equal(periodoPredeterminado('2027-02-20').hasta, '2027-03-06');
+  assert.equal(periodoPredeterminado('2028-02-20').hasta, '2028-03-05');
+});
+
+test('divide un año y un día en lotes acotados, sin huecos ni repeticiones', () => {
+  for (const hasta of ['2026-12-01', '2027-03-01', '2027-12-01']) {
+    const lotes = [...lotesDeFechas('2026-12-01', hasta)];
+    assert.equal(lotes[0].desde, '2026-12-01');
+    assert.equal(lotes.at(-1).hasta, hasta);
+    for (let i = 0; i < lotes.length; i++) {
+      assert.ok((Date.parse(lotes[i].hasta) - Date.parse(lotes[i].desde)) / 86400000 < 31);
+      if (i) assert.equal(lotes[i].desde, sumarDias(lotes[i - 1].hasta, 1));
+    }
+  }
+  assert.deepEqual([...lotesDeFechas('9999-12-31', '9999-12-31')], [{ desde: '9999-12-31', hasta: '9999-12-31' }]);
 });
 
 test('la vista previa cuenta cupos y nunca altera los registros recibidos', () => {
@@ -92,4 +100,30 @@ test('no crea dos candidatos solapados aunque los horarios heredados se superpon
   assert.equal(p.crear.length, 2);
   assert.equal(p.resumen.total_candidatos, 3);
   assert.equal(p.resumen.omitidos.solapados, 1);
+});
+
+test('#147: valida y normaliza tramos temporales sin admitir noches ni superposiciones', () => {
+  const datos = { ...parametros, tipo: 'complementario', tramos: [
+    { apertura: '18:00', cierre: '20:00' }, { apertura: '09:30', cierre: '12:30' },
+  ] };
+  assert.equal(validarGeneracion(datos, '2026-12-01'), null);
+  assert.deepEqual(validarTramosComplementarios(datos.tramos).tramos, [
+    { apertura: '09:30', cierre: '12:30', es_24_horas: false },
+    { apertura: '18:00', cierre: '20:00', es_24_horas: false },
+  ]);
+  for (const tramos of [
+    [], null, [{ apertura: '22:00', cierre: '06:00', cruza_medianoche: true }],
+    [{ apertura: '22:00', cierre: '06:00' }], [{ apertura: '24:00', cierre: '25:00' }],
+    [{ apertura: '09:00', cierre: '12:00' }, { apertura: '11:00', cierre: '14:00' }],
+  ]) assert.ok(validarGeneracion({ ...datos, tramos }, '2026-12-01'));
+  assert.ok(validarGeneracion({ ...datos, tipo: 'otro' }, '2026-12-01'));
+  assert.ok(validarGeneracion({ ...datos, tipo: 'habitual' }, '2026-12-01'));
+});
+
+test('#147/#148: mover media hora un tramo no elude un bloqueo individual existente', () => {
+  const resultado = plan([slot('08:30'), slot('09:30')], [
+    { fecha_hora_inicio: slot('08:00').inicio, habilitado: false, ocupado: false, bloqueado_individual: true },
+  ]);
+  assert.deepEqual(resultado.crear, [new Date(slot('09:30').inicio).toISOString()]);
+  assert.equal(resultado.resumen.omitidos.solapados, 1);
 });

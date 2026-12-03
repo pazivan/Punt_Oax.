@@ -946,3 +946,17 @@
 .citas-skeleton-line--medium {
   width: 50%;
 }
+.citas-historial-atencion {
+  padding: 14px;
+  border: 1px solid #dce8e0;
+  border-radius: 10px;
+  background: #f6faf7;
+  overflow-wrap: anywhere;
+}
+
+.citas-historial-atencion h3 { margin: 0 0 10px; font-size: 16px; }
+.citas-historial-atencion p { font-size: 13px; line-height: 1.6; }
+.citas-historial-atencion ol { padding-left: 20px; margin: 12px 0; }
+.citas-historial-atencion li { padding: 8px 0; font-size: 13px; }
+.citas-historial-atencion li > * { display: block; margin-bottom: 5px; }
+.citas-historial-atencion small { color: #52675b; }
