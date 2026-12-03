@@ -95,13 +95,13 @@ function enHorarioSql(inicio, clinica, { nocturno } = {}) {
   )`;
 }
 
-function soloHorarioNocturnoSql(inicio, clinica) {
-  return `(${enHorarioSql(inicio, clinica, { nocturno: true })}
+function soloHorarioNocturnoSql(inicio, clinica, { complementario = 'FALSE' } = {}) {
+  return `(NOT (${complementario}) AND ${enHorarioSql(inicio, clinica, { nocturno: true })}
     AND NOT ${enHorarioSql(inicio, clinica, { nocturno: false })})`;
 }
 
-function enHorarioReservableSql(inicio, clinica) {
-  return `(NOT EXISTS (SELECT 1 FROM horarios_atencion ha WHERE ha.id_clinica = ${clinica})
+function enHorarioReservableSql(inicio, clinica, { complementario = 'FALSE' } = {}) {
+  return `((${complementario}) OR NOT EXISTS (SELECT 1 FROM horarios_atencion ha WHERE ha.id_clinica = ${clinica})
     OR ${enHorarioSql(inicio, clinica, { nocturno: false })})`;
 }
 
@@ -110,7 +110,7 @@ async function deshabilitarCuposLibres(db, idClinica) {
   // esos bloqueos para ver cualquier reserva que se haya confirmado al esperar.
   const { rows: candidatos } = await db.query(`SELECT ed.id_espacio
     FROM espacios_disponibles ed JOIN clinicas_servicios cs USING (id_clinica_servicio)
-    WHERE cs.id_clinica = $1 AND ed.habilitado AND ed.fecha_hora_inicio > NOW()
+    WHERE cs.id_clinica = $1 AND ed.habilitado AND NOT ed.es_complementario AND ed.fecha_hora_inicio > NOW()
       AND NOT ${enHorarioSql("ed.fecha_hora_inicio", "cs.id_clinica", { nocturno: false })}
     ORDER BY ed.id_espacio FOR UPDATE OF ed`, [idClinica]);
   return deshabilitarCuposSinReserva(db, candidatos.map(cupo => cupo.id_espacio));

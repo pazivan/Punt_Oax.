@@ -18,9 +18,11 @@ test("todas las rutas de citas exigen sesión y el rol correcto", () => {
     "GET /api/clinicas/:id/espacios": null,
     "POST /api/citas": ["usuario"],
     "GET /api/citas": ["usuario"],
+    "GET /api/citas/operaciones/:idOperacion": ["usuario"],
     "GET /api/citas/:id": ["usuario"],
     "PATCH /api/citas/:id/cancelar": ["usuario"],
     "PATCH /api/citas/:id/estado": ["clinica"],
+    "GET /api/citas/:id/historial-atencion": ["clinica"],
   };
   assert.deepEqual(Object.keys(app.rutas).sort(), Object.keys(esperado).sort());
   for (const [ruta, roles] of Object.entries(esperado)) {
@@ -35,7 +37,8 @@ test("al solicitar, el id_usuario sale del token aunque el cuerpo traiga otro", 
   const usados = [];
   const cliente = {
     async query(sql, params = []) {
-      usados.push(params);
+       usados.push(params);
+       if (/AS es_futuro/.test(sql)) return { rows: [{ es_futuro: true }] };
       if (/FOR UPDATE OF ed/.test(sql)) return { rows: [{ fecha_hora_inicio: new Date(), reservable: true, es_futuro: true }] };
       if (/RETURNING id_cita/.test(sql)) return { rows: [{ id_cita: "c1" }] };
       if (/WHERE ci\.id_cita = \$1 AND ci\.id_usuario = \$2/.test(sql)) return { rows: [{ id_cita: "c1", estado: "confirmada" }] };
@@ -87,7 +90,8 @@ test("solicitarCita valida el teléfono cuando se envía y lo guarda en el perfi
 
   let actualizacionUsuario = null;
   const cliente = {
-    async query(sql, params = []) {
+     async query(sql, params = []) {
+       if (/AS es_futuro/.test(sql)) return { rows: [{ es_futuro: true }] };
       if (/FOR UPDATE OF ed/.test(sql)) {
         return { rows: [{ fecha_hora_inicio: new Date(Date.now() + 86400000), reservable: true, es_futuro: true }] };
       }

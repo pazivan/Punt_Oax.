@@ -10,6 +10,8 @@ import {
   X,
 } from 'lucide-react';
 import { consultarCitasUsuario, consultarMisSolicitudesClinica } from '../../api/auth.js';
+import { avisosMostrados } from '../../utils/avisosNotificaciones.js';
+import useAvisosPendientes from '../../utils/useAvisosPendientes.js';
 import {
   calcularTiempoRestanteCita,
   filtrarCitas,
@@ -42,8 +44,13 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
   const [abierto, setAbierto] = useState(false);
   const [esMovil, setEsMovil] = useState(detectarMovilNotif);
   const [citasInternas, setCitasInternas] = useState(null);
-  const [solicitudesClinica, setSolicitudesClinica] = useState([]);
+  const [solicitudesInternas, setSolicitudesInternas] = useState(null);
   const [errorCitas, setErrorCitas] = useState(false);
+  const [avisosCargados, setAvisosCargados] = useState(null);
+  const [errorReconocer, setErrorReconocer] = useState(false);
+  const [reintento, setReintento] = useState(0);
+  const { pendientes, reconocer } = useAvisosPendientes(sesion);
+  const identidad = `${sesion?.tipo}:${cuentaId}:${sesion?.token}`;
   const [cargando, setCargando] = useState(
     () => Boolean((esUsuarioNormal && !Array.isArray(citasPreCargadas)) || esClinica)
   );
@@ -87,7 +94,9 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
       consultarMisSolicitudesClinica()
         .then((res) => {
           if (!activo) return;
-          setSolicitudesClinica(Array.isArray(res?.solicitudes) ? res.solicitudes : []);
+          if (!Array.isArray(res?.solicitudes)) throw new Error('Respuesta incompleta');
+          setSolicitudesInternas({ identidad, solicitudes: res.solicitudes });
+          if (abierto) setAvisosCargados({ identidad, avisos: avisosMostrados({ solicitudes: res.solicitudes }) });
           setErrorCitas(false);
         })
         .catch(() => {
@@ -108,11 +117,13 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
     consultarCitasUsuario({ forzar: abierto, segundoPlano: !abierto })
       .then((res) => {
         if (!activo) return;
+        if (!Array.isArray(res?.citas)) throw new Error('Respuesta incompleta');
         setCitasInternas({
-          cuentaId, precarga: citasPreCargadas, citas: Array.isArray(res?.citas) ? res.citas : SIN_CITAS,
+          identidad, precarga: citasPreCargadas, citas: res.citas,
         });
         setErrorCitas(false);
         setAhora(Date.now());
+        if (abierto) setAvisosCargados({ identidad, avisos: avisosMostrados({ citas: res.citas }) });
       })
       .catch(() => {
         if (!activo) return;
@@ -125,7 +136,18 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
     return () => {
       activo = false;
     };
-  }, [esUsuarioNormal, esClinica, citasPreCargadas, abierto, cuentaId]);
+  }, [esUsuarioNormal, esClinica, citasPreCargadas, abierto, cuentaId, identidad]);
+
+  // El efecto corre después de presentar el panel cargado. No reconoce precargas,
+  // páginas no recibidas ni avisos posteriores a esta respuesta.
+  useEffect(() => {
+    if (!abierto || cargando || errorCitas || avisosCargados?.identidad !== identidad) return undefined;
+    let activo = true;
+    reconocer(avisosCargados.avisos)
+      .then(() => { if (activo) setErrorReconocer(false); })
+      .catch(() => { if (activo) setErrorReconocer(true); });
+    return () => { activo = false; };
+  }, [abierto, cargando, errorCitas, avisosCargados, identidad, reconocer, reintento]);
 
   // Actualiza el reloj cada minuto para mantener al día el cálculo de "cuánto falta"
   useEffect(() => {
@@ -185,7 +207,7 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
     return contenidoPanel;
   };
 
-  const fuenteCitas = citasInternas && citasInternas.cuentaId === cuentaId && citasInternas.precarga === citasPreCargadas
+  const fuenteCitas = citasInternas && citasInternas.identidad === identidad && citasInternas.precarga === citasPreCargadas
     ? citasInternas.citas
     : (citasPreCargadas ?? SIN_CITAS);
   const citasProximas = useMemo(
@@ -196,8 +218,10 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
     .filter(cita => cita.estado === 'cancelada' && cita.aviso_cancelacion_en)
     .sort((a, b) => Date.parse(b.aviso_cancelacion_en) - Date.parse(a.aviso_cancelacion_en)), [fuenteCitas]);
   const solicitudesResueltas = useMemo(
-    () => solicitudesClinica.filter((s) => s.estado === 'aprobada' || s.estado === 'rechazada'),
-    [solicitudesClinica]
+    () => solicitudesInternas?.identidad === identidad
+      ? solicitudesInternas.solicitudes.filter((s) => s.estado === 'aprobada' || s.estado === 'rechazada')
+      : SIN_CITAS,
+    [solicitudesInternas, identidad]
   );
 
   if (!esUsuarioNormal && !esClinica) return null;
@@ -213,23 +237,25 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
           className={`notif-bell-btn${abierto ? ' is-open' : ''}`}
           onClick={() => {
             if (!abierto) {
-              setCargando(true);
-              setErrorCitas(false);
+               setCargando(true);
+               setErrorCitas(false);
+               setAvisosCargados(null);
+               setErrorReconocer(false);
             }
             setAbierto((prev) => !prev);
           }}
           aria-label={
-            totalResueltas > 0
-              ? `Notificaciones: ${totalResueltas} solicitud${totalResueltas === 1 ? '' : 'es'} resuelta${totalResueltas === 1 ? '' : 's'}`
+            pendientes > 0
+              ? `Notificaciones: ${pendientes} solicitud${pendientes === 1 ? '' : 'es'} pendiente${pendientes === 1 ? '' : 's'}`
               : 'Notificaciones de solicitudes'
           }
           aria-expanded={abierto}
           title="Resoluciones de solicitudes"
         >
           <Bell size={18} color="#001D14" />
-          {totalResueltas > 0 && (
+          {pendientes > 0 && (
             <span className="notif-badge" aria-hidden="true">
-              {totalResueltas > 9 ? '9+' : totalResueltas}
+              {pendientes > 9 ? '9+' : pendientes}
             </span>
           )}
         </button>
@@ -258,6 +284,12 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
             </header>
 
             <div className="notif-dropdown-body">
+              {errorReconocer && (
+                <p role="alert" className="notif-empty-text">
+                  No se pudo confirmar que viste estos avisos. El contador conserva el estado del servidor.{' '}
+                  <button type="button" onClick={() => setReintento(n => n + 1)}>Reintentar actualización</button>
+                </p>
+              )}
               {cargando ? (
                 <p className="notif-empty-text">Consultando tus solicitudes…</p>
               ) : errorCitas ? (
@@ -337,23 +369,25 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
         onClick={() => {
           setAhora(Date.now());
           if (!abierto) {
-            setCargando(true);
-            setErrorCitas(false);
+             setCargando(true);
+             setErrorCitas(false);
+             setAvisosCargados(null);
+             setErrorReconocer(false);
           }
           setAbierto((prev) => !prev);
         }}
         aria-label={
-          totalAvisos > 0
-            ? `Notificaciones de citas: ${totalAvisos}`
+          pendientes > 0
+            ? `Notificaciones de citas: ${pendientes}`
             : 'Notificaciones de citas'
         }
         aria-expanded={abierto}
         title="Avisos y recordatorios de citas"
       >
         <Bell size={18} color="#001D14" />
-        {totalAvisos > 0 && (
+        {pendientes > 0 && (
           <span className="notif-badge" aria-hidden="true">
-            {totalAvisos > 9 ? '9+' : totalAvisos}
+            {pendientes > 9 ? '9+' : pendientes}
           </span>
         )}
       </button>
@@ -382,6 +416,12 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
           </header>
 
           <div className="notif-dropdown-body">
+            {errorReconocer && (
+              <p role="alert" className="notif-empty-text">
+                No se pudo confirmar que viste estos avisos. El contador conserva el estado del servidor.{' '}
+                <button type="button" onClick={() => setReintento(n => n + 1)}>Reintentar actualización</button>
+              </p>
+            )}
             {cargando ? (
               <p className="notif-empty-text">Consultando tus recordatorios…</p>
             ) : errorCitas ? (

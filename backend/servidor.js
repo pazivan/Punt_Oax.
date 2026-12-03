@@ -19,6 +19,7 @@ const {
   requerirRol,
 } = require("./auth");
 const { registrarRutasCitas } = require("./citas");
+const { registrarRutasNotificaciones, versionAvisoSql } = require("./notificaciones");
 const { registrarRutasAdminClinicas } = require("./adminClinicas");
 const { registrarRutasAdminUsuarios } = require("./adminUsuarios");
 const { registrarRutasAdminSupervision } = require("./adminSupervision");
@@ -872,10 +873,11 @@ app.get(
     try {
       const { rows } = await pool.query(
         `SELECT id_solicitud, tipo_solicitud, estado, fecha_solicitud, fecha_resolucion,
-                motivo, observaciones, campos_modificados, datos_ficha
+                motivo, observaciones, campos_modificados, datos_ficha,
+                ${versionAvisoSql('COALESCE(fecha_resolucion,fecha_solicitud)')} AS resolucion_version
          FROM solicitudes_clinicas
          WHERE id_clinica = $1
-         ORDER BY fecha_solicitud DESC`,
+         ORDER BY fecha_solicitud DESC, id_solicitud DESC`,
         [req.usuario.id]
       );
       const solicitudes = rows.map((row) => ({
@@ -884,6 +886,7 @@ app.get(
         estado: row.estado,
         fecha_solicitud: row.fecha_solicitud,
         fecha_resolucion: row.fecha_resolucion || null,
+        resolucion_version: row.resolucion_version,
         motivo: row.motivo ?? row.datos_ficha?.motivo ?? null,
         observaciones: row.observaciones || null,
         campos_modificados: row.campos_modificados || row.datos_ficha?.campos_modificados || [],
@@ -1203,7 +1206,7 @@ app.get("/api/clinicas", autenticarToken, async (req, res) => {
             AND s.activo = TRUE
             AND ed.habilitado = TRUE
             AND ed.fecha_hora_inicio > NOW()
-            AND ${enHorarioReservableSql("ed.fecha_hora_inicio", "cs.id_clinica")}
+            AND ${enHorarioReservableSql("ed.fecha_hora_inicio", "cs.id_clinica", { complementario: "ed.es_complementario" })}
             AND NOT EXISTS (
               SELECT 1 FROM citas ci WHERE ci.id_espacio = ed.id_espacio AND ci.estado <> 'cancelada'
             )
@@ -1333,7 +1336,7 @@ app.get("/api/clinicas/:id", autenticarToken, async (req, res) => {
             AND s.activo = TRUE
             AND ed.habilitado = TRUE
             AND ed.fecha_hora_inicio > NOW()
-            AND ${enHorarioReservableSql("ed.fecha_hora_inicio", "cs.id_clinica")}
+            AND ${enHorarioReservableSql("ed.fecha_hora_inicio", "cs.id_clinica", { complementario: "ed.es_complementario" })}
             AND NOT EXISTS (
               SELECT 1 FROM citas ci WHERE ci.id_espacio = ed.id_espacio AND ci.estado <> 'cancelada'
             )
@@ -1876,6 +1879,7 @@ app.get(
 
    // Rutas de citas (Sprint 6 · issue #56). Ver backend/citas.js
     registrarRutasCitas(app, { pool, autenticarToken, requerirRol });
+registrarRutasNotificaciones(app, { pool, autenticarToken, requerirRol });
    
    // Revisión de clínicas por el administrador (Sprint 7 · issue #66). Ver backend/adminClinicas.js
 registrarRutasAdminClinicas(app, { pool, autenticarToken, requerirRol, prepararCarpetaDocumentos });

@@ -15,7 +15,6 @@ import {
 import ListadoClinicas from './ListadoClinicas.jsx';
 import EspacioMapa from './EspacioMapa.jsx';
 import DetalleCentro from './DetalleCentro.jsx';
-import AgendarCitaDatos from './AgendarCitaDatos.jsx';
 import MapaLeaflet from './MapaLeaflet.jsx';
 import EncabezadoUsuario from './EncabezadoUsuario.jsx';
 import PiePagina from './PiePagina.jsx';
@@ -59,10 +58,11 @@ export default function MapaCentros({
   ComponenteMapa = MapaLeaflet,
   sinEncabezado = false,
   sinPie = false,
+  idCentroRuta = '',
 }) {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const centroParamId = searchParams.get('centro') || '';
+  const centroParamId = idCentroRuta || searchParams.get('centro') || '';
   const [terminoBusqueda, setTerminoBusqueda] = useState('');
   const [filtroServicio, setFiltroServicio] = useState('todos');
   const [filtroMunicipio, setFiltroMunicipio] = useState('todos');
@@ -213,19 +213,11 @@ export default function MapaCentros({
     () => clinicasCatalogo[0]?.id_clinica ?? null
   );
   const [centrarTrigger, setCentrarTrigger] = useState(0);
-  const [clinicaEnDetalle, setClinicaEnDetalle] = useState(null);
-  const [cerroCentroParam, setCerroCentroParam] = useState('');
   const clinicaPorParam =
-    centroParamId && cerroCentroParam !== centroParamId && Array.isArray(clinicas)
+    centroParamId && Array.isArray(clinicas)
       ? clinicas.find((c) => String(c.id_clinica) === String(centroParamId)) || null
       : null;
-  const detalleActivo = clinicaEnDetalle || clinicaPorParam;
-  const [clinicaEnAgendar, setClinicaEnAgendar] = useState(null);
-
-  // Al abrir o cerrar las vistas de detalle/agenda se empieza desde el inicio.
-  useEffect(() => {
-    window.scrollTo({ top: 0, left: 0, behavior: 'auto' });
-  }, [clinicaEnDetalle, clinicaEnAgendar]);
+  const detalleActivo = clinicaPorParam;
 
   const municipiosDisponibles = useMemo(() => {
     const mapa = new Map();
@@ -346,18 +338,11 @@ export default function MapaCentros({
 
   const puedeAgendar = !sesion || sesion.tipo === 'usuario';
 
-  // Si el usuario pulsó "Agendar cita" desde DetalleCentro, mostramos la ventana Agendar cita (Datos) - PuntoOax
-  if (clinicaEnAgendar && puedeAgendar) {
-    return (
-      <AgendarCitaDatos
-        clinica={clinicaEnAgendar}
-        clinicas={clinicas}
-        sesion={sesion}
-        onSalir={onSalir}
-        onVolverAlCentro={() => setClinicaEnAgendar(null)}
-        sinEncabezado={sinEncabezado}
-      />
-    );
+  if (centroParamId && !detalleActivo) {
+    return <main className="mapa-main">
+      <p role="status">{cargando ? 'Consultando el centro…' : 'Centro no encontrado o no disponible.'}</p>
+      {!cargando && <button type="button" onClick={() => navigate('/mapa')}>Volver al mapa</button>}
+    </main>;
   }
 
   // Si el usuario pulsó "Ver detalles" o llegó con ?centro=, mostramos la ventana Detalle de centro - PuntoOax
@@ -367,16 +352,9 @@ export default function MapaCentros({
         clinica={detalleActivo}
         sesion={sesion}
         onSalir={onSalir}
-        onVolverAlMapa={() => {
-          setClinicaEnDetalle(null);
-          if (centroParamId) setCerroCentroParam(centroParamId);
-        }}
+        onVolverAlMapa={() => navigate('/mapa')}
         onAgendarCita={puedeAgendar ? (sede) => {
-          if (!sesion) {
-            navigate('/agendar-cita', { state: { clinica: sede } });
-            return;
-          }
-          setClinicaEnAgendar(sede);
+          navigate(`/agendar-cita?centro=${encodeURIComponent(sede.id_clinica)}`, { state: { origen: `/centro/${sede.id_clinica}` } });
         } : undefined}
         sinEncabezado={sinEncabezado}
         esFavorita={favoritosIds.includes(detalleActivo.id_clinica)}
@@ -730,7 +708,7 @@ export default function MapaCentros({
                   onVerDetallesClinica={(clinica) => {
                     setClinicaSeleccionadaId(clinica.id_clinica);
                     setCentrarTrigger((v) => v + 1);
-                    setClinicaEnDetalle(clinica);
+                    navigate(`/centro/${encodeURIComponent(clinica.id_clinica)}`);
                   }}
                   cargando={cargando || (modoCercanas && estadoCercanas === 'cargando')}
                 />
@@ -749,7 +727,7 @@ export default function MapaCentros({
                     setClinicaSeleccionadaId(clinica.id_clinica);
                     sincronizarPaginaConClinica(clinica);
                     setCentrarTrigger((v) => v + 1);
-                    setClinicaEnDetalle(clinica);
+                    navigate(`/centro/${encodeURIComponent(clinica.id_clinica)}`);
                   }}
                   filtroServicio={filtroServicio}
                   filtroMunicipio={filtroMunicipio}

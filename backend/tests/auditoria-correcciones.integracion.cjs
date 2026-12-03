@@ -173,8 +173,8 @@ test("H04/H05: agenda quincenal evita solapamientos y permite gestionar cupos", 
   const agenda = res();
   await rutas["get /api/clinicas/mi-agenda"]({ usuario: { id } }, agenda);
   assert.equal(agenda.statusCode, 200);
-  const quincena = agenda.body.servicios[0].generacion_quincenal;
-  const body = { id_clinica_servicio: cs, desde: quincena.desde, hasta: quincena.hasta, dias_semana: [0, 1, 2, 3, 4, 5, 6] };
+  const periodo = agenda.body.periodo_predeterminado;
+  const body = { id_clinica_servicio: cs, desde: periodo.desde, hasta: periodo.hasta, dias_semana: [0, 1, 2, 3, 4, 5, 6] };
   const previa = res();
   await rutas["post /api/clinicas/mi-agenda/generacion/previsualizar"]({ usuario: { id }, body }, previa);
   assert.equal(previa.statusCode, 200);

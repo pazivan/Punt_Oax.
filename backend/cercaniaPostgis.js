@@ -52,7 +52,7 @@ const CONSULTA_CENTROS_CERCANOS = `
         AND s.activo = TRUE
         AND ed.habilitado = TRUE
         AND ed.fecha_hora_inicio > NOW()
-        AND ${enHorarioReservableSql("ed.fecha_hora_inicio", "cs.id_clinica")}
+        AND ${enHorarioReservableSql("ed.fecha_hora_inicio", "cs.id_clinica", { complementario: "ed.es_complementario" })}
         AND NOT EXISTS (
           SELECT 1 FROM citas ci WHERE ci.id_espacio = ed.id_espacio AND ci.estado <> 'cancelada'
         )

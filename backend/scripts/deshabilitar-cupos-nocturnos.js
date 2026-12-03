@@ -18,7 +18,7 @@ async function revisarCuposNocturnos(pool, { aplicar = false } = {}) {
       const { rows } = await db.query(`SELECT ed.id_espacio, ed.fecha_hora_inicio, ed.habilitado
         FROM espacios_disponibles ed JOIN clinicas_servicios cs USING (id_clinica_servicio)
         WHERE cs.id_clinica = $1 AND ed.fecha_hora_inicio > clock_timestamp()
-          AND ${soloHorarioNocturnoSql('ed.fecha_hora_inicio', 'cs.id_clinica')}
+          AND ${soloHorarioNocturnoSql('ed.fecha_hora_inicio', 'cs.id_clinica', { complementario: 'ed.es_complementario' })}
         ORDER BY ed.id_espacio ${aplicar ? 'FOR UPDATE OF ed' : ''}`, [id_clinica]);
       const cupos = rows.map(cupo => cupo.id_espacio);
       const citas = await citasFuturasDeCupos(db, id_clinica, cupos, { bloquear: aplicar });

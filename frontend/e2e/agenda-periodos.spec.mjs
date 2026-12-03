@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixturesAgenda.mjs'
 import { createRequire } from 'node:module'
 import { randomUUID } from 'node:crypto'
 
@@ -9,6 +9,8 @@ if (process.env.PUNTOAX_TEST_DB !== '1' || process.env.PGDATABASE !== 'puntoax_s
 const require = createRequire(import.meta.url)
 const { Pool } = require('../../backend/node_modules/pg')
 const bcrypt = require('../../backend/node_modules/bcryptjs')
+const { sumarDias } = require('../../backend/generadorCupos')
+const { festivoNacional } = require('../../backend/agendaClinica')
 const pool = new Pool()
 const api = 'http://127.0.0.1:3109'
 const datos = new Map()
@@ -40,8 +42,7 @@ test.beforeEach(async ({ page }, info) => {
   const agenda = await fetch(`${api}/api/clinicas/mi-agenda`, { headers: { Authorization: `Bearer ${body.token}` } })
   expect(agenda.status).toBe(200)
   const a = await agenda.json()
-  const quincena = a.servicios.find(s => s.id_clinica_servicio === cs).generacion_quincenal
-  datos.set(info.testId, { id, cs, desde: quincena.desde, hasta: quincena.hasta, token: body.token })
+  datos.set(info.testId, { id, cs, ...a.periodo_predeterminado, token: body.token })
   await page.addInitScript(s => {
     localStorage.setItem('puntoax-sesion', JSON.stringify(s))
     localStorage.setItem('puntoax-sesion-compartida', '1')
@@ -61,15 +62,242 @@ async function count(c) {
   return Number((await pool.query('SELECT count(*) FROM espacios_disponibles WHERE id_clinica_servicio=$1', [c.cs])).rows[0].count)
 }
 
+async function elegirDia(page, fecha) {
+  const calendario = page.getByRole('region', { name: 'Calendario de agenda', exact: true })
+  await calendario.getByLabel('Mes de agenda', { exact: true }).fill(fecha.slice(0, 7))
+  const boton = calendario.getByRole('button', { name: new RegExp(`^${fecha},`) })
+  await expect(boton).toBeEnabled()
+  await boton.click()
+  return calendario.getByRole('region', { name: 'Detalle del día', exact: true })
+}
+
+async function pacienteDePrueba(page) {
+  const correo = `calendario-${randomUUID()}@example.invalid`
+  const password = `AgendaSegura!${randomUUID()}`
+  const hash = await bcrypt.hash(password, 4)
+  const { rows: [usuario] } = await pool.query(`INSERT INTO usuarios(correo,password_hash,correo_verificado_en)
+    VALUES($1,$2,now()) RETURNING id_usuario`, [correo, hash])
+  const login = await fetch(`${api}/api/auth/login-usuario`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ correo, password }),
+  })
+  expect(login.status).toBe(200)
+  const body = await login.json()
+  const contexto = await page.context().browser().newContext({ baseURL: 'http://127.0.0.1:5179', viewport: page.viewportSize() })
+  const paciente = await contexto.newPage()
+  await paciente.addInitScript(s => localStorage.setItem('puntoax-sesion', JSON.stringify(s)), {
+    tipo: 'usuario', cuenta: body.usuario, token: body.token, iniciada_en: Date.now(), politica: body.sesion_politica,
+  })
+  return {
+    id: usuario.id_usuario, token: body.token, page: paciente,
+    async cerrar() {
+      await contexto.close()
+      await pool.query("DELETE FROM sesiones_activas WHERE rol='usuario' AND cuenta_id=$1", [usuario.id_usuario])
+      await pool.query('DELETE FROM usuarios WHERE id_usuario=$1', [usuario.id_usuario])
+    },
+  }
+}
+
 for (const width of [1280, 390]) {
-  test(`solo quincena, preview sin escritura y bloqueo persistente (${width}px)`, async ({ page, request }, info) => {
+  test(`auditoría: cupos legados coinciden entre calendario y paciente (${width}px)`, async ({ page }, info) => {
+    const c = datos.get(info.testId)
+    await page.setViewportSize({ width, height: 900 })
+    let fecha = sumarDias(c.desde, 3)
+    while (festivoNacional(fecha)) fecha = sumarDias(fecha, 1)
+    await pool.query('DELETE FROM horarios_atencion WHERE id_clinica=$1', [c.id])
+    const id = (await pool.query(`INSERT INTO espacios_disponibles(id_clinica_servicio,fecha_hora_inicio)
+      VALUES($1,($2::date+'09:00'::time) AT TIME ZONE 'America/Mexico_City') RETURNING id_espacio`, [c.cs, fecha])).rows[0].id_espacio
+    await page.goto('/mi-clinica/agenda')
+    let detalle = await elegirDia(page, fecha)
+    await expect(detalle).toContainText('1 disponibles')
+    await expect(detalle.getByText('Cupo legado', { exact: true })).toBeVisible()
+    await detalle.getByRole('button', { name: /^Bloquear horario 09:00/ }).click()
+    await page.getByRole('dialog').getByRole('button', { name: 'Confirmar bloqueo', exact: true }).click()
+    await expect(detalle).toContainText('0 disponibles')
+    await detalle.getByRole('button', { name: /^Desbloquear horario 09:00/ }).click()
+    await expect(detalle).toContainText('1 disponibles')
+    const paciente = await pacienteDePrueba(page)
+    try {
+      const r = await fetch(`${api}/api/clinicas/${c.id}/espacios?desde=${fecha}&hasta=${fecha}`, {
+        headers: { Authorization: `Bearer ${paciente.token}` },
+      })
+      expect(r.status).toBe(200)
+      expect((await r.json()).espacios.map(e => e.id_espacio)).toContain(id)
+      await page.reload()
+      detalle = await elegirDia(page, fecha)
+      await expect(detalle).toContainText('1 disponibles')
+      expect((await pool.query('SELECT count(*)::int n FROM horarios_atencion WHERE id_clinica=$1', [c.id])).rows[0].n).toBe(0)
+    } finally { await paciente.cerrar() }
+  })
+}
+
+test('#148: navega meses y años, vuelve a hoy y genera desde una fecha sin cupos', async ({ page }, info) => {
+  const c = datos.get(info.testId)
+  const consultas = []
+  page.on('request', request => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/clinicas/mi-agenda') consultas.push(url.searchParams)
+  })
+  await page.goto('/mi-clinica/agenda')
+  const calendario = page.getByRole('region', { name: 'Calendario de agenda', exact: true })
+  await expect(calendario.getByLabel('Mes de agenda')).toHaveValue(c.desde.slice(0, 7))
+  const anio = Number(c.desde.slice(0, 4)) + 1
+  await calendario.getByLabel('Mes de agenda').fill(`${anio}-12`)
+  await expect(calendario.getByRole('table', { name: `Calendario ${anio}-12`, exact: true })).toHaveAttribute('aria-busy', 'false')
+  await calendario.getByRole('button', { name: 'Mes siguiente', exact: true }).click()
+  await expect(calendario.getByLabel('Mes de agenda')).toHaveValue(`${anio + 1}-01`)
+  await calendario.getByRole('button', { name: 'Mes anterior', exact: true }).click()
+  await expect(calendario.getByLabel('Mes de agenda')).toHaveValue(`${anio}-12`)
+  const fecha = `${anio}-12-03`
+  const detalle = await elegirDia(page, fecha)
+  await expect(detalle.getByText('No hay cupos generados para esta fecha.')).toBeVisible()
+  await detalle.getByRole('button', { name: 'Generar para este día', exact: true }).click()
+  const generacion = page.getByRole('region', { name: 'Generar cupos por intervalo', exact: true })
+  await expect(generacion.getByLabel('Fecha inicial')).toHaveValue(fecha)
+  await expect(generacion.getByLabel('Fecha final')).toHaveValue(fecha)
+  await calendario.getByRole('button', { name: 'Hoy', exact: true }).click()
+  await expect(calendario.getByRole('button', { name: new RegExp(`^${c.desde},`) })).toHaveAttribute('aria-pressed', 'true')
+  expect(consultas.length).toBeGreaterThan(2)
+  for (const query of consultas) {
+    const desde = query.get('desde')
+    const hasta = query.get('hasta')
+    expect(desde.endsWith('-01')).toBe(true)
+    expect((Date.parse(hasta) - Date.parse(desde)) / 86400000).toBeLessThan(31)
+  }
+})
+
+test('#147/#148: publica disponibilidad temporal desde el calendario sin cambiar el horario habitual', async ({ page, request }, info) => {
+  test.setTimeout(60000)
+  const c = datos.get(info.testId)
+  await page.setViewportSize({ width: 390, height: 844 })
+  let fecha = sumarDias(c.desde, 3)
+  while (new Date(`${fecha}T12:00:00Z`).getUTCDay() !== 6 || festivoNacional(fecha)) fecha = sumarDias(fecha, 1)
+  const horariosAntes = (await pool.query('SELECT * FROM horarios_atencion WHERE id_clinica=$1 ORDER BY id_horario', [c.id])).rows
+  await page.goto('/mi-clinica/agenda')
+  const detalle = await elegirDia(page, fecha)
+  await detalle.getByRole('button', { name: 'Añadir disponibilidad temporal', exact: true }).click()
+  const form = page.getByRole('region', { name: 'Generar cupos por intervalo', exact: true })
+  await expect(form.getByLabel('Tipo de disponibilidad')).toHaveValue('complementario')
+  await form.getByRole('combobox', { name: 'Servicio para generar cupos' }).selectOption(c.cs)
+  await expect(form.getByLabel('Fecha inicial')).toHaveValue(fecha)
+  await expect(form.getByLabel('Fecha final')).toHaveValue(fecha)
+  await form.getByLabel('Apertura temporal 1').fill('18:00')
+  await form.getByLabel('Cierre temporal 1').fill('16:00')
+  await form.getByRole('button', { name: 'Ver vista previa', exact: true }).click()
+  await expect(form.getByRole('alert')).toContainText('terminar el mismo día')
+  await form.getByLabel('Cierre temporal 1').fill('20:00')
+  await form.getByRole('button', { name: 'Ver vista previa', exact: true }).click()
+  await expect(form.getByText('2 cupos nuevos de una hora', { exact: true })).toBeVisible()
+  await comprobarDistribucion(page)
+  await form.getByRole('button', { name: 'Generar 2 cupos', exact: true }).click()
+  await expect(form.getByRole('status')).toContainText('Se generaron 2 cupos')
+  await expect(detalle.getByText('Complementario', { exact: true })).toHaveCount(2)
+  expect((await pool.query('SELECT * FROM horarios_atencion WHERE id_clinica=$1 ORDER BY id_horario', [c.id])).rows).toEqual(horariosAntes)
+  await form.getByRole('button', { name: 'Ver vista previa', exact: true }).click()
+  await expect(form.getByRole('button', { name: 'Generar 0 cupos', exact: true })).toBeDisabled()
+  const paciente = await pacienteDePrueba(page)
+  try {
+    const lista = await request.get(`${api}/api/clinicas/${c.id}/espacios?desde=${fecha}&hasta=${fecha}`, {
+      headers: { Authorization: `Bearer ${paciente.token}` },
+    })
+    expect(lista.status()).toBe(200)
+    const libres = (await lista.json()).espacios
+    expect(libres).toHaveLength(2)
+    const reserva = await request.post(`${api}/api/citas`, {
+      headers: { Authorization: `Bearer ${paciente.token}` },
+      data: { id_espacio: libres[0].id_espacio, telefono: '+529511234567', nombre: 'Mariana', apellidos: 'López Ruiz' },
+    })
+    expect(reserva.status()).toBe(201)
+    await detalle.getByRole('button', { name: 'Actualizar calendario', exact: true }).click()
+    await expect(detalle.getByText('Reservado', { exact: true })).toHaveCount(1)
+  } finally { await paciente.cerrar() }
+})
+
+for (const width of [1280, 390]) {
+  test(`#148: selección múltiple, avisos y desbloqueo que conserva bloqueos individuales (${width}px)`, async ({ page, request }, info) => {
+    test.setTimeout(60000)
+    const c = datos.get(info.testId)
+    await page.setViewportSize({ width, height: 900 })
+    let fecha = sumarDias(c.desde, 3)
+    while ([0, 6].includes(new Date(`${fecha}T12:00:00Z`).getUTCDay()) || festivoNacional(fecha)) fecha = sumarDias(fecha, 1)
+    await pool.query("UPDATE horarios_atencion SET hora_cierre='16:00' WHERE id_clinica=$1", [c.id])
+    await pool.query(`INSERT INTO horarios_atencion(id_clinica,dia_semana,hora_apertura,hora_cierre)
+      VALUES($1,$2,'18:00','20:00')`, [c.id, new Date(`${fecha}T12:00:00Z`).getUTCDay()])
+    const paciente = await pacienteDePrueba(page)
+    try {
+      const ids = {}
+      for (const hora of ['09:00', '10:00', '11:00', '12:00', '13:00', '18:00']) {
+        const { rows: [cupo] } = await pool.query(`INSERT INTO espacios_disponibles
+          (id_clinica_servicio,fecha_hora_inicio,habilitado,es_complementario)
+          VALUES($1,($2::date+$3::time) AT TIME ZONE 'America/Mexico_City',$4,$5) RETURNING id_espacio`,
+        [c.cs, fecha, hora, hora !== '12:00', hora === '18:00'])
+        ids[hora] = cupo.id_espacio
+      }
+      for (const hora of ['09:00', '13:00']) {
+        await pool.query('INSERT INTO citas(id_usuario,id_espacio) VALUES($1,$2)', [paciente.id, ids[hora]])
+      }
+      await page.goto('/mi-clinica/agenda')
+      const detalle = await elegirDia(page, fecha)
+      await expect(detalle.getByText('Complementario', { exact: true })).toBeVisible()
+      await expect(detalle.getByText('Reservado', { exact: true })).toHaveCount(2)
+      await expect(detalle.getByText('Bloqueado individualmente', { exact: true })).toHaveCount(1)
+      await expect(page.getByRole('list', { name: 'Leyenda de estados' })).toBeVisible()
+      for (const hora of ['09:00', '11:00', '13:00']) {
+        await detalle.getByRole('checkbox', { name: new RegExp(`^Seleccionar ${hora} ·`) }).check()
+      }
+      await detalle.getByRole('button', { name: 'Bloquear seleccionados', exact: true }).click()
+      let dialogo = page.getByRole('dialog', { name: '¿Bloquear 3 horarios?', exact: true })
+      await expect(dialogo).toContainText('Citas futuras afectadas: 2.')
+      await dialogo.getByRole('button', { name: 'Volver', exact: true }).click()
+      expect((await pool.query(`SELECT count(*)::int n FROM citas WHERE id_usuario=$1 AND estado='confirmada'`,
+        [paciente.id])).rows[0].n).toBe(2)
+      await detalle.getByRole('button', { name: 'Bloquear seleccionados', exact: true }).click()
+      dialogo = page.getByRole('dialog', { name: '¿Bloquear 3 horarios?', exact: true })
+      await dialogo.getByRole('button', { name: 'Confirmar bloqueo', exact: true }).click()
+      await expect(page.getByRole('status').filter({ hasText: 'Citas canceladas: 2.' })).toBeVisible()
+      await expect(detalle.getByText('Bloqueado individualmente', { exact: true })).toHaveCount(4)
+      const leerDisponibles = async () => {
+        const r = await request.get(`${api}/api/clinicas/${c.id}/espacios?desde=${fecha}&hasta=${fecha}`, {
+          headers: { Authorization: `Bearer ${paciente.token}` },
+        })
+        expect(r.status()).toBe(200)
+        return (await r.json()).espacios.map(e => e.id_espacio)
+      }
+      expect(await leerDisponibles()).toEqual([ids['10:00'], ids['18:00']])
+      await detalle.getByRole('button', { name: 'Bloquear día', exact: true }).click()
+      dialogo = page.getByRole('dialog', { name: `¿Bloquear el día ${fecha}?`, exact: true })
+      await expect(dialogo).toContainText('Citas futuras afectadas: 0.')
+      await dialogo.getByRole('button', { name: 'Confirmar bloqueo', exact: true }).click()
+      await expect(detalle.getByRole('button', { name: 'Desbloquear día', exact: true })).toBeVisible()
+      expect(await leerDisponibles()).toEqual([])
+      await detalle.getByRole('button', { name: 'Desbloquear día', exact: true }).click()
+      await expect(detalle.getByRole('button', { name: 'Bloquear día', exact: true })).toBeVisible()
+      expect(await leerDisponibles()).toEqual([ids['10:00'], ids['18:00']])
+      await detalle.getByRole('button', { name: /^Desbloquear horario 11:00 ·/ }).click()
+      await expect(detalle.getByRole('button', { name: /^Bloquear horario 11:00 ·/ })).toBeVisible()
+      expect(await leerDisponibles()).toEqual([ids['10:00'], ids['11:00'], ids['18:00']])
+      expect((await pool.query(`SELECT count(*)::int n FROM avisos_cancelacion_cita ac
+        JOIN citas ci USING(id_cita) WHERE ci.id_usuario=$1`, [paciente.id])).rows[0].n).toBe(2)
+      await paciente.page.goto('/inicio')
+      await paciente.page.getByRole('button', { name: /^Notificaciones de citas/ }).click()
+      await expect(paciente.page.getByRole('listitem').filter({ hasText: 'Cancelada por la clínica' })).toHaveCount(2)
+      await comprobarDistribucion(page)
+      await page.screenshot({ path: info.outputPath(`calendario-${width}.png`), fullPage: true })
+    } finally {
+      await paciente.cerrar()
+    }
+  })
+}
+
+for (const width of [1280, 390]) {
+  test(`#145: próximos 15 días, vista previa sin escritura y repetición sin duplicados (${width}px)`, async ({ page, request }, info) => {
     const c = datos.get(info.testId)
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/mi-clinica/agenda')
-    const seccion = page.getByRole('region', { name: 'Generar cupos quincenales', exact: true })
+    const seccion = page.getByRole('region', { name: 'Generar cupos por intervalo', exact: true })
     await expect(page.getByRole('heading', { name: 'Publicar un cupo', exact: true })).toHaveCount(0)
     await expect(seccion.getByRole('combobox', { name: 'Periodo', exact: true })).toHaveCount(0)
-    await expect(seccion.locator('input[type="date"]')).toHaveCount(0)
+    await expect(seccion.getByLabel('Fecha inicial', { exact: true })).toHaveValue(c.desde)
+    await expect(seccion.getByLabel('Fecha final', { exact: true })).toHaveValue(c.hasta)
     await seccion.getByRole('combobox', { name: 'Servicio para generar cupos' }).selectOption(c.cs)
     for (const d of ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes']) {
       await expect(seccion.getByLabel(d, { exact: true })).toBeChecked()
@@ -91,17 +319,112 @@ for (const width of [1280, 390]) {
     await seccion.getByRole('button', { name: `Generar ${n} cupos`, exact: true }).click()
     await expect(seccion.getByText(`Se generaron ${n} cupos de una hora.`, { exact: true })).toBeVisible()
     expect(await count(c)).toBe(n)
-    await expect(seccion.getByRole('button', { name: 'Generación quincenal bloqueada' })).toBeDisabled()
-    await expect(seccion.getByText(/La siguiente quincena estará disponible/)).toBeVisible()
+    await expect(seccion.getByRole('button', { name: 'Ver vista previa' })).toBeEnabled()
     // ILE sigue disponible aunque ITS haya publicado su quincena.
     await seccion.getByRole('combobox', { name: 'Servicio para generar cupos' }).selectOption({ label: 'Interrupción Legal del Embarazo (ILE)' })
     await expect(seccion.getByRole('button', { name: 'Ver vista previa' })).toBeEnabled()
     await page.reload()
     await seccion.getByRole('combobox', { name: 'Servicio para generar cupos' }).selectOption(c.cs)
-    await expect(seccion.getByRole('button', { name: 'Generación quincenal bloqueada' })).toBeDisabled()
+    for (const d of ['Martes', 'Miércoles', 'Jueves', 'Viernes']) {
+      await seccion.getByLabel(d, { exact: true }).uncheck()
+    }
+    await seccion.getByRole('button', { name: 'Ver vista previa' }).click()
+    await expect(seccion.getByText('No hay cupos nuevos para este periodo y selección de días.')).toBeVisible()
+    await expect(seccion.getByRole('button', { name: 'Generar 0 cupos', exact: true })).toBeDisabled()
     expect(await count(c)).toBe(n)
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await seccion.screenshot({ path: info.outputPath(`generacion-${width}.png`) })
+  })
+}
+
+for (const dias of [1, 90, 365]) {
+  test(`#145: publica un intervalo de ${dias} días y consulta sus cupos posteriores`, async ({ page }, info) => {
+    const c = datos.get(info.testId)
+    await page.setViewportSize({ width: dias === 90 ? 390 : 1280, height: 900 })
+    let desde = sumarDias(c.desde, 3)
+    while ([0, 6].includes(new Date(`${desde}T12:00:00Z`).getUTCDay()) || festivoNacional(desde)) desde = sumarDias(desde, 1)
+    const hasta = sumarDias(desde, dias - 1)
+    await page.goto('/mi-clinica/agenda')
+    const seccion = page.getByRole('region', { name: 'Generar cupos por intervalo', exact: true })
+    await seccion.getByRole('combobox', { name: 'Servicio para generar cupos' }).selectOption(c.cs)
+    await seccion.getByLabel('Fecha inicial', { exact: true }).fill(desde)
+    await seccion.getByLabel('Fecha final', { exact: true }).fill(hasta)
+    await seccion.getByRole('button', { name: 'Ver vista previa' }).click()
+    const confirmar = seccion.getByRole('button', { name: /^Generar \d+ cupos$/ })
+    await expect(confirmar).toBeEnabled()
+    const total = Number((await confirmar.innerText()).match(/\d+/)[0])
+    expect(total).toBeGreaterThan(0)
+    if (dias === 1) expect(total).toBe(2)
+    expect(await count(c)).toBe(0)
+    if (dias > 15) {
+      const navegacion = seccion.getByRole('navigation', { name: 'Días de la vista previa' })
+      await navegacion.getByRole('button', { name: 'Días siguientes' }).click()
+      await expect(navegacion).toContainText('Página 2')
+      await expect(seccion.locator('.agenda-preview-dias li')).toHaveCount(15)
+    }
+    await comprobarDistribucion(page)
+    await confirmar.click()
+    await expect(seccion.getByRole('status')).toContainText(`Se generaron ${total} cupos`)
+    expect(await count(c)).toBe(total)
+    await seccion.getByRole('button', { name: 'Ver vista previa' }).click()
+    await expect(seccion.getByRole('button', { name: 'Generar 0 cupos', exact: true })).toBeDisabled()
+    expect(await count(c)).toBe(total)
+    if (dias !== 365) return
+
+    const { rows: [lejano] } = await pool.query(`SELECT id_espacio,
+      (fecha_hora_inicio AT TIME ZONE 'America/Mexico_City')::date::text AS fecha
+      FROM espacios_disponibles WHERE id_clinica_servicio=$1
+        AND fecha_hora_inicio >= ($2::date+100)::timestamp AT TIME ZONE 'America/Mexico_City'
+      ORDER BY fecha_hora_inicio LIMIT 1`, [c.cs, c.desde])
+    const cupos = await elegirDia(page, lejano.fecha)
+    await expect(cupos.getByRole('checkbox', { name: /^Seleccionar 08:00 ·/ })).toBeVisible()
+
+    const correo = `intervalo-${randomUUID()}@example.invalid`
+    const password = `AgendaSegura!${randomUUID()}`
+    const hash = await bcrypt.hash(password, 4)
+    const { rows: [usuario] } = await pool.query(`INSERT INTO usuarios(correo,password_hash,correo_verificado_en)
+      VALUES($1,$2,now()) RETURNING id_usuario`, [correo, hash])
+    const contextoPaciente = await page.context().browser().newContext({ baseURL: 'http://127.0.0.1:5179' })
+    const paciente = await contextoPaciente.newPage()
+    try {
+      const login = await fetch(`${api}/api/auth/login-usuario`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ correo, password }),
+      })
+      expect(login.status).toBe(200)
+      const body = await login.json()
+      await paciente.addInitScript(s => localStorage.setItem('puntoax-sesion', JSON.stringify(s)), {
+        tipo: 'usuario', cuenta: body.usuario, token: body.token, iniciada_en: Date.now(), politica: body.sesion_politica,
+      })
+      await paciente.setViewportSize({ width: 390, height: 844 })
+      await paciente.goto('/agendar-cita')
+      await paciente.getByRole('button', { name: 'Centro o unidad de salud', exact: true }).click()
+      await paciente.getByRole('option', { name: /Centro de prueba agenda/ }).click()
+      await paciente.getByLabel('Nombre(s) *', { exact: true }).fill('Mariana')
+      await paciente.getByLabel('Apellidos *', { exact: true }).fill('López Ruiz')
+      await paciente.getByLabel('Teléfono de México (+52) *', { exact: true }).fill('9511234567')
+      await paciente.getByRole('button', { name: 'Elegir fecha y hora' }).click()
+      await paciente.getByLabel('Consultar disponibilidad desde', { exact: true }).fill(lejano.fecha)
+      await paciente.getByRole('button', { name: 'Consultar disponibilidad', exact: true }).click()
+      await paciente.getByRole('button', { name: /Servicio solicitado en/ }).click()
+      await paciente.getByRole('option').filter({ hasText: 'ITS' }).click()
+      const fechas = paciente.getByRole('radiogroup', { name: 'Fechas disponibles', exact: true })
+      await expect(fechas.getByRole('radio').first()).toBeVisible()
+      expect(await paciente.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+      await fechas.getByRole('radio').first().click()
+      await paciente.getByRole('radiogroup', { name: 'Horarios disponibles', exact: true })
+        .getByRole('radio', { name: '08:00 h', exact: true }).click()
+      await paciente.getByRole('button', { name: 'Revisar y confirmar' }).click()
+      await paciente.getByRole('button', { name: 'Confirmar cita', exact: true }).click()
+      await paciente.getByRole('dialog').getByRole('button', { name: 'Sí, confirmar cita' }).click()
+      await expect(paciente.getByRole('heading', { name: 'Tu cita ha sido confirmada.' })).toBeVisible()
+      const { rows: citas } = await pool.query(`SELECT estado FROM citas WHERE id_usuario=$1 AND id_espacio=$2`,
+        [usuario.id_usuario, lejano.id_espacio])
+      expect(citas).toEqual([{ estado: 'confirmada' }])
+    } finally {
+      await contextoPaciente.close()
+      await pool.query("DELETE FROM sesiones_activas WHERE rol='usuario' AND cuenta_id=$1", [usuario.id_usuario])
+      await pool.query('DELETE FROM usuarios WHERE id_usuario=$1', [usuario.id_usuario])
+    }
   })
 }
 
@@ -178,7 +501,8 @@ test('#146: confirma el número de reservas y muestra el aviso en la campana del
   const hash = await bcrypt.hash(password, 4)
   const { rows: [usuario] } = await pool.query(`INSERT INTO usuarios(correo,password_hash,correo_verificado_en)
     VALUES($1,$2,now()) RETURNING id_usuario`, [correo, hash])
-  const paciente = await page.context().newPage()
+  const contextoPaciente = await page.context().browser().newContext({ baseURL: 'http://127.0.0.1:5179' })
+  const paciente = await contextoPaciente.newPage()
   try {
     const fecha = new Date(Date.parse(`${c.desde}T12:00:00Z`) + 2 * 86400000).toISOString().slice(0, 10)
     const { rows: [cupo] } = await pool.query(`INSERT INTO espacios_disponibles(id_clinica_servicio,fecha_hora_inicio)
@@ -187,8 +511,7 @@ test('#146: confirma el número de reservas y muestra el aviso en la campana del
       VALUES($1,$2) RETURNING id_cita`, [usuario.id_usuario, cupo.id_espacio])
 
     await page.goto('/mi-clinica/agenda')
-    const seccion = page.getByRole('region', { name: 'Bloquear día', exact: true })
-    await seccion.getByLabel('Fecha', { exact: true }).fill(fecha)
+    const seccion = await elegirDia(page, fecha)
     const abrir = seccion.getByRole('button', { name: 'Bloquear día', exact: true })
     await abrir.click()
     const dialogo = page.getByRole('dialog', { name: `¿Bloquear el día ${fecha}?` })
@@ -216,8 +539,10 @@ test('#146: confirma el número de reservas y muestra el aviso en la campana del
     await expect(aviso).toHaveCount(1)
     await expect(aviso).toContainText('09:00')
     await expect(aviso.getByRole('link', { name: 'Consultar otra disponibilidad' })).toHaveAttribute('href', '/agendar-cita')
+    await expect(paciente.locator('.notif-badge')).toHaveCount(0)
+    expect((await pool.query('SELECT visto_en FROM avisos_cancelacion_cita WHERE id_cita=$1', [cita.id_cita])).rows[0].visto_en).not.toBeNull()
   } finally {
-    await paciente.close()
+    await contextoPaciente.close()
     await pool.query("DELETE FROM sesiones_activas WHERE rol='usuario' AND cuenta_id=$1", [usuario.id_usuario])
     await pool.query('DELETE FROM usuarios WHERE id_usuario=$1', [usuario.id_usuario])
   }
@@ -226,7 +551,7 @@ test('#146: confirma el número de reservas y muestra el aviso en la campana del
 test('no confirma una vista previa antigua si cambia el horario guardado', async ({ page, request }, info) => {
   const c = datos.get(info.testId)
   await page.goto('/mi-clinica/agenda')
-  const seccion = page.getByRole('region', { name: 'Generar cupos quincenales', exact: true })
+  const seccion = page.getByRole('region', { name: 'Generar cupos por intervalo', exact: true })
   await seccion.getByRole('combobox', { name: 'Servicio para generar cupos' }).selectOption(c.cs)
   await seccion.getByRole('button', { name: 'Ver vista previa', exact: true }).click()
   const confirmar = seccion.getByRole('button', { name: /^Generar \d+ cupos$/ })
@@ -242,21 +567,32 @@ test('no confirma una vista previa antigua si cambia el horario guardado', async
   await expect(confirmar).toHaveCount(0)
 })
 
-test('el botón solo se desbloquea cuando falta un día para la siguiente quincena', async ({ page }, info) => {
+test('#145: valida fechas e invalida la vista previa al cambiar fechas o días; permite ampliar', async ({ page }, info) => {
   const c = datos.get(info.testId)
   await pool.query(`INSERT INTO agenda_quincenas(id_clinica_servicio,hasta) VALUES($1,$2::date+1)`, [c.cs, c.desde])
   await page.goto('/mi-clinica/agenda')
-  const seccion = page.getByRole('region', { name: 'Generar cupos quincenales', exact: true })
+  const seccion = page.getByRole('region', { name: 'Generar cupos por intervalo', exact: true })
   await seccion.getByRole('combobox', { name: 'Servicio para generar cupos' }).selectOption(c.cs)
-  await expect(seccion.getByRole('button', { name: 'Generación quincenal bloqueada' })).toBeDisabled()
-  await pool.query('UPDATE agenda_quincenas SET hasta=$2 WHERE id_clinica_servicio=$1', [c.cs, c.desde])
-  await seccion.getByRole('button', { name: 'Actualizar disponibilidad' }).click()
   await expect(seccion.getByRole('button', { name: 'Ver vista previa' })).toBeEnabled()
+  await seccion.getByLabel('Fecha final', { exact: true }).fill(sumarDias(c.desde, -1))
+  await seccion.getByRole('button', { name: 'Ver vista previa' }).click()
+  await expect(seccion.getByRole('alert')).toContainText('posterior a la fecha final')
+  await seccion.getByLabel('Fecha inicial', { exact: true }).fill('')
+  await seccion.getByRole('button', { name: 'Ver vista previa' }).click()
+  await expect(seccion.getByRole('alert')).toContainText('fechas válidas')
+  await seccion.getByRole('button', { name: 'Usar próximos 15 días' }).click()
   await seccion.getByRole('button', { name: 'Ver vista previa' }).click()
   const confirmar = seccion.getByRole('button', { name: /^Generar \d+ cupos$/ })
   await expect(confirmar).toBeEnabled()
+  await seccion.getByLabel('Fecha final', { exact: true }).fill(sumarDias(c.desde, 89))
+  await expect(confirmar).toHaveCount(0)
+  await seccion.getByRole('button', { name: 'Ver vista previa' }).click()
+  await expect(confirmar).toBeEnabled()
+  await seccion.getByLabel('Lunes', { exact: true }).uncheck()
+  await expect(confirmar).toHaveCount(0)
+  await seccion.getByRole('button', { name: 'Ver vista previa' }).click()
   await confirmar.click()
-  await expect(seccion.getByRole('button', { name: 'Generación quincenal bloqueada' })).toBeDisabled()
+  await expect(seccion.getByRole('button', { name: 'Ver vista previa' })).toBeEnabled()
   expect(await count(c)).toBeGreaterThan(0)
 })
 
@@ -286,7 +622,7 @@ test.describe('Agenda adaptable a pantallas táctiles', () => {
       await comprobarDistribucion(page)
       await lunes.getByLabel('24 horas', { exact: true }).uncheck()
 
-      const generacion = page.getByRole('region', { name: 'Generar cupos quincenales', exact: true })
+      const generacion = page.getByRole('region', { name: 'Generar cupos por intervalo', exact: true })
       await generacion.getByRole('combobox', { name: 'Servicio para generar cupos' }).selectOption(c.cs)
       await generacion.getByRole('button', { name: 'Ver vista previa', exact: true }).tap()
       await expect(generacion.getByRole('button', { name: /^Generar \d+ cupos$/ })).toBeEnabled()
@@ -305,19 +641,22 @@ test.describe('Agenda adaptable a pantallas táctiles', () => {
       await pool.query(`INSERT INTO espacios_disponibles(id_clinica_servicio,fecha_hora_inicio)
         VALUES($1,($2::date+3+'08:00'::time) AT TIME ZONE 'America/Mexico_City')`, [c.cs, c.desde])
       await page.reload()
-      const cupos = page.getByRole('region', { name: 'Cupos próximos', exact: true })
-      await expect(cupos.getByRole('button', { name: 'Deshabilitar', exact: true })).toBeVisible()
+      const cupos = await elegirDia(page, sumarDias(c.desde, 3))
+      await expect(cupos.getByRole('button', { name: /^Bloquear horario/ })).toBeVisible()
       await comprobarDistribucion(page)
-      await cupos.getByRole('button', { name: 'Deshabilitar', exact: true }).tap()
-      await expect(cupos.getByRole('button', { name: 'Habilitar', exact: true })).toBeVisible()
+      await cupos.getByRole('button', { name: /^Bloquear horario/ }).tap()
+      await page.getByRole('dialog').getByRole('button', { name: 'Confirmar bloqueo', exact: true }).tap()
+      await expect(cupos.getByRole('button', { name: /^Desbloquear horario/ })).toBeVisible()
       await page.screenshot({ path: info.outputPath(`agenda-${width}x${height}-cupos.png`), fullPage: true })
     })
   }
 })
 
 async function comprobarDistribucion(page) {
+  await expect(page.getByRole('region', { name: 'Calendario de agenda', exact: true })).toBeVisible()
   const fallos = await page.locator('main').evaluate(main => {
     const errores = []
+    const tactil = matchMedia('(max-width: 820px), (hover: none) and (pointer: coarse)').matches
     const visible = el => el.getBoundingClientRect().width > 0 && el.getBoundingClientRect().height > 0
     const bordes = el => el.getBoundingClientRect()
     if (document.documentElement.scrollWidth > innerWidth) errores.push('Scroll horizontal de página')
@@ -331,7 +670,7 @@ async function comprobarDistribucion(page) {
     for (const el of main.querySelectorAll('.selector-horario')) {
       if (bordes(el).right > bordes(el.parentElement).right + 1) errores.push('Selector fuera de su campo')
       for (const input of el.querySelectorAll('input')) {
-        if (parseFloat(getComputedStyle(input).fontSize) < 16) errores.push('Campo de hora menor a 16 px')
+        if (tactil && parseFloat(getComputedStyle(input).fontSize) < 16) errores.push('Campo de hora menor a 16 px')
       }
     }
     for (const fila of main.querySelectorAll('.ficha-time-row, .ficha-day-header')) {
@@ -343,7 +682,7 @@ async function comprobarDistribucion(page) {
       }
     }
     for (const el of main.querySelectorAll('.agenda-btn, .selector-horario-btn, .ficha-link-button, .ficha-icon-button, .agenda-dia-oferta, .ficha-time-option-check, .ficha-check-row')) {
-      if (visible(el) && bordes(el).height < 44) errores.push(`Control táctil menor a 44 px: ${el.className}`)
+      if (tactil && visible(el) && bordes(el).height < 44) errores.push(`Control táctil menor a 44 px: ${el.className}`)
     }
     return errores
   })

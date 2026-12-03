@@ -50,15 +50,8 @@ test('el mapa filtra por horario de atención, independientemente de los cupos',
   assert.equal(coincideFiltroHorario({ horarios: [], modalidad_horario: 'lunes-viernes' }, 'lunes-viernes'), true)
 })
 
-test('el folio abreviado conserva el identificador real sin mostrarlo en el título de confirmación', () => {
+test('la abreviación visual de tarjetas no modifica el UUID persistente', () => {
   const cita = { id_cita: 'c62e1cd3-6d5e-438b-a292-d9678f2737e8' }
   assert.equal(folioCita(cita), 'C62E1CD3')
   assert.equal(cita.id_cita, 'c62e1cd3-6d5e-438b-a292-d9678f2737e8')
-  const componente = readFileSync(new URL('../src/components/Citas/FolioCita.jsx', import.meta.url), 'utf8')
-  assert.match(componente, /<details/)
-  assert.match(componente, /Ver identificador completo/)
-  assert.match(componente, /<code>\{cita.id_cita\}<\/code>/)
-  const pantalla = readFileSync(new URL('../src/components/Inicio/AgendarCitaDatos.jsx', import.meta.url), 'utf8')
-  assert.match(pantalla, /<FolioCita cita=\{citaRegistrada\}/)
-  assert.doesNotMatch(pantalla, /Folio \$\{citaRegistrada.id_cita\}/)
 })
