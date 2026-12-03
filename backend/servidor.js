@@ -27,7 +27,11 @@ const { registrarRutasAgendaClinica } = require("./agendaClinica");
 const { registrarRutasCercania } = require("./cercania");
 const { registrarRutasDatosClinica } = require("./datosClinica");
 const { calcularCambiosRevisionServidor } = require("./comparacionFicha");
-const { validarCoordenadas } = require("./ubicacion");
+const {
+  evaluarCoherenciaUbicacion,
+  validarCoherenciaUbicacionServidor,
+  validarCoordenadas,
+} = require("./ubicacion");
 const { municipios, fuenteMunicipios, resolverMunicipio, validarMunicipioEntrada } = require("../frontend/src/utils/municipios.mjs");
 const { errorNombre } = require("../frontend/src/utils/nombres.mjs");
 const {
@@ -391,6 +395,10 @@ async function cargarFicha(idClinica, db = pool) {
     horariosResultado.rows,
     documentosVigentes
   );
+  const verificacionUbicacion = evaluarCoherenciaUbicacion(clinica);
+  if (!verificacionUbicacion.coherente) {
+    faltantes.push("Coherencia entre municipio, código postal y marcador en el mapa");
+  }
   const puedeEditar = !pendiente && !["aprobada", "suspendida"].includes(clinica.estado_publicacion);
   let estadoFicha = "incompleta";
   if (pendiente) estadoFicha = "pendiente_revision";
@@ -412,6 +420,7 @@ async function cargarFicha(idClinica, db = pool) {
     documentos_borrador: publicada ? documentosResultado.rows.filter(d => !d.vigente && d.propuesto) : [],
     postulacion,
     ubicacion_pendiente: ubicacionPendiente,
+    verificacion_ubicacion: verificacionUbicacion,
   };
 }
 
@@ -635,7 +644,11 @@ app.put(
       client = await pool.connect();
       await client.query("BEGIN");
       const { rows } = await client.query(
-        "SELECT id_clinica, estado_publicacion FROM clinicas WHERE id_clinica = $1 FOR UPDATE",
+        `SELECT id_clinica, estado_publicacion, municipio, municipio_clave,
+                codigo_postal, localidad, direccion,
+                ST_Y(ubicacion_geo::geometry) AS latitud,
+                ST_X(ubicacion_geo::geometry) AS longitud
+         FROM clinicas WHERE id_clinica = $1 FOR UPDATE`,
         [req.usuario.id]
       );
       if (!rows.length) {
@@ -651,6 +664,29 @@ app.put(
         return res.status(409).json({
           error: "La ficha no se puede editar mientras la postulación esté pendiente o la clínica ya esté publicada.",
         });
+      }
+
+      const camposUbicacion = ["municipio", "municipio_clave", "codigo_postal", "localidad", "direccion", "ubicacion"];
+      if (camposUbicacion.some((c) => Object.hasOwn(cambios, c))) {
+        const baseActual = rows[0];
+        const estadoUbicacion = {
+          municipio: Object.hasOwn(cambios, "municipio") ? cambios.municipio : baseActual.municipio,
+          municipio_clave: Object.hasOwn(cambios, "municipio_clave") ? cambios.municipio_clave : baseActual.municipio_clave,
+          codigo_postal: Object.hasOwn(cambios, "codigo_postal") ? cambios.codigo_postal : baseActual.codigo_postal,
+          localidad: Object.hasOwn(cambios, "localidad") ? cambios.localidad : baseActual.localidad,
+          direccion: Object.hasOwn(cambios, "direccion") ? cambios.direccion : baseActual.direccion,
+          latitud: cambios.ubicacion ? cambios.ubicacion.latitud : baseActual.latitud,
+          longitud: cambios.ubicacion ? cambios.ubicacion.longitud : baseActual.longitud,
+        };
+        const coherencia = await validarCoherenciaUbicacionServidor(estadoUbicacion, client);
+        if (!coherencia.coherente) {
+          await client.query("ROLLBACK");
+          return res.status(400).json({
+            error: "Revisa la coherencia entre municipio, código postal, dirección y marcador en el mapa.",
+            campos: coherencia.errores,
+            verificacion_ubicacion: coherencia,
+          });
+        }
       }
 
       const columnas = Object.keys(cambios).filter(
@@ -880,6 +916,15 @@ app.post(
         await client.query("ROLLBACK");
         return res.status(409).json({ error: "La clínica ya no puede enviar una nueva postulación en su estado actual." });
       }
+      const coherenciaPostulacion = await validarCoherenciaUbicacionServidor(ficha.clinica, client);
+      if (!coherenciaPostulacion.coherente) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({
+          error: "Corrige las inconsistencias de dirección o marcador en el mapa antes de enviar tu postulación.",
+          campos: coherenciaPostulacion.errores,
+          verificacion_ubicacion: coherenciaPostulacion,
+        });
+      }
       if (ficha.faltantes.length) {
         await client.query("ROLLBACK");
         return res.status(400).json({
@@ -893,6 +938,7 @@ app.post(
         servicios: ficha.servicios,
         horarios: ficha.horarios,
         documentos: ficha.documentos,
+        verificacion_ubicacion: coherenciaPostulacion,
       };
       const { rows: solicitudes } = await client.query(
         `INSERT INTO solicitudes_clinicas (id_clinica, estado, tipo_solicitud, datos_ficha)
@@ -1008,12 +1054,32 @@ app.post(
         });
       }
 
-      const { errores, cambios, datosAnteriores, datosNuevos, ubicacionSolicitada } =
+      const { errores, cambios, datosAnteriores, datosNuevos, ubicacionSolicitada, verificacionUbicacion } =
         calcularCambiosRevisionServidor(ficha, req.body);
+
+      let verificacionFinal = verificacionUbicacion;
+      if (Object.keys(errores).length === 0 && verificacionUbicacion) {
+        verificacionFinal = await validarCoherenciaUbicacionServidor({
+          municipio: Object.hasOwn(datosNuevos, "municipio") ? datosNuevos.municipio : ficha.clinica.municipio,
+          municipio_clave: Object.hasOwn(datosNuevos, "municipio_clave") ? datosNuevos.municipio_clave : ficha.clinica.municipio_clave,
+          codigo_postal: Object.hasOwn(datosNuevos, "codigo_postal") ? datosNuevos.codigo_postal : ficha.clinica.codigo_postal,
+          localidad: Object.hasOwn(datosNuevos, "localidad") ? datosNuevos.localidad : ficha.clinica.localidad,
+          direccion: Object.hasOwn(datosNuevos, "direccion") ? datosNuevos.direccion : ficha.clinica.direccion,
+          latitud: ubicacionSolicitada ? ubicacionSolicitada.latitud : ficha.clinica.latitud,
+          longitud: ubicacionSolicitada ? ubicacionSolicitada.longitud : ficha.clinica.longitud,
+        }, client);
+        if (!verificacionFinal.coherente) {
+          Object.assign(errores, verificacionFinal.errores);
+        }
+      }
 
       if (Object.keys(errores).length > 0) {
         await client.query("ROLLBACK");
-        return res.status(400).json({ error: "Revisa los datos enviados.", campos: errores });
+        return res.status(400).json({
+          error: "Revisa los datos enviados.",
+          campos: errores,
+          ...(verificacionFinal ? { verificacion_ubicacion: verificacionFinal } : {}),
+        });
       }
       if (cambios.length === 0) {
         await client.query("ROLLBACK");
@@ -1110,6 +1176,23 @@ app.post(
         });
       }
 
+      const coherenciaUbicacion = await validarCoherenciaUbicacionServidor(
+        {
+          ...ficha.clinica,
+          latitud: coords.latitud,
+          longitud: coords.longitud,
+        },
+        client
+      );
+      if (!coherenciaUbicacion.coherente) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({
+          error: coherenciaUbicacion.errores.ubicacion || "La ubicación en el mapa no coincide con el municipio o código postal registrados.",
+          campos: coherenciaUbicacion.errores,
+          verificacion_ubicacion: coherenciaUbicacion,
+        });
+      }
+
       const ubicacionSolicitada = { latitud: coords.latitud, longitud: coords.longitud };
       const snapshot = {
         clinica: ficha.clinica,
@@ -1118,6 +1201,7 @@ app.post(
         documentos: ficha.documentos,
         tipo_solicitud: "actualizacion_ubicacion",
         ubicacion_solicitada: ubicacionSolicitada,
+        verificacion_ubicacion: coherenciaUbicacion,
       };
       const { rows: solicitudes } = await client.query(
         `INSERT INTO solicitudes_clinicas (id_clinica, estado, tipo_solicitud, datos_ficha)

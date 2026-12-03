@@ -49,6 +49,7 @@ export default function SelectorUbicacionMapa({
   onConfirmar,
   onCorregir,
   error = '',
+  verificacion = null,
   deshabilitado = false,
 }) {
   const inicial = useMemo(() => {
@@ -116,6 +117,15 @@ export default function SelectorUbicacionMapa({
       {error && (
         <p className="ficha-field-error" id="ficha-ubicacion-error" role="alert">
           {error}
+        </p>
+      )}
+
+      {!error && confirmada && verificacion?.explicacion && (
+        <p
+          className={`ficha-mapa-aviso ${verificacion.nivel_verificacion === 'parcial_rural' ? 'is-parcial' : 'is-completo'}`}
+          role="status"
+        >
+          {verificacion.explicacion}
         </p>
       )}
 

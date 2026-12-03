@@ -1,5 +1,6 @@
 import { validarEmail, validarTelefono, MENSAJE_TELEFONO } from './validaciones.js'
 import { resolverMunicipio } from './municipios.mjs'
+import { evaluarCoherenciaUbicacion } from './coherenciaUbicacion.mjs'
 
 /**
  * Validación de la ficha institucional.
@@ -174,6 +175,22 @@ function validarFormatos(form) {
   if (form.ubicacion?.confirmada) {
     const coordenadas = validarCoordenadas(form.ubicacion.latitud, form.ubicacion.longitud)
     if (coordenadas.error) errores.ubicacion = coordenadas.error
+  }
+
+  const coherencia = evaluarCoherenciaUbicacion({
+    municipio: form.municipio,
+    municipio_clave: form.municipio_clave,
+    codigo_postal: form.codigo_postal,
+    localidad: form.localidad || '',
+    direccion: form.direccion,
+    latitud: form.ubicacion?.latitud,
+    longitud: form.ubicacion?.longitud,
+    ubicacion_confirmada: Boolean(form.ubicacion?.confirmada),
+  })
+  if (!coherencia.coherente) {
+    for (const [campo, mensaje] of Object.entries(coherencia.errores)) {
+      if (!errores[campo]) errores[campo] = mensaje
+    }
   }
   for (const [categoria, servicio] of Object.entries(form.servicios || {})) {
     if (servicio.seleccionado && servicio.requisitos?.trim().length > 2000) {

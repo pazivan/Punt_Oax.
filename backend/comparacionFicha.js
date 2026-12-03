@@ -1,4 +1,4 @@
-const { validarCoordenadas } = require("./ubicacion");
+const { evaluarCoherenciaUbicacion, validarCoordenadas } = require("./ubicacion");
 const { validarMunicipioEntrada } = require("../frontend/src/utils/municipios.mjs");
 const { REGLAS_CLINICA, REGLAS_SERVICIO } = require("./datosClinica");
 const { validarEnlacesInformacion } = require("./enlacesInformacion");
@@ -295,12 +295,36 @@ function calcularCambiosRevisionServidor(fichaActual, body) {
     }
   }
 
+  const tocoUbicacion = ["municipio", "municipio_clave", "codigo_postal", "localidad", "direccion", "latitud", "longitud"]
+    .some((campo) => tiene(campo));
+  let verificacionUbicacion = null;
+  if (tocoUbicacion) {
+    const estadoUbicacion = {
+      municipio: Object.hasOwn(datosNuevos, "municipio") ? datosNuevos.municipio : clinica.municipio,
+      municipio_clave: Object.hasOwn(datosNuevos, "municipio_clave")
+        ? datosNuevos.municipio_clave
+        : (municipio.municipio_clave || clinica.municipio_clave),
+      codigo_postal: Object.hasOwn(datosNuevos, "codigo_postal") ? datosNuevos.codigo_postal : clinica.codigo_postal,
+      localidad: Object.hasOwn(datosNuevos, "localidad") ? datosNuevos.localidad : clinica.localidad,
+      direccion: Object.hasOwn(datosNuevos, "direccion") ? datosNuevos.direccion : clinica.direccion,
+      latitud: ubicacionSolicitada ? ubicacionSolicitada.latitud : clinica.latitud,
+      longitud: ubicacionSolicitada ? ubicacionSolicitada.longitud : clinica.longitud,
+    };
+    verificacionUbicacion = evaluarCoherenciaUbicacion(estadoUbicacion);
+    if (!verificacionUbicacion.coherente) {
+      for (const [campo, mensaje] of Object.entries(verificacionUbicacion.errores)) {
+        if (!errores[campo]) errores[campo] = mensaje;
+      }
+    }
+  }
+
   return {
     errores,
     cambios,
     datosAnteriores,
     datosNuevos,
     ubicacionSolicitada,
+    verificacionUbicacion,
   };
 }
 
