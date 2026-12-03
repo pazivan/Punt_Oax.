@@ -32,6 +32,7 @@ const { calcularCambiosRevisionServidor } = require("./comparacionFicha");
 const { validarCoordenadas } = require("./ubicacion");
 const { municipios, fuenteMunicipios, resolverMunicipio, validarMunicipioEntrada } = require("../frontend/src/utils/municipios.mjs");
 const { errorNombre } = require("../frontend/src/utils/nombres.mjs");
+const { esCodigoClinica, normalizarCodigoReferencia } = require("../frontend/src/utils/referencias.mjs");
 const {
   consultarEstadoClinica,
   esEstadoOperativo,
@@ -271,7 +272,7 @@ function evaluarFaltantes(clinica, servicios, horarios, documentos) {
 
 async function cargarFicha(idClinica, db = pool) {
   const clinicaResultado = await db.query(
-    `SELECT c.id_clinica, c.nombre, c.correo_acceso, c.descripcion, c.tipo_institucion,
+    `SELECT c.id_clinica, c.codigo_referencia, c.nombre, c.correo_acceso, c.descripcion, c.tipo_institucion,
        c.telefono, c.correo_contacto, c.sitio_web, c.municipio, c.municipio_clave, c.localidad, c.direccion,
        c.codigo_postal, c.ubicacion_maps_url, c.enlaces_informacion,
        c.estado_publicacion, c.fecha_registro,
@@ -286,7 +287,7 @@ async function cargarFicha(idClinica, db = pool) {
   // db puede ser un cliente transaccional: no ejecutar consultas simultáneas
   // sobre él (pg@9 dejará de admitirlo). El pool también admite esta secuencia.
   const solicitudResultado = await db.query(
-      `SELECT id_solicitud, estado, fecha_solicitud, fecha_resolucion, observaciones,
+      `SELECT id_solicitud, codigo_referencia, estado, fecha_solicitud, fecha_resolucion, observaciones,
               tipo_solicitud, motivo, campos_modificados,
               datos_ficha->'ubicacion_solicitada' AS ubicacion_solicitada
        FROM solicitudes_clinicas
@@ -534,7 +535,7 @@ app.get(
   async (req, res) => {
     try {
       const { rows } = await pool.query(
-        `SELECT id_solicitud, estado, fecha_solicitud, observaciones
+        `SELECT id_solicitud, codigo_referencia, estado, fecha_solicitud, observaciones
          FROM solicitudes_clinicas
          WHERE id_clinica = $1
          ORDER BY fecha_solicitud DESC
@@ -833,7 +834,7 @@ app.post(
       const { rows: solicitudes } = await client.query(
         `INSERT INTO solicitudes_clinicas (id_clinica, estado, tipo_solicitud, datos_ficha)
          VALUES ($1, 'pendiente', 'postulacion', $2)
-         RETURNING id_solicitud, estado, fecha_solicitud`,
+         RETURNING id_solicitud, codigo_referencia, estado, fecha_solicitud`,
          [req.usuario.id, snapshot]
       );
       await client.query(
@@ -872,7 +873,7 @@ app.get(
   async (req, res) => {
     try {
       const { rows } = await pool.query(
-        `SELECT id_solicitud, tipo_solicitud, estado, fecha_solicitud, fecha_resolucion,
+        `SELECT id_solicitud, codigo_referencia, tipo_solicitud, estado, fecha_solicitud, fecha_resolucion,
                 motivo, observaciones, campos_modificados, datos_ficha,
                 ${versionAvisoSql('COALESCE(fecha_resolucion,fecha_solicitud)')} AS resolucion_version
          FROM solicitudes_clinicas
@@ -882,6 +883,7 @@ app.get(
       );
       const solicitudes = rows.map((row) => ({
         id_solicitud: row.id_solicitud,
+        codigo_referencia: row.codigo_referencia || null,
         tipo_solicitud: row.tipo_solicitud || row.datos_ficha?.tipo_solicitud || "postulacion",
         estado: row.estado,
         fecha_solicitud: row.fecha_solicitud,
@@ -986,7 +988,7 @@ app.post(
         `INSERT INTO solicitudes_clinicas
            (id_clinica, estado, tipo_solicitud, motivo, campos_modificados, datos_ficha)
          VALUES ($1, 'pendiente', $2, $3, $4::jsonb, $5::jsonb)
-         RETURNING id_solicitud, tipo_solicitud, estado, fecha_solicitud, motivo, campos_modificados`,
+         RETURNING id_solicitud, codigo_referencia, tipo_solicitud, estado, fecha_solicitud, motivo, campos_modificados`,
         [req.usuario.id, tipoSolicitud, motivoRaw, JSON.stringify(cambios), JSON.stringify(snapshot)]
       );
       await client.query("COMMIT");
@@ -1060,7 +1062,7 @@ app.post(
       const { rows: solicitudes } = await client.query(
         `INSERT INTO solicitudes_clinicas (id_clinica, estado, tipo_solicitud, datos_ficha)
          VALUES ($1, 'pendiente', 'actualizacion_ubicacion', $2)
-         RETURNING id_solicitud, estado, fecha_solicitud`,
+         RETURNING id_solicitud, codigo_referencia, estado, fecha_solicitud`,
         [req.usuario.id, snapshot]
       );
       await client.query("COMMIT");
@@ -1100,10 +1102,12 @@ app.get("/api/clinicas", autenticarToken, async (req, res) => {
     const condiciones = ["c.estado_publicacion = 'aprobada'"];
     const valores = [];
 
-    // Filtro por nombre
+    // Filtro por nombre o referencia
     if (typeof nombre === "string" && nombre.trim()) {
       valores.push(`%${nombre.trim()}%`);
-      condiciones.push(`c.nombre ILIKE $${valores.length}`);
+      condiciones.push(
+        `(c.nombre ILIKE $${valores.length} OR COALESCE(c.codigo_referencia, '') ILIKE $${valores.length} OR c.id_clinica::text ILIKE $${valores.length})`
+      );
     }
 
     // Filtro por municipio
@@ -1170,6 +1174,7 @@ app.get("/api/clinicas", autenticarToken, async (req, res) => {
     const consulta = `
       SELECT
         c.id_clinica,
+        c.codigo_referencia,
         c.nombre,
         c.descripcion,
         c.tipo_institucion,
@@ -1299,15 +1304,18 @@ app.get("/api/clinicas", autenticarToken, async (req, res) => {
   }
 });
 
-// La ficha solo expone centros aprobados para cuentas autenticadas y usa el identificador real de la sede.
+// La ficha solo expone centros aprobados para cuentas autenticadas y acepta UUID o referencia corta.
 app.get("/api/clinicas/:id", autenticarToken, async (req, res) => {
   const { id } = req.params;
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+  const porUuid = UUID_RE.test(id);
+  const porCodigo = !porUuid && esCodigoClinica(id);
+  if (!porUuid && !porCodigo) {
     return res.status(400).json({ error: "Identificador de clínica no válido" });
   }
+  const valor = porUuid ? id : normalizarCodigoReferencia(id);
   try {
     const resultado = await pool.query(`
-      SELECT c.id_clinica, c.nombre, c.descripcion, c.tipo_institucion,
+      SELECT c.id_clinica, c.codigo_referencia, c.nombre, c.descripcion, c.tipo_institucion,
         c.telefono, c.correo_contacto, c.sitio_web,
         c.municipio, c.municipio_clave, c.localidad, c.direccion, c.codigo_postal,
         c.id_origen, c.clues, c.revision_catalogo, c.region, c.fuente_origen AS fuente,
@@ -1350,11 +1358,12 @@ app.get("/api/clinicas/:id", autenticarToken, async (req, res) => {
         ST_Y(c.ubicacion_geo::geometry) AS latitud,
         ST_X(c.ubicacion_geo::geometry) AS longitud
       FROM clinicas c
-      WHERE c.id_clinica = $1 AND c.estado_publicacion = 'aprobada'
-    `, [id]);
+      WHERE ${porUuid ? "c.id_clinica = $1" : "c.codigo_referencia = $1"} AND c.estado_publicacion = 'aprobada'
+    `, [valor]);
     if (!resultado.rows.length) {
       return res.status(404).json({ error: "Centro no encontrado" });
     }
+    const idClinicaReal = resultado.rows[0].id_clinica;
     const [servicios, horarios] = await Promise.all([
       pool.query(`
         SELECT cs.id_clinica_servicio, s.nombre, s.descripcion, s.categoria,
@@ -1363,7 +1372,7 @@ app.get("/api/clinicas/:id", autenticarToken, async (req, res) => {
         FROM clinicas_servicios cs JOIN servicios s ON s.id_servicio = cs.id_servicio
         WHERE cs.id_clinica = $1 AND cs.activo = TRUE AND s.activo = TRUE
         ORDER BY s.nombre
-      `, [id]),
+      `, [idClinicaReal]),
       pool.query(`
         SELECT dia_semana, to_char(hora_apertura, 'HH24:MI') AS apertura,
           to_char(hora_cierre, 'HH24:MI') AS cierre,
@@ -1371,7 +1380,7 @@ app.get("/api/clinicas/:id", autenticarToken, async (req, res) => {
         FROM horarios_atencion
         WHERE id_clinica = $1
         ORDER BY dia_semana, hora_apertura
-      `, [id]),
+      `, [idClinicaReal]),
     ]);
     return res.json(fichaPublica({ ...resultado.rows[0], servicios: servicios.rows, horarios: horarios.rows }));
   } catch (error) {
@@ -1534,7 +1543,7 @@ app.post("/api/auth/registro-clinica", async (req, res) => {
     const { rows } = await pool.query(
       `INSERT INTO clinicas (nombre, correo_acceso, password_hash, estado_publicacion)
        VALUES ($1, $2, $3, 'borrador')
-       RETURNING id_clinica, nombre, correo_acceso, estado_publicacion, fecha_registro`,
+       RETURNING id_clinica, codigo_referencia, nombre, correo_acceso, estado_publicacion, fecha_registro`,
       [nombreLimpio, correoLimpio, hash]
     );
     const clinica = rows[0];
@@ -1551,6 +1560,7 @@ app.post("/api/auth/registro-clinica", async (req, res) => {
       requiere_verificacion: true,
       clinica: {
         id: clinica.id_clinica,
+        codigo_referencia: clinica.codigo_referencia || null,
         nombre: clinica.nombre,
         correo: clinica.correo_acceso,
         rol: "clinica",
@@ -1641,7 +1651,7 @@ app.post("/api/auth/login-clinica", async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      "SELECT id_clinica, correo_acceso, password_hash, nombre, correo_verificado_en, version_sesion, estado_publicacion FROM clinicas WHERE correo_acceso = LOWER(TRIM($1))",
+      "SELECT id_clinica, codigo_referencia, correo_acceso, password_hash, nombre, correo_verificado_en, version_sesion, estado_publicacion FROM clinicas WHERE correo_acceso = LOWER(TRIM($1))",
       [correo]
     );
 
@@ -1669,6 +1679,7 @@ app.post("/api/auth/login-clinica", async (req, res) => {
       sesion_politica,
       clinica: {
         id: clinica.id_clinica,
+        codigo_referencia: clinica.codigo_referencia || null,
         nombre: clinica.nombre,
         correo: clinica.correo_acceso,
         rol: "clinica",

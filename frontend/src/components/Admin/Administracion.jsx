@@ -20,6 +20,8 @@ import Paginacion from './Paginacion.jsx'
 import MapaCentros from '../Inicio/MapaCentros.jsx'
 import EditorHorarios from '../Clinica/EditorHorarios.jsx'
 import SelectorUbicacionMapa from '../Clinica/SelectorUbicacionMapa.jsx'
+import ReferenciaCorta from '../ReferenciaCorta.jsx'
+import { folioCita } from '../../utils/citasClinica.js'
 import { validarFichaCompleta, validarFormatoFicha } from '../../utils/validacionFicha.js'
 import '../Clinica/AgendaClinica.css'
 import '../Clinica/FichaClinica.css'
@@ -312,12 +314,12 @@ function ListaSolicitudes({ onSalir }) {
           <div className="admin-panel-header"><div><span className="admin-eyebrow">BANDEJA DE REVISIÓN</span><h2 id="admin-tabla-titulo">{esResumen ? 'Clínicas y solicitudes' : seccion.titulo} <span className="admin-contador">{total}</span></h2><p>{esResumen ? (pendientes ? `${pendientes} solicitud${pendientes === 1 ? '' : 'es'} pendiente${pendientes === 1 ? '' : 's'} de respuesta.` : 'No hay solicitudes pendientes de revisión.') : seccion.introduccion}</p></div></div>
           <div className="admin-herramientas">
             <div className="admin-filtros" role="group" aria-label="Filtrar por estado">{FILTROS.map((item) => <button key={item.valor} type="button" className={`admin-filtro ${filtro === item.valor ? 'activo' : ''}`} aria-pressed={filtro === item.valor} onClick={() => seleccionarFiltro(item.valor)}>{item.nombre}</button>)}</div>
-            <label className="admin-buscador"><Search size={17} aria-hidden="true" /><span className="admin-solo-lectores">Buscar por nombre, municipio o institución</span><input type="search" value={busqueda} placeholder="Buscar clínica o municipio" onChange={(e) => setBusqueda(e.target.value)} /></label>
+            <label className="admin-buscador"><Search size={17} aria-hidden="true" /><span className="admin-solo-lectores">Buscar por nombre, municipio, institución o referencia</span><input type="search" value={busqueda} placeholder="Buscar clínica, municipio o folio (SOL- / CLN-)" onChange={(e) => setBusqueda(e.target.value)} /></label>
           </div>
           {cargando ? <Cargando /> : solicitudes.length ? <>
             <div className="admin-tabla-wrap"><table className="admin-tabla"><thead><tr><th>Clínica</th><th>Municipio</th><th>Solicitud</th><th>Estado</th><th className="admin-tabla-accion">Acción</th></tr></thead><tbody>
               {solicitudes.map((s) => <tr key={s.id_solicitud}>
-                <td data-label="Clínica"><div className="admin-fila-clinica"><span className="admin-fila-icon"><Building2 size={19} /></span><div><strong>{texto(s.nombre_clinica)}</strong><small>{ETIQUETAS_TIPO_SOLICITUD[s.tipo_solicitud] || TIPO[s.tipo_institucion] || texto(s.tipo_institucion)}</small></div></div></td>
+                <td data-label="Clínica"><div className="admin-fila-clinica"><span className="admin-fila-icon"><Building2 size={19} /></span><div><strong>{texto(s.nombre_clinica)}</strong><small>{ETIQUETAS_TIPO_SOLICITUD[s.tipo_solicitud] || TIPO[s.tipo_institucion] || texto(s.tipo_institucion)}{s.codigo_referencia ? ` · ${s.codigo_referencia}` : ''}{s.codigo_referencia_clinica ? ` · ${s.codigo_referencia_clinica}` : ''}</small></div></div></td>
                 <td data-label="Municipio"><span className="admin-celda-icon"><MapPin size={15} />{texto(s.municipio)}</span></td>
                 <td data-label="Solicitud"><span className="admin-celda-icon"><CalendarDays size={15} />{fecha(s.fecha_solicitud)}</span></td>
                 <td data-label="Estado"><Estado estado={estadoEfectivo(s)} /></td>
@@ -703,7 +705,7 @@ function DetalleSolicitud({ idSolicitud, onSalir }) {
       <button className="admin-volver" type="button" onClick={() => navigate(location.state?.volver || '/admin')}><ArrowLeft size={17} />Volver a solicitudes</button>
       {error && <ErrorCarga error={error} reintentar={cargar} recurso="la solicitud" />}
       {cargando && !detalle ? <Cargando mensaje="Cargando la ficha de revisión…" /> : solicitud && <>
-        <div className="admin-detalle-hero"><div className="admin-detalle-icon"><Building2 size={31} /></div><div className="admin-detalle-hero-texto"><span className="admin-eyebrow">{esActualizacion ? 'ACTUALIZACIÓN DE CENTRO DE SALUD' : 'POSTULACIÓN DE CENTRO DE SALUD'}</span><h2>{texto(solicitud.nombre_clinica)}</h2><div className="admin-detalle-meta"><span><MapPin size={15} />{texto(solicitud.municipio)}</span><span><CalendarDays size={15} />{fecha(solicitud.fecha_solicitud)}</span></div></div><Estado estado={estado} /></div>
+        <div className="admin-detalle-hero"><div className="admin-detalle-icon"><Building2 size={31} /></div><div className="admin-detalle-hero-texto"><span className="admin-eyebrow">{esActualizacion ? 'ACTUALIZACIÓN DE CENTRO DE SALUD' : 'POSTULACIÓN DE CENTRO DE SALUD'}</span><h2>{texto(solicitud.nombre_clinica)}</h2><div className="admin-detalle-meta"><span><MapPin size={15} />{texto(solicitud.municipio)}</span><span><CalendarDays size={15} />{fecha(solicitud.fecha_solicitud)}</span>{(solicitud.codigo_referencia || solicitud.id_solicitud) && <ReferenciaCorta codigo={solicitud.codigo_referencia} uuid={solicitud.id_solicitud} mostrarUuid compacto />}</div></div><Estado estado={estado} /></div>
         {aviso && <div className="admin-aviso admin-aviso--exito" role="status"><CheckCircle2 size={19} /><p>{aviso}</p><button type="button" className="admin-cerrar" aria-label="Cerrar aviso" onClick={() => setAviso('')}><X size={17} /></button></div>}
         <div className="admin-detalle-grid"><div>
           <PanelInformacion solicitud={solicitud} />
@@ -715,7 +717,7 @@ function DetalleSolicitud({ idSolicitud, onSalir }) {
             {solicitud.observaciones && <div className="admin-observaciones-anteriores"><strong>Motivo registrado de la resolución</strong><p>{solicitud.observaciones}</p></div>}
             <div className="admin-dictamen-pie"><CircleHelp size={17} /><span>Las decisiones se guardan directamente en el servidor y requieren una cuenta administradora.</span></div>
           </section>
-          <section className="admin-panel admin-ayuda-panel"><h2><Mail size={18} /> Datos para seguimiento</h2><p>Correo: {texto(solicitud.correo_contacto || solicitud.datos_ficha?.clinica?.correo_contacto)}</p><p>Teléfono: {texto(solicitud.telefono || solicitud.datos_ficha?.clinica?.telefono)}</p></section>
+          <section className="admin-panel admin-ayuda-panel"><h2><Mail size={18} /> Datos para seguimiento</h2><p>Referencia solicitud: <ReferenciaCorta codigo={solicitud.codigo_referencia} uuid={solicitud.id_solicitud} mostrarUuid compacto /></p><p>Referencia clínica: <ReferenciaCorta codigo={solicitud.codigo_referencia_clinica} uuid={solicitud.id_clinica} mostrarUuid compacto /></p><p>Correo: {texto(solicitud.correo_contacto || solicitud.datos_ficha?.clinica?.correo_contacto)}</p><p>Teléfono: {texto(solicitud.telefono || solicitud.datos_ficha?.clinica?.telefono)}</p></section>
         </aside></div>
       </>}
     </div>
@@ -809,12 +811,12 @@ function ListaClinicasAdmin({ onSalir }) {
           <div className="admin-panel-header"><div><span className="admin-eyebrow">DIRECTORIO INSTITUCIONAL</span><h2 id="admin-clinicas-titulo">Clínicas <span className="admin-contador">{total}</span></h2><p>Consulta la ficha real en PostgreSQL, servicios, horarios, ubicación y estado de publicación.</p></div></div>
           <div className="admin-herramientas">
             <div className="admin-filtros" role="group" aria-label="Filtrar por estado">{FILTROS_CLINICAS.map((item) => <button key={item.valor} type="button" className={`admin-filtro ${filtro === item.valor ? 'activo' : ''}`} aria-pressed={filtro === item.valor} onClick={() => seleccionarFiltro(item.valor)}>{item.nombre}</button>)}</div>
-            <label className="admin-buscador"><Search size={17} aria-hidden="true" /><span className="admin-solo-lectores">Buscar clínica por nombre, municipio o correo</span><input type="search" value={busqueda} placeholder="Buscar clínica o municipio" onChange={(e) => setBusqueda(e.target.value)} /></label>
+            <label className="admin-buscador"><Search size={17} aria-hidden="true" /><span className="admin-solo-lectores">Buscar clínica por nombre, municipio, correo o referencia</span><input type="search" value={busqueda} placeholder="Buscar clínica, municipio o CLN-" onChange={(e) => setBusqueda(e.target.value)} /></label>
           </div>
           {cargando ? <Cargando mensaje="Consultando clínicas…" /> : clinicas.length ? <>
             <div className="admin-tabla-wrap"><table className="admin-tabla"><thead><tr><th>Clínica</th><th>Municipio</th><th>Contacto</th><th>Estado</th><th className="admin-tabla-accion">Acción</th></tr></thead><tbody>
               {clinicas.map((c) => <tr key={c.id_clinica}>
-                <td data-label="Clínica"><div className="admin-fila-clinica"><span className="admin-fila-icon"><Building2 size={19} /></span><div><strong>{texto(c.nombre)}</strong><small>{TIPO[c.tipo_institucion] || texto(c.tipo_institucion)}</small></div></div></td>
+                <td data-label="Clínica"><div className="admin-fila-clinica"><span className="admin-fila-icon"><Building2 size={19} /></span><div><strong>{texto(c.nombre)}</strong><small>{TIPO[c.tipo_institucion] || texto(c.tipo_institucion)}</small><div style={{ marginTop: '4px' }}><ReferenciaCorta codigo={c.codigo_referencia} uuid={c.id_clinica} compacto /></div></div></div></td>
                 <td data-label="Municipio"><span className="admin-celda-icon"><MapPin size={15} />{texto(c.municipio)}</span></td>
                 <td data-label="Contacto"><span className="admin-celda-icon"><Phone size={15} />{texto(c.telefono || c.correo_contacto)}</span></td>
                 <td data-label="Estado"><Estado estado={c.estado_publicacion} /></td>
@@ -922,6 +924,7 @@ function DetalleClinicaAdmin({ idClinica, onSalir }) {
           <div className="admin-detalle-contenido">
             <section className="admin-panel admin-detalle-bloque"><div className="admin-seccion-titulo"><Building2 size={19} /><h2>Información institucional</h2></div>
               <dl className="admin-campos">
+                <div><dt>Referencia de clínica</dt><dd><ReferenciaCorta codigo={clinica.codigo_referencia} uuid={clinica.id_clinica} mostrarUuid /></dd></div>
                 <Campo etiqueta="Nombre institucional" valor={clinica.nombre} />
                 <Campo etiqueta="Tipo de institución" valor={TIPO[clinica.tipo_institucion] || clinica.tipo_institucion} />
                 <Campo etiqueta="Estado de publicación" valor={etiquetaEstado(clinica.estado_publicacion)} />
@@ -1244,12 +1247,12 @@ function ListaCitasAdmin({ onSalir }) {
           <div className="admin-panel-header"><div><span className="admin-eyebrow">SUPERVISIÓN DE CITAS</span><h2 id="admin-citas-titulo">Citas <span className="admin-contador">{total}</span></h2><p>Listado paginado de citas por clínica, servicio y estado.</p></div></div>
           <div className="admin-herramientas">
             <div className="admin-filtros" role="group" aria-label="Filtrar por estado">{FILTROS_CITAS.map((item) => <button key={item.valor} type="button" className={`admin-filtro ${filtro === item.valor ? 'activo' : ''}`} aria-pressed={filtro === item.valor} onClick={() => { setCargando(true); setFiltro(item.valor); setPagina(1) }}>{item.nombre}</button>)}</div>
-            <label className="admin-buscador"><Search size={17} aria-hidden="true" /><span className="admin-solo-lectores">Buscar por clínica, servicio o paciente</span><input type="search" value={busqueda} placeholder="Buscar clínica, servicio o paciente" onChange={(e) => setBusqueda(e.target.value)} /></label>
+            <label className="admin-buscador"><Search size={17} aria-hidden="true" /><span className="admin-solo-lectores">Buscar por clínica, servicio, paciente o folio</span><input type="search" value={busqueda} placeholder="Buscar clínica, paciente o folio (CIT- / CLN-)" onChange={(e) => setBusqueda(e.target.value)} /></label>
           </div>
           {cargando ? <Cargando mensaje="Consultando citas…" /> : citas.length ? <>
             <div className="admin-tabla-wrap"><table className="admin-tabla"><thead><tr><th>Clínica y servicio</th><th>Paciente</th><th>Fecha y hora</th><th>Estado</th><th className="admin-tabla-accion">Clínica</th></tr></thead><tbody>
               {citas.map((c) => <tr key={c.id_cita}>
-                <td data-label="Clínica y servicio"><div className="admin-fila-clinica"><span className="admin-fila-icon"><CalendarDays size={19} /></span><div><strong>{texto(c.nombre_clinica)}</strong><small>{texto(c.nombre_servicio)}</small></div></div></td>
+                <td data-label="Clínica y servicio"><div className="admin-fila-clinica"><span className="admin-fila-icon"><CalendarDays size={19} /></span><div><strong>{texto(c.nombre_clinica)}</strong><small>{texto(c.nombre_servicio)} · Folio: {folioCita(c)}{c.codigo_referencia_clinica ? ` · ${c.codigo_referencia_clinica}` : ''}</small></div></div></td>
                 <td data-label="Paciente"><div className="admin-fila-clinica"><div><strong>{[c.paciente_nombre, c.paciente_apellidos].filter(Boolean).join(' ').trim() || 'Paciente'}</strong><small>{texto(c.paciente_correo)}</small></div></div></td>
                 <td data-label="Fecha y hora"><span className="admin-celda-icon"><Clock3 size={15} />{fechaHoraMexico(c.fecha_hora_inicio)}</span></td>
                 <td data-label="Estado"><span className={`admin-estado admin-estado--${claseEstadoCita(c.estado)}`}><span aria-hidden="true" className="admin-estado-punto" />{etiquetaEstadoCita(c.estado)}</span></td>

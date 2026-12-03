@@ -33,6 +33,7 @@ import AvisoRevision from './AvisoRevision.jsx'
 import EditorHorarios from './EditorHorarios.jsx'
 import RequisitosServicio from './RequisitosServicio.jsx'
 import SelectorUbicacionMapa from './SelectorUbicacionMapa.jsx'
+import ReferenciaCorta from '../ReferenciaCorta.jsx'
 import ModalSolicitudActualizacion from './ModalSolicitudActualizacion.jsx'
 import HistorialSolicitudesClinica from './HistorialSolicitudesClinica.jsx'
 import MapaLeaflet from '../Inicio/MapaLeaflet.jsx'
@@ -708,6 +709,22 @@ export default function PanelClinica({ sesion, onSalir }) {
                     </div>
 
                     <div className="panel-clinica-summary-grid">
+                      {(ficha?.clinica?.codigo_referencia || ficha?.clinica?.id_clinica) && (
+                        <div className="panel-clinica-summary-item">
+                          <span className="panel-clinica-summary-label">
+                            Referencia de tu clínica
+                          </span>
+                          <div className="panel-clinica-summary-value">
+                            <ReferenciaCorta
+                              codigo={ficha?.clinica?.codigo_referencia}
+                              uuid={ficha?.clinica?.id_clinica}
+                              mostrarUuid
+                              compacto
+                            />
+                          </div>
+                        </div>
+                      )}
+
                       <div className="panel-clinica-summary-item">
                         <span className="panel-clinica-summary-label">
                           Nombre de la clínica

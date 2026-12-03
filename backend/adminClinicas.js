@@ -31,6 +31,12 @@ const fs = require("node:fs/promises");
 const { responderErrorEsquema } = require("./erroresEsquema");
 const path = require("node:path");
 
+const {
+  esCodigoClinica,
+  esCodigoSolicitud,
+  normalizarCodigoReferencia,
+} = require("../frontend/src/utils/referencias.mjs");
+
 const { ETIQUETAS_AREA } = require("./comparacionFicha");
 const NOMBRES_SERVICIOS = {
   its: "Detección de ITS",
@@ -102,7 +108,7 @@ async function listarSolicitudes(db, { estado, page, limit, q } = {}) {
   if (busqueda) {
     params.push(`%${busqueda}%`);
     condiciones.push(
-      `(COALESCE(c.nombre, '') ILIKE $${params.length} OR COALESCE(c.municipio, '') ILIKE $${params.length} OR COALESCE(c.tipo_institucion, '') ILIKE $${params.length})`
+      `(COALESCE(c.nombre, '') ILIKE $${params.length} OR COALESCE(c.municipio, '') ILIKE $${params.length} OR COALESCE(c.tipo_institucion, '') ILIKE $${params.length} OR COALESCE(sc.codigo_referencia, '') ILIKE $${params.length} OR sc.id_solicitud::text ILIKE $${params.length} OR COALESCE(c.codigo_referencia, '') ILIKE $${params.length} OR c.id_clinica::text ILIKE $${params.length})`
     );
   }
 
@@ -113,9 +119,10 @@ async function listarSolicitudes(db, { estado, page, limit, q } = {}) {
     : "";
 
   const { rows } = await db.query(
-    `SELECT sc.id_solicitud, sc.estado, sc.fecha_solicitud, sc.fecha_resolucion, sc.observaciones,
+    `SELECT sc.id_solicitud, sc.codigo_referencia, sc.estado, sc.fecha_solicitud, sc.fecha_resolucion, sc.observaciones,
             sc.tipo_solicitud, sc.motivo, sc.campos_modificados,
-            c.id_clinica, c.nombre AS nombre_clinica, c.municipio, c.tipo_institucion,
+            c.id_clinica, c.codigo_referencia AS codigo_referencia_clinica,
+            c.nombre AS nombre_clinica, c.municipio, c.tipo_institucion,
             c.estado_publicacion
      FROM solicitudes_clinicas sc
      INNER JOIN clinicas c ON c.id_clinica = sc.id_clinica
@@ -168,16 +175,20 @@ async function listarSolicitudes(db, { estado, page, limit, q } = {}) {
 // 2. Detalle de una solicitud
 // ------------------------------------------------------------------
 async function consultarSolicitud(db, idSolicitud) {
-  if (!esUuid(idSolicitud)) return respuesta(400, { error: "Identificador de solicitud no válido." });
+  const porUuid = esUuid(idSolicitud);
+  const porCodigo = !porUuid && esCodigoSolicitud(idSolicitud);
+  if (!porUuid && !porCodigo) return respuesta(400, { error: "Identificador de solicitud no válido." });
+  const valor = porUuid ? idSolicitud : normalizarCodigoReferencia(idSolicitud);
   const { rows } = await db.query(
-    `SELECT sc.id_solicitud, sc.estado, sc.fecha_solicitud, sc.fecha_resolucion, sc.observaciones,
+    `SELECT sc.id_solicitud, sc.codigo_referencia, sc.estado, sc.fecha_solicitud, sc.fecha_resolucion, sc.observaciones,
             sc.tipo_solicitud, sc.motivo, sc.campos_modificados, sc.datos_ficha,
-            c.id_clinica, c.nombre AS nombre_clinica, c.municipio, c.tipo_institucion,
+            c.id_clinica, c.codigo_referencia AS codigo_referencia_clinica,
+            c.nombre AS nombre_clinica, c.municipio, c.tipo_institucion,
             c.estado_publicacion, c.correo_contacto, c.telefono
      FROM solicitudes_clinicas sc
      INNER JOIN clinicas c ON c.id_clinica = sc.id_clinica
-     WHERE sc.id_solicitud = $1`,
-    [idSolicitud]
+     WHERE ${porUuid ? "sc.id_solicitud = $1" : "sc.codigo_referencia = $1"}`,
+    [valor]
   );
   const solicitud = rows[0];
   if (!solicitud) return respuesta(404, { error: "Solicitud no encontrada." });
@@ -199,7 +210,10 @@ async function consultarSolicitud(db, idSolicitud) {
 // 3. Aprobar o rechazar una solicitud
 // ------------------------------------------------------------------
 async function resolverSolicitud(pool, idSolicitud, cuerpo) {
-  if (!esUuid(idSolicitud)) return respuesta(400, { error: "Identificador de solicitud no válido." });
+  const porUuid = esUuid(idSolicitud);
+  const porCodigo = !porUuid && esCodigoSolicitud(idSolicitud);
+  if (!porUuid && !porCodigo) return respuesta(400, { error: "Identificador de solicitud no válido." });
+  const valorSolicitud = porUuid ? idSolicitud : normalizarCodigoReferencia(idSolicitud);
   const decision = cuerpo?.decision;
   if (!["aprobar", "rechazar"].includes(decision)) {
     return respuesta(400, { error: "La decisión debe ser 'aprobar' o 'rechazar'." });
@@ -214,16 +228,17 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
 
   return enTransaccion(pool, async (db) => {
     const { rows } = await db.query(
-      `SELECT sc.estado, sc.id_clinica, sc.datos_ficha, sc.tipo_solicitud,
+      `SELECT sc.id_solicitud, sc.estado, sc.id_clinica, sc.datos_ficha, sc.tipo_solicitud,
               c.estado_publicacion AS estado_clinica
        FROM solicitudes_clinicas sc
        INNER JOIN clinicas c ON c.id_clinica = sc.id_clinica
-       WHERE sc.id_solicitud = $1
+       WHERE ${porUuid ? "sc.id_solicitud = $1" : "sc.codigo_referencia = $1"}
        FOR UPDATE OF sc, c`,
-      [idSolicitud]
+      [valorSolicitud]
     );
     const actual = rows[0];
     if (!actual) return respuesta(404, { error: "Solicitud no encontrada." });
+    const idSolicitudReal = actual.id_solicitud || valorSolicitud;
     if (actual.estado !== "pendiente") {
       return respuesta(409, { error: `Esta solicitud ya fue ${actual.estado}; no se puede volver a resolver.` });
     }
@@ -247,8 +262,8 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
            observaciones = COALESCE($2, observaciones),
            fecha_resolucion = CURRENT_TIMESTAMP
        WHERE id_solicitud = $3
-       RETURNING id_solicitud, estado, fecha_solicitud, fecha_resolucion, observaciones`,
-      [nuevoEstado, obs.valor, idSolicitud]
+       RETURNING id_solicitud, codigo_referencia, estado, fecha_solicitud, fecha_resolucion, observaciones`,
+      [nuevoEstado, obs.valor, idSolicitudReal]
     );
 
     let clinica;
@@ -405,7 +420,10 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
 // 4. Ocultar o volver a mostrar una clínica publicada
 // ------------------------------------------------------------------
 async function cambiarVisibilidad(pool, idClinica, cuerpo) {
-  if (!esUuid(idClinica)) return respuesta(400, { error: "Identificador de clínica no válido." });
+  const porUuid = esUuid(idClinica);
+  const porCodigo = !porUuid && esCodigoClinica(idClinica);
+  if (!porUuid && !porCodigo) return respuesta(400, { error: "Identificador de clínica no válido." });
+  const valorClinica = porUuid ? idClinica : normalizarCodigoReferencia(idClinica);
   const accion = cuerpo?.accion;
   if (!["ocultar", "mostrar"].includes(accion)) {
     return respuesta(400, { error: "La acción debe ser 'ocultar' o 'mostrar'." });
@@ -415,10 +433,12 @@ async function cambiarVisibilidad(pool, idClinica, cuerpo) {
 
   return enTransaccion(pool, async (db) => {
     const { rows } = await db.query(
-      "SELECT estado_publicacion FROM clinicas WHERE id_clinica = $1 FOR UPDATE",
-      [idClinica]
+      `SELECT id_clinica, estado_publicacion FROM clinicas
+       WHERE ${porUuid ? "id_clinica = $1" : "codigo_referencia = $1"} FOR UPDATE`,
+      [valorClinica]
     );
     if (!rows[0]) return respuesta(404, { error: "Clínica no encontrada." });
+    const idClinicaReal = rows[0].id_clinica || valorClinica;
     if (rows[0].estado_publicacion !== desde) {
       return respuesta(409, {
         error: accion === "ocultar"
@@ -429,8 +449,8 @@ async function cambiarVisibilidad(pool, idClinica, cuerpo) {
     const clinica = await db.query(
       `UPDATE clinicas SET estado_publicacion = $1
        WHERE id_clinica = $2
-       RETURNING id_clinica, nombre, estado_publicacion`,
-      [hacia, idClinica]
+       RETURNING id_clinica, codigo_referencia, nombre, estado_publicacion`,
+      [hacia, idClinicaReal]
     );
     return respuesta(200, {
       mensaje: accion === "ocultar"
@@ -484,14 +504,14 @@ async function listarClinicas(db, { estado, page, limit, q } = {}) {
   if (busqueda) {
     params.push(`%${busqueda}%`);
     condiciones.push(
-      `(COALESCE(c.nombre, '') ILIKE $${params.length} OR COALESCE(c.municipio, '') ILIKE $${params.length} OR COALESCE(c.tipo_institucion, '') ILIKE $${params.length} OR COALESCE(c.correo_contacto, '') ILIKE $${params.length})`
+      `(COALESCE(c.nombre, '') ILIKE $${params.length} OR COALESCE(c.municipio, '') ILIKE $${params.length} OR COALESCE(c.tipo_institucion, '') ILIKE $${params.length} OR COALESCE(c.correo_contacto, '') ILIKE $${params.length} OR COALESCE(c.codigo_referencia, '') ILIKE $${params.length} OR c.id_clinica::text ILIKE $${params.length})`
     );
   }
   const where = condiciones.length ? `WHERE ${condiciones.join(" AND ")}` : "";
 
   const paramsListado = [...params, tope, offset];
   const { rows } = await db.query(
-    `SELECT c.id_clinica, c.nombre, c.tipo_institucion, c.municipio, c.estado_publicacion,
+    `SELECT c.id_clinica, c.codigo_referencia, c.nombre, c.tipo_institucion, c.municipio, c.estado_publicacion,
             c.telefono, c.correo_contacto, c.fecha_registro,
             (c.ubicacion_geo IS NOT NULL) AS tiene_ubicacion
      FROM clinicas c
@@ -526,10 +546,13 @@ async function listarClinicas(db, { estado, page, limit, q } = {}) {
 }
 
 async function consultarClinica(db, idClinica) {
-  if (!esUuid(idClinica)) return respuesta(400, { error: "Identificador de clínica no válido." });
+  const porUuid = esUuid(idClinica);
+  const porCodigo = !porUuid && esCodigoClinica(idClinica);
+  if (!porUuid && !porCodigo) return respuesta(400, { error: "Identificador de clínica no válido." });
+  const valor = porUuid ? idClinica : normalizarCodigoReferencia(idClinica);
 
   const { rows } = await db.query(
-    `SELECT c.id_clinica, c.nombre, c.tipo_institucion, c.estado_publicacion,
+    `SELECT c.id_clinica, c.codigo_referencia, c.nombre, c.tipo_institucion, c.estado_publicacion,
             c.descripcion, c.telefono, c.correo_contacto, c.correo_acceso,
             c.sitio_web, c.municipio, c.localidad, c.direccion, c.codigo_postal,
             c.ubicacion_maps_url, c.enlaces_informacion, c.fecha_registro,
@@ -537,11 +560,12 @@ async function consultarClinica(db, idClinica) {
             ST_Y(c.ubicacion_geo::geometry) AS latitud,
             ST_X(c.ubicacion_geo::geometry) AS longitud
      FROM clinicas c
-     WHERE c.id_clinica = $1`,
-    [idClinica]
+     WHERE ${porUuid ? "c.id_clinica = $1" : "c.codigo_referencia = $1"}`,
+    [valor]
   );
   const clinica = rows[0];
   if (!clinica) return respuesta(404, { error: "Clínica no encontrada." });
+  const idClinicaReal = clinica.id_clinica || valor;
 
   const [serviciosRes, horariosRes, documentosRes, solicitudRes] = await Promise.all([
     db.query(
@@ -551,7 +575,7 @@ async function consultarClinica(db, idClinica) {
        INNER JOIN servicios s ON s.id_servicio = cs.id_servicio
        WHERE cs.id_clinica = $1 AND cs.activo = TRUE AND s.activo = TRUE
        ORDER BY s.nombre`,
-      [idClinica]
+      [idClinicaReal]
     ),
     db.query(
       `SELECT dia_semana, to_char(hora_apertura, 'HH24:MI') AS apertura,
@@ -559,22 +583,22 @@ async function consultarClinica(db, idClinica) {
        FROM horarios_atencion
        WHERE id_clinica = $1
        ORDER BY dia_semana, hora_apertura`,
-      [idClinica]
+      [idClinicaReal]
     ),
     db.query(
       `SELECT id_documento, nombre_original, mime, tamano_bytes, fecha_carga
        FROM clinicas_documentos
         WHERE id_clinica = $1 AND vigente=TRUE
         ORDER BY fecha_carga`,
-      [idClinica]
+      [idClinicaReal]
     ),
     db.query(
-      `SELECT id_solicitud, estado, tipo_solicitud, fecha_solicitud, fecha_resolucion
+      `SELECT id_solicitud, codigo_referencia, estado, tipo_solicitud, fecha_solicitud, fecha_resolucion
        FROM solicitudes_clinicas
        WHERE id_clinica = $1
        ORDER BY fecha_solicitud DESC
        LIMIT 1`,
-      [idClinica]
+      [idClinicaReal]
     ),
   ]);
 

@@ -215,7 +215,12 @@ export default function MapaCentros({
   const [centrarTrigger, setCentrarTrigger] = useState(0);
   const clinicaPorParam =
     centroParamId && Array.isArray(clinicas)
-      ? clinicas.find((c) => String(c.id_clinica) === String(centroParamId)) || null
+      ? clinicas.find(
+          (c) =>
+            String(c.id_clinica) === String(centroParamId) ||
+            (typeof c.codigo_referencia === 'string' &&
+              c.codigo_referencia.toUpperCase() === String(centroParamId).trim().toUpperCase())
+        ) || null
       : null;
   const detalleActivo = clinicaPorParam;
 

@@ -21,6 +21,7 @@ import {
 } from 'lucide-react'
 import { actualizarEstadoCitaClinica, consultarCitasClinica, consultarHistorialAtencion } from '../../api/auth.js'
 import TarjetaCita from '../Citas/TarjetaCita.jsx'
+import ReferenciaCorta from '../ReferenciaCorta.jsx'
 import {
   ETIQUETAS_ESTADO,
   ZONA_HORARIA,
@@ -210,8 +211,10 @@ function DetalleCita({
 
         <dl className="citas-modal-datos">
           <div>
-            <dt>Identificador de la cita</dt>
-            <dd className="citas-folio-largo">{cita.id_cita}</dd>
+            <dt>Referencia de la cita</dt>
+            <dd className="citas-folio-largo">
+              <ReferenciaCorta codigo={cita.codigo_referencia} uuid={cita.id_cita} mostrarUuid />
+            </dd>
           </div>
           <div>
             <dt>Fecha y hora programada</dt>
@@ -590,7 +593,8 @@ export default function MisCitasClinica({ sesion, onSalir }) {
         const pac = nombrePaciente(cita).toLowerCase()
         const serv = (cita.nombre_servicio || '').toLowerCase()
         const fol = (cita.id_cita || '').toLowerCase()
-        if (!pac.includes(termino) && !serv.includes(termino) && !fol.includes(termino)) {
+        const ref = (cita.codigo_referencia || '').toLowerCase()
+        if (!pac.includes(termino) && !serv.includes(termino) && !fol.includes(termino) && !ref.includes(termino)) {
           return false
         }
       }

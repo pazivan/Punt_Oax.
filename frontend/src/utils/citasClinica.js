@@ -19,6 +19,8 @@ export function formatearFechaCita(fecha) {
 }
 
 export function folioCita(cita) {
+  const ref = typeof cita?.codigo_referencia === 'string' ? cita.codigo_referencia.trim() : ''
+  if (ref) return ref.toUpperCase()
   const id = typeof cita?.id_cita === 'string' ? cita.id_cita : ''
   return id ? id.slice(0, 8).toUpperCase() : 'Sin folio'
 }
