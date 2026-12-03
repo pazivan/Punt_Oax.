@@ -253,6 +253,14 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
 
     let clinica;
     if (decision === "aprobar" && esActualizacionAprobada) {
+      if (
+        Object.hasOwn(datosNuevos, "nombre") &&
+        (typeof datosNuevos.nombre !== "string" ||
+          !datosNuevos.nombre.trim() ||
+          datosNuevos.nombre.trim().length > 255)
+      ) {
+        return respuesta(400, { error: "El nombre institucional solicitado no es válido." });
+      }
       // Una actualización no vuelve a publicar una clínica suspendida.
       const sets = ["estado_publicacion = estado_publicacion"];
       const valores = [];
@@ -260,7 +268,8 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
         "codigo_postal", "direccion", "ubicacion_maps_url", "telefono", "correo_contacto", "sitio_web", "descripcion",
         "enlaces_informacion"]) {
         if (Object.hasOwn(datosNuevos, campo)) {
-          valores.push(campo === "enlaces_informacion" ? JSON.stringify(datosNuevos[campo]) : datosNuevos[campo]);
+          const valorCampo = campo === "nombre" ? datosNuevos[campo].trim() : datosNuevos[campo];
+          valores.push(campo === "enlaces_informacion" ? JSON.stringify(valorCampo) : valorCampo);
           sets.push(`${campo} = $${valores.length}${campo === "enlaces_informacion" ? "::jsonb" : ""}`);
         }
       }

@@ -111,3 +111,75 @@ test('vistas de postulación no exponen enlaces a /mi-perfil y App protege /mi-p
   assert.ok(miPerfilJsx.includes('Nombre de la clínica (solo lectura)'))
   assert.ok(miPerfilJsx.includes('to="/panel-clinica?vista=editar"'))
 })
+
+test('compararFichaConFormulario detecta cambio de nombre como cambio sujeto a revisión y PanelClinica permite solicitarlo', async () => {
+  const { compararFichaConFormulario } = await import('../src/utils/comparacionFicha.js')
+  const { construirSolicitudRevision } = await import('../src/utils/revisionClinica.js')
+
+  const ficha = {
+    clinica: {
+      nombre: 'Clínica Original',
+      tipo_institucion: 'ong',
+      municipio: 'Oaxaca de Juárez',
+      municipio_clave: '20067',
+      direccion: 'Av. Juárez 10',
+      telefono: '+529511234567',
+      correo_contacto: 'contacto@clinica.mx',
+      descripcion: 'Descripción',
+      latitud: 17.0654,
+      longitud: -96.7236,
+      enlaces_informacion: [],
+    },
+    servicios: [{
+      id_servicio: '11111111-1111-4111-8111-111111111111',
+      categoria: 'ITS',
+      detalle_servicio: 'Pruebas rápidas',
+      requisitos: '',
+      costo: null,
+      costo_texto: '',
+      requiere_cita: true,
+    }],
+    horarios: [],
+    documentos: [{ id_documento: '22222222-2222-4222-8222-222222222222', nombre_original: 'acta.pdf' }],
+  }
+
+  const form = {
+    nombre: '  Clínica Renombrada   Oaxaca  ',
+    tipo_institucion: 'ong',
+    municipio: 'Oaxaca de Juárez',
+    municipio_clave: '20067',
+    localidad: '',
+    codigo_postal: '',
+    direccion: 'Av. Juárez 10',
+    ubicacion_maps_url: '',
+    telefono: '+529511234567',
+    correo_contacto: 'contacto@clinica.mx',
+    sitio_web: '',
+    descripcion: 'Descripción',
+    ubicacion: { latitud: 17.0654, longitud: -96.7236, confirmada: true },
+    servicios: {
+      its: { seleccionado: true, detalle: 'Pruebas rápidas', requisitos: '', costo: '', costo_texto: '', requiere_cita: true },
+      ile: { seleccionado: false, detalle: '', requisitos: '', costo: '', costo_texto: '', requiere_cita: true },
+    },
+    enlaces_informacion: [],
+    documentos_ids: ['22222222-2222-4222-8222-222222222222'],
+    horarios: [],
+  }
+
+  const comparacion = compararFichaConFormulario(ficha, form)
+  assert.equal(comparacion.hayCambiosDirectos, false)
+  assert.equal(comparacion.hayCambiosRevision, true)
+  const cambioNombre = comparacion.cambiosRevision.find((c) => c.campo === 'nombre')
+  assert.deepEqual(cambioNombre, {
+    campo: 'nombre',
+    etiqueta: 'Nombre institucional',
+    valor_anterior: 'Clínica Original',
+    valor_nuevo: 'Clínica Renombrada Oaxaca',
+    raw_anterior: 'Clínica Original',
+    raw_nuevo: 'Clínica Renombrada Oaxaca',
+  })
+
+  const payload = construirSolicitudRevision(form, ficha, 'Actualización de razón social')
+  assert.equal(payload.nombre, 'Clínica Renombrada   Oaxaca')
+  assert.equal(payload.motivo, 'Actualización de razón social')
+})

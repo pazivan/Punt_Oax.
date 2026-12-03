@@ -156,3 +156,33 @@ test("un error de base de datos responde 500 sin exponer detalles internos", asy
   assert.equal(res.codigo, 500);
   assert.doesNotMatch(JSON.stringify(res.cuerpo), /relation/);
 });
+
+test("calcularCambiosRevisionServidor detecta cambio de nombre válido y rechaza valores inválidos", () => {
+  const { calcularCambiosRevisionServidor } = require("../comparacionFicha");
+  const fichaActual = {
+    clinica: { nombre: "Clínica Original" },
+    servicios: [],
+    documentos: [],
+    documentos_borrador: [],
+  };
+
+  const ok = calcularCambiosRevisionServidor(fichaActual, {
+    motivo: "Cambio de razón social",
+    nombre: "  Clínica Renombrada   Oaxaca ",
+  });
+  assert.deepEqual(ok.errores, {});
+  assert.deepEqual(ok.cambios, [{
+    campo: "nombre",
+    etiqueta: "Nombre institucional",
+    valor_anterior: "Clínica Original",
+    valor_nuevo: "Clínica Renombrada Oaxaca",
+  }]);
+  assert.deepEqual(ok.datosAnteriores, { nombre: "Clínica Original" });
+  assert.deepEqual(ok.datosNuevos, { nombre: "Clínica Renombrada Oaxaca" });
+
+  const vacio = calcularCambiosRevisionServidor(fichaActual, { motivo: "Cambio", nombre: "   " });
+  assert.ok(vacio.errores.nombre);
+
+  const tipoInvalido = calcularCambiosRevisionServidor(fichaActual, { motivo: "Cambio", nombre: 123 });
+  assert.equal(tipoInvalido.errores.nombre, "Debe ser texto.");
+});

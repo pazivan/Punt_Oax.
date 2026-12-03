@@ -32,6 +32,13 @@ test("solo se aceptan los campos permitidos", () => {
   assert.ok(validarCambios({ servicios: [{ id_servicio: "abc" }] }).errores["servicios[0]"]);
 });
 
+test("actualizarDatosPublicados bloquea cambio directo de nombre sin tocar la base", async () => {
+  const pool = { connect: async () => { throw new Error("no debería conectarse"); } };
+  const r = await actualizarDatosPublicados(pool, "id-del-token", { nombre: "Nuevo Nombre Directo" });
+  assert.equal(r.status, 400);
+  assert.match(r.body.campos.nombre, /revisión del administrador/i);
+});
+
 test("la clínica sale del token y no se toca la base si los datos son inválidos", async () => {
   const pool = { connect: async () => { throw new Error("no debería conectarse"); } };
   const r = await actualizarDatosPublicados(pool, "id-del-token", { correo_contacto: "malo" });

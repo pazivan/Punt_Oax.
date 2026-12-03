@@ -93,11 +93,15 @@ function calcularCambiosRevisionServidor(fichaActual, body) {
   };
 
   if (tiene("nombre")) {
-    const nuevoNombre = normalizarTexto(typeof body.nombre === "string" ? body.nombre : "");
-    if (!nuevoNombre) {
-      errores.nombre = "El nombre institucional es obligatorio.";
+    if (body.nombre !== null && body.nombre !== undefined && typeof body.nombre !== "string") {
+      errores.nombre = "Debe ser texto.";
     } else {
-      revisarCampoTexto("nombre", "Nombre institucional", 255);
+      const nuevoNombre = normalizarTexto(body.nombre || "");
+      if (!nuevoNombre) {
+        errores.nombre = "El nombre institucional es obligatorio.";
+      } else {
+        revisarCampoTexto("nombre", "Nombre institucional", 255);
+      }
     }
   }
 

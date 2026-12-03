@@ -133,8 +133,12 @@ const ETIQUETA_TIPO_INSTITUCION = {
 
 function validarInformacion(form) {
   if (!resolverMunicipio(form.municipio_clave || form.municipio)) return 'Selecciona un municipio oficial de Oaxaca.'
-  if (!form.nombre.trim()) {
+  const nombreLimpio = form.nombre.trim()
+  if (!nombreLimpio) {
     return 'El nombre de la clínica es obligatorio.'
+  }
+  if (nombreLimpio.length > 255) {
+    return 'El nombre de la clínica no puede superar los 255 caracteres.'
   }
   if (form.telefono.trim() && !validarTelefono(form.telefono)) {
     return MENSAJE_TELEFONO
@@ -513,7 +517,7 @@ export default function PanelClinica({ sesion, onSalir }) {
   }
 
   const nombreCentroMostrado =
-    form.nombre.trim() || ficha.clinica?.nombre || 'Centro de Atención PuntoOax'
+    ficha.clinica?.nombre?.trim() || form.nombre.trim() || 'Centro de Atención PuntoOax'
   const municipioMostrado =
     form.municipio.trim() || ficha.clinica?.municipio || 'Oaxaca de Juárez'
   const tipoInstitucionTexto =
@@ -1350,14 +1354,16 @@ export default function PanelClinica({ sesion, onSalir }) {
         </div>
       </main>
 
-      <ModalSolicitudActualizacion
-        abierto={modalSolicitudAbierto}
-        cambios={comparacionCambios.cambiosRevision}
-        enviando={enviandoSolicitud}
-        errorServidor={errorSolicitud}
-        onCancelar={() => setModalSolicitudAbierto(false)}
-        onConfirmar={confirmarEnvioSolicitud}
-      />
+      {modalSolicitudAbierto && (
+        <ModalSolicitudActualizacion
+          abierto={modalSolicitudAbierto}
+          cambios={comparacionCambios.cambiosRevision}
+          enviando={enviandoSolicitud}
+          errorServidor={errorSolicitud}
+          onCancelar={() => setModalSolicitudAbierto(false)}
+          onConfirmar={confirmarEnvioSolicitud}
+        />
+      )}
 
       <footer className="panel-clinica-footer">
         <div className="panel-clinica-footer-container">
