@@ -102,9 +102,11 @@ function describirResultado(nombre, r) {
     for (const s of items) {
       lineas.push(`Servicio: ${seguro(s.servicio || s.nombre)}`);
       if (s.detalle_servicio) lineas.push(seguro(s.detalle_servicio));
-      if (nombre === 'consultarCostos') lineas.push(s.estado_costo === 'pendiente'
-        ? 'Modalidad de atención no registrada o pendiente de confirmar; no implica gratuidad.'
-        : `Modalidad de atención: ${seguro(s.etiqueta_modalidad || 'Por confirmar')}. ${seguro(s.nota)}`);
+      if (nombre === 'consultarCostos' || nombre === 'obtenerFichaCentro') lineas.push(
+        s.estado_costo === 'pendiente' || !s.modalidad_atencion
+          ? 'Modalidad de atención no registrada o pendiente de confirmar; no implica gratuidad.'
+          : `Modalidad de atención: ${seguro(s.etiqueta_modalidad || 'Por confirmar')}.${s.nota ? ` ${seguro(s.nota)}` : ''}`
+      );
       if (nombre === 'consultarRequisitos' || nombre === 'obtenerFichaCentro') {
         lineas.push(`Requisitos: ${seguro(s.requisitos || 'No registrados; confirma con el centro.')}`);
         if (s.estado_requisitos && s.estado_requisitos !== 'confirmado') lineas.push('Requisitos pendientes de confirmar con el centro.');

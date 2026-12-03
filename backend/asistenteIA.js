@@ -562,6 +562,11 @@ async function obtenerFichaCentro(pool, args = {}) {
 
   const horariosFormateados = formatearHorariosAtencion(ficha.horarios || []);
   const enlaceFicha = construirEnlaceCentro(centroBase.id_clinica);
+  const serviciosEnriquecidos = (Array.isArray(ficha.servicios) ? ficha.servicios : []).map((s) => ({
+    ...s,
+    ...evaluarEstadoCosto(s, centroBase.verificacion_datos),
+    ...evaluarEstadoRequisitos(s, centroBase.verificacion_datos),
+  }));
 
   return {
     encontrado: true,
@@ -580,9 +585,9 @@ async function obtenerFichaCentro(pool, args = {}) {
       correo_contacto: ficha.correo_contacto,
       sitio_web: ficha.sitio_web,
       ubicacion_confirmada: Boolean(ficha.ubicacion_confirmada),
-      servicios: ficha.servicios,
-      ...resumirCategoriasServicios(ficha.servicios),
-      habilitado_citas: Array.isArray(ficha.servicios) && ficha.servicios.some((s) => Boolean(s?.requiere_cita)),
+      servicios: serviciosEnriquecidos,
+      ...resumirCategoriasServicios(serviciosEnriquecidos),
+      habilitado_citas: serviciosEnriquecidos.some((s) => Boolean(s?.requiere_cita)),
       horarios: horariosFormateados,
       zona_horaria: ZONA_HORARIA,
       enlace_ficha: enlaceFicha,

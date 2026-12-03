@@ -15,7 +15,8 @@ SET modalidad_atencion = CASE
   WHEN costo_texto ~* '(mixt|cuota de recuperaci|escala|subsidi)' THEN 'mixta'
   WHEN (costo IS NOT NULL AND costo = 0)
     OR LOWER(BTRIM(COALESCE(costo_texto, ''))) IN ('gratuito', 'gratuita', 'sin costo') THEN 'gratuita'
-  WHEN costo IS NOT NULL AND costo > 0 THEN 'de_pago'
+  WHEN (costo IS NOT NULL AND costo > 0)
+    OR LOWER(BTRIM(COALESCE(costo_texto, ''))) IN ('de pago', 'pago', 'con costo') THEN 'de_pago'
   ELSE NULL
 END
 WHERE modalidad_atencion IS NULL;

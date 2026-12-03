@@ -60,6 +60,7 @@ const ALIAS = {
   requisitos: ["requisitos"],
   costo: ["costo", "precio"],
   costo_texto: ["costo_texto"],
+  modalidad_atencion: ["modalidad_atencion", "modalidad"],
   detalle_servicio: ["detalle_servicio", "detalle"],
   requiere_cita: ["requiere_cita", "cita"],
 };
@@ -173,6 +174,24 @@ function normalizarTipoInstitucion(valor) {
   if (texto.includes("ong") || texto.includes("no gubernamental") || texto.includes("social")) return "ong";
   if (texto.includes("public") || texto.includes("gobierno") || texto.includes("secretaria")) return "publica";
   if (texto.includes("otra") || texto.includes("otro")) return "otra";
+  return null;
+}
+
+function derivarModalidadHistorica({ modalidadRaw, costo, costoTexto }) {
+  const explicita = normalizarTexto(modalidadRaw);
+  if (explicita === "gratuita" || explicita === "gratuito") return "gratuita";
+  if (explicita === "de_pago" || explicita === "de pago" || explicita === "pago") return "de_pago";
+  if (explicita === "mixta" || explicita === "mixto") return "mixta";
+
+  const texto = normalizarTexto(costoTexto);
+  if (/(mixt|cuota de recuperacion|escala|subsidi)/.test(texto)) return "mixta";
+  if ((costo !== null && costo === 0) || ["gratuito", "gratuita", "sin costo"].includes(texto)) {
+    return "gratuita";
+  }
+  if ((costo !== null && costo > 0) || ["de pago", "pago", "con costo"].includes(texto)) {
+    return "de_pago";
+  }
+  // Nunca deducir gratuidad cuando la modalidad es desconocida o desde tipo_institucion.
   return null;
 }
 
@@ -422,6 +441,11 @@ function validarFila(registro, { catalogoIle = false } = {}) {
       requisitos: limpiar(obtener(registro, "requisitos")).slice(0, 2000) || null,
       costo: numero(obtener(registro, "costo")),
       costo_texto: limpiar(obtener(registro, "costo_texto")).slice(0, 100) || null,
+      modalidad_atencion: derivarModalidadHistorica({
+        modalidadRaw: obtener(registro, "modalidad_atencion"),
+        costo: numero(obtener(registro, "costo")),
+        costoTexto: limpiar(obtener(registro, "costo_texto")).slice(0, 100) || null,
+      }),
       detalle_servicio: limpiar(obtener(registro, "detalle_servicio")).slice(0, 2000) || null,
       requiere_cita: normalizarBoolean(obtener(registro, "requiere_cita")),
       horarios: parsearHorario(registro),
@@ -440,6 +464,15 @@ function fusionar(destino, origen) {
     destino.situacion_ubicacion = origen.situacion_ubicacion;
   }
   if (origen.costo !== null && destino.costo === null) destino.costo = origen.costo;
+  if (origen.modalidad_atencion && !destino.modalidad_atencion) {
+    destino.modalidad_atencion = origen.modalidad_atencion;
+  } else if (
+    origen.modalidad_atencion &&
+    destino.modalidad_atencion &&
+    origen.modalidad_atencion !== destino.modalidad_atencion
+  ) {
+    destino.modalidad_atencion = "mixta";
+  }
   if (!destino.requisitos && origen.requisitos) destino.requisitos = origen.requisitos;
 
   const clavesHorario = new Set(destino.horarios.map((h) =>
@@ -584,25 +617,54 @@ async function actualizarClinica(client, idClinica, datos) {
 }
 
 async function guardarServicios(client, idClinica, datos, servicios, conservar = false) {
+  const { rows: colModalidad } = await client.query(`
+    SELECT EXISTS (
+      SELECT 1 FROM information_schema.columns
+      WHERE table_schema = current_schema()
+        AND table_name = 'clinicas_servicios'
+        AND column_name = 'modalidad_atencion'
+    ) AS disponible
+  `);
+  const tieneColModalidad = Boolean(colModalidad[0]?.disponible);
   let guardados = 0;
   for (const categoria of datos.categorias) {
     const servicio = servicios.get(categoria);
-    await client.query(`
-      INSERT INTO clinicas_servicios (
-        id_clinica, id_servicio, requisitos, costo, costo_texto, detalle_servicio,
-        requiere_cita, activo, id_origen
-      ) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, $8)
-      ON CONFLICT (id_clinica, id_servicio) ${conservar ? "DO NOTHING" : `DO UPDATE SET
-        activo = TRUE,
-        requisitos = COALESCE(EXCLUDED.requisitos, clinicas_servicios.requisitos),
-        costo = COALESCE(EXCLUDED.costo, clinicas_servicios.costo),
-        costo_texto = COALESCE(EXCLUDED.costo_texto, clinicas_servicios.costo_texto),
-        detalle_servicio = COALESCE(EXCLUDED.detalle_servicio, clinicas_servicios.detalle_servicio),
-        requiere_cita = EXCLUDED.requiere_cita`}
-    `, [
-      idClinica, servicio.id_servicio, datos.requisitos, datos.costo, datos.costo_texto,
-      datos.detalle_servicio, datos.requiere_cita, datos.id_origen,
-    ]);
+    if (tieneColModalidad) {
+      await client.query(`
+        INSERT INTO clinicas_servicios (
+          id_clinica, id_servicio, requisitos, costo, costo_texto, modalidad_atencion,
+          detalle_servicio, requiere_cita, activo, id_origen
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, TRUE, $9)
+        ON CONFLICT (id_clinica, id_servicio) ${conservar ? "DO NOTHING" : `DO UPDATE SET
+          activo = TRUE,
+          requisitos = COALESCE(EXCLUDED.requisitos, clinicas_servicios.requisitos),
+          costo = COALESCE(EXCLUDED.costo, clinicas_servicios.costo),
+          costo_texto = COALESCE(EXCLUDED.costo_texto, clinicas_servicios.costo_texto),
+          modalidad_atencion = COALESCE(EXCLUDED.modalidad_atencion, clinicas_servicios.modalidad_atencion),
+          detalle_servicio = COALESCE(EXCLUDED.detalle_servicio, clinicas_servicios.detalle_servicio),
+          requiere_cita = EXCLUDED.requiere_cita`}
+      `, [
+        idClinica, servicio.id_servicio, datos.requisitos, datos.costo, datos.costo_texto,
+        datos.modalidad_atencion, datos.detalle_servicio, datos.requiere_cita, datos.id_origen,
+      ]);
+    } else {
+      await client.query(`
+        INSERT INTO clinicas_servicios (
+          id_clinica, id_servicio, requisitos, costo, costo_texto, detalle_servicio,
+          requiere_cita, activo, id_origen
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, TRUE, $8)
+        ON CONFLICT (id_clinica, id_servicio) ${conservar ? "DO NOTHING" : `DO UPDATE SET
+          activo = TRUE,
+          requisitos = COALESCE(EXCLUDED.requisitos, clinicas_servicios.requisitos),
+          costo = COALESCE(EXCLUDED.costo, clinicas_servicios.costo),
+          costo_texto = COALESCE(EXCLUDED.costo_texto, clinicas_servicios.costo_texto),
+          detalle_servicio = COALESCE(EXCLUDED.detalle_servicio, clinicas_servicios.detalle_servicio),
+          requiere_cita = EXCLUDED.requiere_cita`}
+      `, [
+        idClinica, servicio.id_servicio, datos.requisitos, datos.costo, datos.costo_texto,
+        datos.detalle_servicio, datos.requiere_cita, datos.id_origen,
+      ]);
+    }
     guardados += 1;
   }
   return guardados;

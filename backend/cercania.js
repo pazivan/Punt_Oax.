@@ -11,6 +11,7 @@
 
 const { fichaPublica } = require("./catalogoPublico");
 const { consultarCentrosCercanos } = require("./cercaniaPostgis");
+const { resumirModalidadClinica } = require("../frontend/src/utils/servicios.mjs");
 
 const RADIO_PREDETERMINADO_KM = 10;
 const LIMITE_PREDETERMINADO = 10;
@@ -82,7 +83,12 @@ function validarParametros(query = {}) {
 // ------------------------------------------------------------------
 function formatearCentro(fila) {
   // fichaPublica oculta teléfono/horario/correo/cp si el catálogo los marca como pendientes.
-  const publica = fichaPublica({ horarios: [], ...fila });
+  const serviciosDetallados = Array.isArray(fila.servicios_detallados) ? fila.servicios_detallados : [];
+  const publica = fichaPublica({
+    horarios: [],
+    ...fila,
+    modalidad_atencion: fila.modalidad_atencion ?? resumirModalidadClinica(serviciosDetallados),
+  });
   return {
     ...publica,
     latitud: Number(publica.latitud),
