@@ -44,7 +44,7 @@ import { validarEmail, validarTelefono } from '../../utils/validaciones'
 import { describirErrorConsulta } from '../../utils/erroresConsulta.js'
 import '../../styles/Inicio.css'
 import '../../css/PanelClinica.css'
-import { areasDesdeServicios } from '../../utils/servicios.mjs'
+import { alternarSeleccionServicio, areasDesdeServicios } from '../../utils/servicios.mjs'
 import { construirSolicitudRevision } from '../../utils/revisionClinica.js'
 import './RevisionClinica.css'
 
@@ -156,6 +156,9 @@ function validarInformacion(form) {
     } catch {
       return `El ${campo} debe iniciar con http:// o https://.`
     }
+  }
+  if (Object.values(form.servicios).some(s => s.seleccionado && !s.detalle?.trim())) {
+    return 'Describe los servicios de cada área seleccionada.'
   }
   if (Object.values(form.servicios).some(s => s.seleccionado && s.requisitos?.trim().length > 2000)) {
     return 'Los requisitos de cada servicio no pueden superar los 2000 caracteres.'
@@ -367,17 +370,9 @@ export default function PanelClinica({ sesion, onSalir }) {
   const alternarServicio = (categoria) => {
     setForm((actual) => ({
       ...actual,
-      servicios: {
-        ...actual.servicios,
-        [categoria]: {
-          ...actual.servicios[categoria],
-          seleccionado: !actual.servicios[categoria].seleccionado,
-          detalle: actual.servicios[categoria].seleccionado
-            ? ''
-            : actual.servicios[categoria].detalle,
-        },
-      },
+      servicios: alternarSeleccionServicio(actual.servicios, categoria),
     }))
+    setError('')
     setMensaje('')
   }
 

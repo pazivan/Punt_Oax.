@@ -1,8 +1,14 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { areasDesdeServicios } from '../src/utils/servicios.mjs'
+import fs from 'node:fs'
+import path from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { alternarSeleccionServicio, areasDesdeServicios } from '../src/utils/servicios.mjs'
 import { compararFichaConFormulario } from '../src/utils/comparacionFicha.js'
+import { construirSolicitudRevision } from '../src/utils/revisionClinica.js'
 import { construirPayloadFicha, validarFormatoFicha, validarFichaCompleta, idCampoError, primerCampoConError } from '../src/utils/validacionFicha.js'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 const ficha = {
   clinica: {},
@@ -57,4 +63,46 @@ test('son opcionales, admiten hasta 2000 caracteres y no se envían para áreas 
   assert.equal(validarFormatoFicha(form).requisitos_its, undefined)
   assert.equal(construirPayloadFicha(form).servicios.length, 1)
   assert.equal(construirPayloadFicha(form).servicios[0].categoria, 'ile')
+})
+
+test('#161: desmarcar y volver a marcar antes de guardar recupera en memoria detalles y requisitos; si queda desmarcado se excluye', () => {
+  const form = formulario()
+  form.servicios.its.detalle = 'Pruebas rápidas y consejería editada'
+  form.servicios.its.requisitos = 'Presentar CURP o identificación'
+  form.servicios.its.costo = '0'
+  form.servicios.its.costo_texto = 'Gratuito'
+
+  // Se desmarca ITS
+  form.servicios = alternarSeleccionServicio(form.servicios, 'its')
+  assert.equal(form.servicios.its.seleccionado, false)
+  // Si se guardara o enviara a revisión ahora, ITS queda excluido
+  assert.deepEqual(construirPayloadFicha(form).servicios.map(s => s.categoria), ['ile'])
+  const solicitudConRetiro = construirSolicitudRevision(
+    { ...form, enlaces_informacion: [], documentos_ids: [] },
+    ficha,
+    'Retirar ITS'
+  )
+  assert.deepEqual(solicitudConRetiro.areas_servicio, ['ile'])
+  assert.deepEqual(solicitudConRetiro.servicios.map(s => s.categoria), ['ile'])
+
+  // Se vuelve a marcar ITS antes de guardar -> recupera detalle y requisitos intactos
+  form.servicios = alternarSeleccionServicio(form.servicios, 'its')
+  assert.equal(form.servicios.its.seleccionado, true)
+  assert.equal(form.servicios.its.detalle, 'Pruebas rápidas y consejería editada')
+  assert.equal(form.servicios.its.requisitos, 'Presentar CURP o identificación')
+  assert.equal(form.servicios.its.costo, '0')
+  assert.equal(form.servicios.its.costo_texto, 'Gratuito')
+})
+
+test('#163: DetalleCentro retira el bloque de requisitos generales y ServicioCentro conserva requisitos por servicio', () => {
+  const detalleSrc = fs.readFileSync(path.resolve(__dirname, '../src/components/Inicio/DetalleCentro.jsx'), 'utf8')
+  const detalleLegadoSrc = fs.readFileSync(path.resolve(__dirname, '../src/components/DetalleCentro.jsx'), 'utf8')
+  const servicioSrc = fs.readFileSync(path.resolve(__dirname, '../src/components/Inicio/ServicioCentro.jsx'), 'utf8')
+
+  assert.equal(detalleSrc.includes('Requisitos generales'), false)
+  assert.equal(detalleSrc.includes('className="detalle-before-visit"'), false)
+  assert.equal(detalleSrc.includes('clinica.requisitos'), false)
+  assert.equal(detalleLegadoSrc.includes('etiqueta="Requisitos"'), false)
+  assert.match(detalleSrc, /<ServicioCentro/)
+  assert.match(servicioSrc, /servicio\.requisitos/)
 })

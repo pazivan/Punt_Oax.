@@ -59,3 +59,50 @@ test('pendientes no reaparecen en API pública ni a través de horarios anterior
   assert.doesNotMatch(registros[8].direccion, /\b418\b/);
   assert.doesNotMatch(registros[13].direccion, /\b75\b/);
 });
+
+test('#163: fichaPublica elimina requisitos combinados y conserva requisitos individuales por servicio', () => {
+  const publica = fichaPublica({
+    id_clinica: 'c1',
+    nombre: 'Centro',
+    requisitos: 'Requisitos ITS; Requisitos ILE',
+    servicios_detallados: [
+      {
+        id_clinica_servicio: 'cs-its',
+        id_servicio: 's-its',
+        nombre: 'Detección de ITS',
+        categoria: 'ITS',
+        detalle_servicio: '  Pruebas rápidas  ',
+        requisitos: '  Presentar identificación  ',
+        costo: '0',
+        costo_texto: '  Gratuito  ',
+        requiere_cita: true,
+      },
+      {
+        id_clinica_servicio: 'cs-ile',
+        id_servicio: 's-ile',
+        nombre: 'Interrupción Legal del Embarazo (ILE)',
+        categoria: 'ILE',
+        detalle_servicio: 'Orientación médica',
+        requisitos: '   ',
+        costo: null,
+        costo_texto: '',
+        requiere_cita: false,
+      },
+    ],
+  });
+
+  assert.equal('requisitos' in publica, false);
+  assert.equal(publica.servicios_detallados.length, 2);
+  assert.equal(publica.servicios_detallados[0].requisitos, 'Presentar identificación');
+  assert.equal(publica.servicios_detallados[0].detalle_servicio, 'Pruebas rápidas');
+  assert.equal(publica.servicios_detallados[0].costo, 0);
+  assert.equal(publica.servicios_detallados[0].costo_texto, 'Gratuito');
+  assert.equal(publica.servicios_detallados[1].requisitos, null);
+  assert.equal(publica.servicios_detallados[1].costo, null);
+  assert.equal(publica.servicios_detallados[1].requiere_cita, false);
+
+  const servidorSrc = fs.readFileSync(path.join(__dirname, '../servidor.js'), 'utf8');
+  const cercaniaSrc = fs.readFileSync(path.join(__dirname, '../cercaniaPostgis.js'), 'utf8');
+  assert.doesNotMatch(servidorSrc, /AS requisitos/);
+  assert.doesNotMatch(cercaniaSrc, /AS requisitos/);
+});

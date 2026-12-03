@@ -38,7 +38,7 @@ import SelectorUbicacionMapa from './SelectorUbicacionMapa.jsx'
 import EditorHorarios from './EditorHorarios.jsx'
 import RequisitosServicio from './RequisitosServicio.jsx'
 import HistorialSolicitudesClinica from './HistorialSolicitudesClinica.jsx'
-import { areasDesdeServicios } from '../../utils/servicios.mjs'
+import { alternarSeleccionServicio, areasDesdeServicios } from '../../utils/servicios.mjs'
 
 const AREAS = [
   {
@@ -386,18 +386,9 @@ export default function FichaClinica({ sesion, onSalir }) {
   const alternarServicio = (categoria) => {
     setForm((actual) => ({
       ...actual,
-      servicios: {
-        ...actual.servicios,
-        [categoria]: {
-          ...actual.servicios[categoria],
-          seleccionado: !actual.servicios[categoria].seleccionado,
-          detalle: actual.servicios[categoria].seleccionado
-            ? ''
-            : actual.servicios[categoria].detalle,
-        },
-      },
+      servicios: alternarSeleccionServicio(actual.servicios, categoria),
     }))
-    limpiarErrores(['servicios', `servicio_${categoria}`])
+    limpiarErrores(['servicios', `servicio_${categoria}`, `requisitos_${categoria}`])
     setMensaje('')
   }
 
@@ -467,6 +458,11 @@ export default function FichaClinica({ sesion, onSalir }) {
   async function persistirBorrador() {
     const respuesta = await guardarBorradorClinica(construirPayloadFicha(form))
     setFicha(respuesta)
+    setForm((actual) =>
+      actual
+        ? { ...actual, servicios: areasDesdeServicios(respuesta.servicios) }
+        : actual
+    )
     setFaltantes(Array.isArray(respuesta.faltantes) ? respuesta.faltantes : [])
     return respuesta
   }

@@ -150,8 +150,8 @@ async function consultarDatosPublicados(db, idClinica) {
     return respuesta(403, respuestaNoAprobada(clinica.estado_publicacion));
   }
   const servicios = await db.query(
-    `SELECT s.id_servicio, s.nombre, s.categoria, cs.detalle_servicio, cs.costo, cs.costo_texto,
-            cs.requisitos, cs.requiere_cita
+    `SELECT cs.id_clinica_servicio, s.id_servicio, s.nombre, s.categoria, cs.detalle_servicio,
+            cs.costo, cs.costo_texto, cs.requisitos, cs.requiere_cita
      FROM clinicas_servicios cs
      INNER JOIN servicios s ON s.id_servicio = cs.id_servicio
      WHERE cs.id_clinica = $1 AND cs.activo = TRUE AND s.activo = TRUE

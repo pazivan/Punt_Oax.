@@ -188,7 +188,18 @@ function calcularCambiosRevisionServidor(fichaActual, body) {
     } else {
       const nuevasAreas = [...new Set(body.areas_servicio)].sort();
       const actualesAreas = [...new Set((fichaActual.servicios || []).map((s) => String(s.categoria || "").trim().toLowerCase()).filter((c) => Object.hasOwn(ETIQUETAS_AREA, c)))].sort();
-      if (JSON.stringify(actualesAreas) !== JSON.stringify(nuevasAreas)) {
+      const areasAgregadas = nuevasAreas.filter((c) => !actualesAreas.includes(c));
+      if (areasAgregadas.length > 0) {
+        const listaServicios = Array.isArray(body.servicios) ? body.servicios : [];
+        const faltaDetalle = areasAgregadas.some((cat) => {
+          const item = listaServicios.find((s) => s && typeof s === "object" && s.categoria === cat);
+          return !item || typeof item.detalle_servicio !== "string" || !item.detalle_servicio.trim();
+        });
+        if (faltaDetalle) {
+          errores.servicios = "Describe el servicio del área nueva antes de solicitar su aprobación.";
+        }
+      }
+      if (!errores.servicios && JSON.stringify(actualesAreas) !== JSON.stringify(nuevasAreas)) {
         cambios.push({
           campo: "areas_servicio",
           etiqueta: "Áreas de atención (ITS / ILE)",
