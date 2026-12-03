@@ -53,7 +53,16 @@ app.use(cors());
 app.use(express.json());
 app.get("/api/municipios", (_req, res) => res.json({ ...fuenteMunicipios, municipios }));
 const { enviarDesafio, proveedor: proveedorCorreo, limiteIp: limiteCorreo } = registrarRutasCorreo(app, { pool, hashearPassword, validarPassword });
-registrarRutasGoogle(app, { pool, crearSesionActiva, verificarPassword, limiteIp: limiteCorreo });
+registrarRutasGoogle(app, {
+  pool,
+  crearSesionActiva,
+  verificarPassword,
+  hashearPassword,
+  validarPassword,
+  autenticarToken,
+  requerirRol,
+  limiteIp: limiteCorreo,
+});
 // Registrar las rutas estáticas de la agenda antes de /api/clinicas/:id.
 registrarRutasAgendaClinica(app, { pool, autenticarToken, requerirRol });
 // Centros cercanos (Sprint 8 · #94 y #95). Debe ir antes de /api/clinicas/:id.

@@ -78,7 +78,7 @@ export function iniciarSesion(correo, password) {
   return enviarAuth('/api/auth/login-usuario', { correo, password })
 }
 
-export async function enviarGoogle(accion, datos, signal) {
+export async function enviarGoogle(accion, datos, signal, token = null) {
   const controlador = new AbortController()
   const abortar = () => controlador.abort()
   if (signal?.aborted) abortar()
@@ -91,7 +91,11 @@ export async function enviarGoogle(accion, datos, signal) {
       respuesta = await fetch(`/api/auth/google${accion}`, {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Puntoax-Google': '1' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Puntoax-Google': '1',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify(datos),
         signal: controlador.signal,
       })
@@ -105,6 +109,11 @@ export async function enviarGoogle(accion, datos, signal) {
     clearTimeout(plazo)
     signal?.removeEventListener('abort', abortar)
   }
+}
+
+export function establecerPasswordGoogle(datos, signal) {
+  const token = leerSesion()?.token
+  return enviarGoogle('/establecer-password', datos, signal, token)
 }
 
 export function iniciarSesionClinica(correo, password) {

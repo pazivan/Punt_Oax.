@@ -9,6 +9,106 @@ export default function GoogleAuth(props) {
   return CLIENT_ID ? <GoogleConfigurado {...props} /> : null
 }
 
+export function ReautenticarGoogle({ correo = '', disabled = false, onVerificado, onError }) {
+  const contenedor = useRef(null)
+  const callbacks = useRef({ onVerificado, onError })
+  const [ciclo, setCiclo] = useState(0)
+  const [estado, setEstado] = useState(CLIENT_ID ? 'preparando' : 'no_configurado')
+  const [mensaje, setMensaje] = useState('')
+
+  useEffect(() => {
+    callbacks.current = { onVerificado, onError }
+  }, [onVerificado, onError])
+
+  useEffect(() => {
+    if (!CLIENT_ID) return undefined
+    let activo = true
+    const controlador = new AbortController()
+    const destino = contenedor.current
+    async function preparar() {
+      try {
+        const gis = await cargarGoogleIdentity()
+        if (!activo) return
+        const desafio = await enviarGoogle('/desafio', {}, controlador.signal)
+        if (!activo) return
+        gis.initialize({
+          client_id: CLIENT_ID,
+          nonce: desafio.nonce,
+          ux_mode: 'popup',
+          auto_select: false,
+          login_hint: correo || undefined,
+          context: 'use',
+          callback: ({ credential }) => {
+            if (!activo) return
+            if (!credential) {
+              setEstado('error')
+              setMensaje('Google no devolvió una credencial válida.')
+              callbacks.current.onError?.('Google no devolvió una credencial válida.')
+              return
+            }
+            setMensaje('')
+            setEstado('verificado')
+            callbacks.current.onVerificado?.({ ...desafio, credential })
+          },
+        })
+        gis.renderButton(destino, {
+          type: 'standard',
+          theme: 'outline',
+          size: 'large',
+          shape: 'rectangular',
+          text: 'continue_with',
+          locale: 'es',
+          width: Math.floor(Math.min(340, destino?.parentElement?.getBoundingClientRect().width || 280)),
+        })
+        setEstado('listo')
+      } catch (error) {
+        if (!activo) return
+        setEstado('error')
+        const texto = error?.message || 'No se pudo preparar la verificación con Google.'
+        setMensaje(texto)
+        callbacks.current.onError?.(texto)
+      }
+    }
+    preparar()
+    return () => {
+      activo = false
+      controlador.abort()
+      destino?.replaceChildren()
+    }
+  }, [ciclo, correo])
+
+  if (!CLIENT_ID) {
+    return (
+      <p className="auth-info-text" role="status">
+        La verificación con Google no está configurada en este entorno (`VITE_GOOGLE_CLIENT_ID`).
+      </p>
+    )
+  }
+
+  return (
+    <div className="auth-google" aria-busy={estado === 'preparando'}>
+      <div
+        ref={contenedor}
+        className="auth-google-button"
+        inert={disabled || estado !== 'listo'}
+        hidden={estado !== 'listo'}
+      />
+      {estado === 'preparando' && <p role="status">Preparando verificación con Google…</p>}
+      {mensaje && <p className="auth-error-alert" role="alert">{mensaje}</p>}
+      {estado === 'error' && (
+        <button
+          type="button"
+          className="auth-inline-link"
+          disabled={disabled}
+          onClick={() => { setMensaje(''); setEstado('preparando'); setCiclo((c) => c + 1) }}
+        >
+          Reintentar verificación con Google
+        </button>
+      )}
+    </div>
+  )
+}
+
 function GoogleConfigurado({ registro = false, disabled = false, onSuccess, onBusy }) {
   const contenedor = useRef(null)
   const callbacks = useRef({ onSuccess, onBusy })

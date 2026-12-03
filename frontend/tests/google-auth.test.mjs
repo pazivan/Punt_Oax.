@@ -1,6 +1,6 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { enviarGoogle } from '../src/api/auth.js'
+import { enviarGoogle, establecerPasswordGoogle, guardarSesion } from '../src/api/auth.js'
 
 test('Google envía JSON con protección CSRF, cookie same-origin y sin poner credenciales en URL', async () => {
   let peticion
@@ -50,4 +50,36 @@ test('el intercambio Google no deja esperando indefinidamente ante una API sin r
     t.mock.timers.tick(20000)
     await pendiente
   } finally { globalThis.fetch = previo; t.mock.timers.reset() }
+})
+
+test('establecerPasswordGoogle envía token Bearer y cabeceras CSRF a /api/auth/google/establecer-password', async () => {
+  const previo = globalThis.fetch
+  let peticion
+  const crearStorage = () => {
+    const mapa = new Map()
+    return {
+      getItem: (k) => (mapa.has(k) ? mapa.get(k) : null),
+      setItem: (k, v) => mapa.set(k, String(v)),
+      removeItem: (k) => mapa.delete(k),
+    }
+  }
+  globalThis.localStorage = crearStorage()
+  globalThis.sessionStorage = crearStorage()
+  guardarSesion({ token: 'jwt-google-123', usuario: { id: 'u1' } }, 'usuario')
+  globalThis.fetch = async (url, opciones) => {
+    peticion = { url, opciones }
+    return { ok: true, json: async () => ({ tiene_password: true, tiene_google: true }) }
+  }
+  try {
+    const res = await establecerPasswordGoogle({
+      desafio: 'd', csrf: 'c', credential: 'cred', passwordNueva: 'Clave123!', passwordConfirmacion: 'Clave123!',
+    })
+    assert.equal(res.tiene_password, true)
+    assert.equal(peticion.url, '/api/auth/google/establecer-password')
+    assert.equal(peticion.opciones.headers.Authorization, 'Bearer jwt-google-123')
+    assert.equal(peticion.opciones.headers['X-Puntoax-Google'], '1')
+    assert.equal(peticion.opciones.credentials, 'same-origin')
+  } finally {
+    globalThis.fetch = previo
+  }
 })

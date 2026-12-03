@@ -36,6 +36,7 @@ async function verificarCredencial(credential, clientId, cliente = clienteGoogle
 
 function registrarRutasGoogle(app, {
   pool, crearSesionActiva, verificarPassword, limiteIp,
+  hashearPassword, validarPassword, autenticarToken, requerirRol,
   env = process.env, verificar = verificarCredencial,
 }) {
   const clientId = env.GOOGLE_CLIENT_ID?.trim();
@@ -102,6 +103,8 @@ function registrarRutasGoogle(app, {
     return { token, sesion_politica, usuario: {
       id: cuenta.id_usuario, correo: cuenta.correo, nombre: cuenta.nombre,
       apellidos: cuenta.apellidos, telefono: cuenta.telefono || null, rol: 'usuario',
+      tiene_password: Boolean(cuenta.password_hash),
+      tiene_google: Boolean(cuenta.google_sub),
     } };
   };
   const transaccion = async (fn) => {
@@ -187,6 +190,53 @@ function registrarRutasGoogle(app, {
     });
     res.json(cuerpo);
   }));
+
+  if (autenticarToken && requerirRol && hashearPassword && validarPassword) {
+    app.post('/api/auth/google/establecer-password', autenticarToken, requerirRol(['usuario']), proteger(async (req, res) => {
+      const { passwordNueva, passwordConfirmacion, credential, desafio } = req.body || {};
+      if (typeof passwordNueva !== 'string' || !passwordNueva ||
+          typeof passwordConfirmacion !== 'string' || !passwordConfirmacion) {
+        throw fallo(400, 'PASSWORD_REQUERIDO', 'Ingresa la nueva contraseña y su confirmación.');
+      }
+      const errorPolitica = validarPassword(passwordNueva);
+      if (errorPolitica) throw fallo(400, 'PASSWORD_INVALIDO', errorPolitica);
+      if (passwordNueva !== passwordConfirmacion) {
+        throw fallo(400, 'PASSWORD_NO_COINCIDE', 'La confirmación de la nueva contraseña no coincide.');
+      }
+
+      const intento = await consumir(req, 'acceso', desafio);
+      if (typeof credential !== 'string' || credential.length > 16384) {
+        throw fallo(400, 'GOOGLE_TOKEN_REQUERIDO', 'Falta la verificación reciente con Google.');
+      }
+      const identidad = await verificar(credential, clientId);
+      if (!esSecreto(identidad.nonce) || hash(identidad.nonce) !== intento.nonce_hash) {
+        throw fallo(401, 'GOOGLE_NONCE_INVALIDO', 'La credencial no pertenece a este intento. Vuelve a comenzar.');
+      }
+
+      const cuerpo = await transaccion(async (db) => {
+        const { rows: [cuenta] } = await db.query(`SELECT ${COLUMNAS} FROM usuarios WHERE id_usuario=$1 FOR UPDATE`, [req.usuario.id]);
+        if (!cuenta) throw fallo(403, 'SESION_INVALIDA', 'Sesión inválida.');
+        comprobarCuenta(cuenta);
+        if (!cuenta.google_sub) {
+          throw fallo(403, 'GOOGLE_NO_VINCULADO', 'Esta cuenta no está vinculada a Google.');
+        }
+        if (cuenta.password_hash) {
+          throw fallo(409, 'PASSWORD_YA_ESTABLECIDO', 'Tu cuenta ya tiene contraseña local. Usa el cambio de contraseña habitual.');
+        }
+        if (identidad.sub !== cuenta.google_sub || identidad.email !== cuenta.correo.trim().toLowerCase()) {
+          throw fallo(403, 'GOOGLE_IDENTIDAD_DISTINTA', 'La verificación de Google no corresponde a la cuenta autenticada.');
+        }
+        const passwordHash = await hashearPassword(passwordNueva);
+        await db.query('UPDATE usuarios SET password_hash=$1 WHERE id_usuario=$2', [passwordHash, cuenta.id_usuario]);
+        return {
+          mensaje: 'Contraseña establecida correctamente. Ya puedes iniciar sesión con tu correo y contraseña o con Google.',
+          tiene_password: true,
+          tiene_google: true,
+        };
+      });
+      res.json(cuerpo);
+    }));
+  }
 }
 
 module.exports = { registrarRutasGoogle, verificarCredencial };
