@@ -22,9 +22,10 @@
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const { validarTelefono, normalizarTelefono } = require("./validacionesRegistro");
 const { esEstadoOperativo, respuestaNoAprobada } = require("./clinicasEstado");
+const { normalizarModalidadAtencion } = require("../frontend/src/utils/servicios.mjs");
 const REGEX_CORREO = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
 const CAMPOS_CLINICA = ["telefono", "correo_contacto", "sitio_web", "descripcion"];
-const CAMPOS_SERVICIO = ["detalle_servicio", "costo", "costo_texto", "requisitos", "requiere_cita"];
+const CAMPOS_SERVICIO = ["detalle_servicio", "modalidad_atencion", "requisitos", "requiere_cita"];
 
 const respuesta = (status, body) => ({ status, body });
 const esUrl = (v) => {
@@ -70,16 +71,8 @@ const REGLAS_CLINICA = {
 
 const REGLAS_SERVICIO = {
   detalle_servicio: (v) => textoOpcional(v, 2000),
-  costo_texto: (v) => textoOpcional(v, 100),
+  modalidad_atencion: (v) => normalizarModalidadAtencion(v),
   requisitos: (v) => textoOpcional(v, 2000),
-  costo: (v) => {
-    if (v === null || v === "") return { valor: null };
-    const numero = typeof v === "string" ? Number(v.trim()) : v;
-    if (typeof numero !== "number" || !Number.isFinite(numero) || numero < 0 || numero > 99999999) {
-      return { error: "El costo debe ser un número mayor o igual a 0." };
-    }
-    return { valor: Math.round(numero * 100) / 100 };
-  },
   requiere_cita: (v) => (typeof v === "boolean" ? { valor: v } : { error: "Debe ser verdadero o falso." }),
 };
 
@@ -150,7 +143,8 @@ async function consultarDatosPublicados(db, idClinica) {
     return respuesta(403, respuestaNoAprobada(clinica.estado_publicacion));
   }
   const servicios = await db.query(
-    `SELECT s.id_servicio, s.nombre, s.categoria, cs.detalle_servicio, cs.costo, cs.costo_texto,
+    `SELECT s.id_servicio, s.nombre, s.categoria, cs.detalle_servicio,
+            to_jsonb(cs)->>'modalidad_atencion' AS modalidad_atencion,
             cs.requisitos, cs.requiere_cita
      FROM clinicas_servicios cs
      INNER JOIN servicios s ON s.id_servicio = cs.id_servicio
@@ -160,7 +154,7 @@ async function consultarDatosPublicados(db, idClinica) {
   );
   return respuesta(200, {
     clinica: { ...clinica, puede_editar_datos: false, requiere_revision: true },
-    servicios: servicios.rows.map((s) => ({ ...s, costo: s.costo === null ? null : Number(s.costo) })),
+    servicios: servicios.rows,
   });
 }
 

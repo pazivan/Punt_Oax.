@@ -1,4 +1,4 @@
-import { categoriaServicio } from './servicios.mjs'
+import { categoriaServicio, normalizarModalidadAtencion } from './servicios.mjs'
 
 export function construirSolicitudRevision(form, ficha, motivo) {
   const payload = { motivo }
@@ -16,9 +16,10 @@ export function construirSolicitudRevision(form, ficha, motivo) {
     categoria,
     ...(ficha.servicios.find(base => categoriaServicio(base.categoria) === categoria)?.id_servicio
       ? { id_servicio: ficha.servicios.find(base => categoriaServicio(base.categoria) === categoria).id_servicio } : {}),
-    detalle_servicio: s.detalle.trim() || null, requisitos: s.requisitos.trim() || null,
-    costo: String(s.costo).trim() === '' ? null : Number(s.costo),
-    costo_texto: s.costo_texto.trim() || null, requiere_cita: s.requiere_cita,
+    detalle_servicio: s.detalle.trim() || null,
+    requisitos: s.requisitos.trim() || null,
+    modalidad_atencion: normalizarModalidadAtencion(s.modalidad_atencion).valor,
+    requiere_cita: s.requiere_cita,
   }))
   payload.enlaces_informacion = form.enlaces_informacion.map(e => ({ titulo: e.titulo.trim(), url: e.url.trim() }))
   if (form.documentos_ids.length || ficha.documentos?.length) payload.documentos_ids = form.documentos_ids

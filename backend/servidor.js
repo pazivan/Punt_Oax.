@@ -30,6 +30,7 @@ const { calcularCambiosRevisionServidor } = require("./comparacionFicha");
 const { validarCoordenadas } = require("./ubicacion");
 const { municipios, fuenteMunicipios, resolverMunicipio, validarMunicipioEntrada } = require("../frontend/src/utils/municipios.mjs");
 const { errorNombre } = require("../frontend/src/utils/nombres.mjs");
+const { normalizarModalidadAtencion, resumirModalidadClinica } = require("../frontend/src/utils/servicios.mjs");
 const {
   consultarEstadoClinica,
   esEstadoOperativo,
@@ -138,6 +139,11 @@ function validarServicios(valor, { permitirVacio }) {
         return { error: "Los requisitos de cada servicio no pueden superar los 2000 caracteres." };
       }
       servicio.requisitos = requisitos;
+    }
+    if (Object.hasOwn(item, "modalidad_atencion")) {
+      const mod = normalizarModalidadAtencion(item.modalidad_atencion);
+      if (mod.error) return { error: mod.error };
+      servicio.modalidad_atencion = mod.valor;
     }
     categorias.add(item.categoria);
     servicios.push(servicio);
@@ -311,8 +317,13 @@ function evaluarFaltantes(clinica, servicios, horarios, documentos) {
     faltantes.push("Confirma la ubicación de la clínica en el mapa");
   }
   if (servicios.length === 0) faltantes.push("Al menos un área de atención (ITS o ILE)");
-  else if (servicios.some((servicio) => !servicio.detalle_servicio)) {
-    faltantes.push("La descripción de cada servicio seleccionado");
+  else {
+    if (servicios.some((servicio) => !servicio.detalle_servicio)) {
+      faltantes.push("La descripción de cada servicio seleccionado");
+    }
+    if (servicios.some((servicio) => !servicio.modalidad_atencion)) {
+      faltantes.push("La modalidad de atención de cada servicio seleccionado");
+    }
   }
   if (horarios.length === 0) faltantes.push("Al menos una franja horaria");
   if (documentos.length === 0) faltantes.push("Al menos un documento de respaldo");
@@ -347,7 +358,7 @@ async function cargarFicha(idClinica, db = pool) {
     );
   const serviciosResultado = await db.query(
       `SELECT s.id_servicio, s.categoria, s.nombre, cs.detalle_servicio, cs.requisitos,
-              cs.costo, cs.costo_texto, cs.requiere_cita
+              to_jsonb(cs)->>'modalidad_atencion' AS modalidad_atencion, cs.requiere_cita
        FROM clinicas_servicios cs
        JOIN servicios s ON s.id_servicio = cs.id_servicio
        WHERE cs.id_clinica = $1 AND cs.activo = TRUE AND s.activo = TRUE
@@ -467,12 +478,21 @@ async function guardarServicios(client, idClinica, servicios) {
     ).id_servicio;
     idsSeleccionados.push(idServicio);
     await client.query(
-      `INSERT INTO clinicas_servicios (id_clinica, id_servicio, detalle_servicio, requisitos)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO clinicas_servicios (id_clinica, id_servicio, detalle_servicio, requisitos, modalidad_atencion)
+       VALUES ($1, $2, $3, $4, $6)
        ON CONFLICT (id_clinica, id_servicio)
        DO UPDATE SET detalle_servicio = EXCLUDED.detalle_servicio, activo = TRUE,
-         requisitos = CASE WHEN $5::boolean THEN EXCLUDED.requisitos ELSE clinicas_servicios.requisitos END`,
-       [idClinica, idServicio, servicio.detalle, servicio.requisitos ?? null, Object.hasOwn(servicio, "requisitos")]
+         requisitos = CASE WHEN $5::boolean THEN EXCLUDED.requisitos ELSE clinicas_servicios.requisitos END,
+         modalidad_atencion = CASE WHEN $7::boolean THEN EXCLUDED.modalidad_atencion ELSE clinicas_servicios.modalidad_atencion END`,
+       [
+         idClinica,
+         idServicio,
+         servicio.detalle,
+         servicio.requisitos ?? null,
+         Object.hasOwn(servicio, "requisitos"),
+         servicio.modalidad_atencion ?? null,
+         Object.hasOwn(servicio, "modalidad_atencion"),
+       ]
     );
   }
   if (idsSeleccionados.length) {
@@ -1285,7 +1305,7 @@ app.get("/api/clinicas", autenticarToken, async (req, res) => {
             'id_servicio', s.id_servicio, 'id_clinica_servicio', cs.id_clinica_servicio,
             'nombre', s.nombre, 'categoria', s.categoria,
             'detalle_servicio', cs.detalle_servicio, 'requisitos', cs.requisitos,
-            'costo', cs.costo, 'costo_texto', cs.costo_texto, 'requiere_cita', cs.requiere_cita
+            'modalidad_atencion', to_jsonb(cs)->>'modalidad_atencion', 'requiere_cita', cs.requiere_cita
           ) ORDER BY s.nombre)
           FROM clinicas_servicios cs JOIN servicios s ON s.id_servicio = cs.id_servicio
           WHERE cs.id_clinica = c.id_clinica AND cs.activo = TRUE AND s.activo = TRUE
@@ -1350,7 +1370,14 @@ app.get("/api/clinicas", autenticarToken, async (req, res) => {
 
     const resultado = await pool.query(consulta, valores);
 
-    return res.json(resultado.rows.map(fichaPublica));
+    return res.json(
+      resultado.rows.map((fila) =>
+        fichaPublica({
+          ...fila,
+          modalidad_atencion: resumirModalidadClinica(fila.servicios_detallados),
+        })
+      )
+    );
   } catch (error) {
     console.error("Error al consultar clínicas:", error.message);
 
@@ -1419,7 +1446,8 @@ app.get("/api/clinicas/:id", autenticarToken, async (req, res) => {
       pool.query(`
         SELECT cs.id_clinica_servicio, s.nombre, s.descripcion, s.categoria,
           to_jsonb(cs)->>'detalle_servicio' AS detalle_servicio,
-          cs.costo, cs.requisitos, cs.requiere_cita
+          to_jsonb(cs)->>'modalidad_atencion' AS modalidad_atencion,
+          cs.requisitos, cs.requiere_cita
         FROM clinicas_servicios cs JOIN servicios s ON s.id_servicio = cs.id_servicio
         WHERE cs.id_clinica = $1 AND cs.activo = TRUE AND s.activo = TRUE
         ORDER BY s.nombre
@@ -1433,7 +1461,14 @@ app.get("/api/clinicas/:id", autenticarToken, async (req, res) => {
         ORDER BY dia_semana, hora_apertura
       `, [id]),
     ]);
-    return res.json(fichaPublica({ ...resultado.rows[0], servicios: servicios.rows, horarios: horarios.rows }));
+    return res.json(
+      fichaPublica({
+        ...resultado.rows[0],
+        servicios: servicios.rows,
+        modalidad_atencion: resumirModalidadClinica(servicios.rows),
+        horarios: horarios.rows,
+      })
+    );
   } catch (error) {
     console.error("Error al consultar ficha de clínica:", error.message);
     return res.status(500).json({ error: "No se pudo obtener la ficha del centro" });

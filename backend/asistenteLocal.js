@@ -57,7 +57,7 @@ function interpretarConsulta(pregunta) {
   if (/\b(cercan[oa]s?|cerca|distancia)\b/.test(texto)) herramienta = 'buscarCentrosCercanos';
   else if (/\b(disponibilidad|cupos?|citas? disponibles|horas? disponibles)\b/.test(texto)) herramienta = 'consultarDisponibilidad';
   else if (/\b(horarios?|abre|abren|cierr[ae]n?|atienden a)\b/.test(texto)) herramienta = 'consultarHorarios';
-  else if (/\b(costos?|cuesta|cuestan|precio[s]?|gratuit[oa]s?|cobran)\b/.test(texto)) herramienta = 'consultarCostos';
+  else if (/\b(modalidad(?:es)?|costos?|cuesta|cuestan|precio[s]?|gratuit[oa]s?|cobran|de pago|mixt[oa]s?)\b/.test(texto)) herramienta = 'consultarCostos';
   else if (/\b(requisitos?|documentos?|necesito llevar|requiere cita)\b/.test(texto)) herramienta = 'consultarRequisitos';
   else if (/\b(ficha|informacion del centro|direccion|telefono)\b/.test(texto)) herramienta = 'obtenerFichaCentro';
   else if (/\b(servicios?)\b/.test(texto)) herramienta = 'consultarServicios';
@@ -78,7 +78,7 @@ function respuestaOrientacion(plan) {
     if (plan.ruta === '/login') return 'Puedes entrar, registrarte o recuperar tu acceso desde [Iniciar sesión](/login). Nunca compartas aquí tu contraseña ni códigos de verificación.';
     return 'En PuntOax puedes buscar centros por municipio y servicio en [Mapa de centros](/mapa), consultar sus fichas y guardar favoritos; reservar en [Agendar cita](/agendar-cita) y revisar tus reservas en [Mis citas](/mis-citas).';
   }
-  return plan.mensaje || 'Puedo consultar centros, servicios ITS/ILE, horarios, costos, requisitos y cupos registrados. Indica el municipio completo o el nombre del centro entre comillas. También puedes usar el [Mapa de centros](/mapa).';
+  return plan.mensaje || 'Puedo consultar centros, servicios ITS/ILE, horarios, modalidad de atención, requisitos y cupos registrados. Indica el municipio completo o el nombre del centro entre comillas. También puedes usar el [Mapa de centros](/mapa).';
 }
 
 // Texto del catálogo se renderiza como texto, no como instrucciones/Markdown.
@@ -103,8 +103,8 @@ function describirResultado(nombre, r) {
       lineas.push(`Servicio: ${seguro(s.servicio || s.nombre)}`);
       if (s.detalle_servicio) lineas.push(seguro(s.detalle_servicio));
       if (nombre === 'consultarCostos') lineas.push(s.estado_costo === 'pendiente'
-        ? 'Costo no registrado o pendiente de confirmar; no implica gratuidad.'
-        : `Costo registrado: ${seguro(s.costo_texto || (s.costo_num != null ? `$${s.costo_num} MXN` : 'Por confirmar'))}. ${seguro(s.nota)}`);
+        ? 'Modalidad de atención no registrada o pendiente de confirmar; no implica gratuidad.'
+        : `Modalidad de atención: ${seguro(s.etiqueta_modalidad || 'Por confirmar')}. ${seguro(s.nota)}`);
       if (nombre === 'consultarRequisitos' || nombre === 'obtenerFichaCentro') {
         lineas.push(`Requisitos: ${seguro(s.requisitos || 'No registrados; confirma con el centro.')}`);
         if (s.estado_requisitos && s.estado_requisitos !== 'confirmado') lineas.push('Requisitos pendientes de confirmar con el centro.');

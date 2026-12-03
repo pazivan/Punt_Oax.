@@ -961,9 +961,11 @@ function DetalleClinicaAdmin({ idClinica, onSalir }) {
                 <div className="admin-item" key={s.id_servicio}>
                   <strong>{texto(s.nombre)}</strong>
                   <p>{texto(s.detalle_servicio)}</p>
-                  {(s.costo_texto || s.costo !== null || s.requisitos) && (
+                  {(s.modalidad_atencion || s.requisitos) && (
                     <small style={{ display: 'block', marginTop: '6px', color: '#5c7262' }}>
-                      {s.costo_texto ? `Costo: ${s.costo_texto}. ` : s.costo !== null ? `Costo: $${s.costo}. ` : ''}
+                      {s.modalidad_atencion
+                        ? `Modalidad de atención: ${{ gratuita: 'Gratuita', de_pago: 'De pago', mixta: 'Mixta' }[s.modalidad_atencion] || s.modalidad_atencion}. `
+                        : ''}
                       {s.requisitos ? `Requisitos: ${s.requisitos}` : ''}
                     </small>
                   )}
@@ -1824,18 +1826,35 @@ function RegistroClinicaAdmin({ onSalir }) {
                   </label>
                   <small>{area.ayuda}</small>
                   {actual.seleccionado && (
-                    <textarea
-                      rows={2}
-                      placeholder="Describe los servicios específicos…"
-                      value={actual.detalle}
-                      onChange={(e) => setForm((prev) => ({
-                        ...prev,
-                        servicios: {
-                          ...prev.servicios,
-                          [area.categoria]: { ...prev.servicios[area.categoria], detalle: e.target.value },
-                        },
-                      }))}
-                    />
+                    <>
+                      <textarea
+                        rows={2}
+                        placeholder="Describe los servicios específicos…"
+                        value={actual.detalle}
+                        onChange={(e) => setForm((prev) => ({
+                          ...prev,
+                          servicios: {
+                            ...prev.servicios,
+                            [area.categoria]: { ...prev.servicios[area.categoria], detalle: e.target.value },
+                          },
+                        }))}
+                      />
+                      <select
+                        value={actual.modalidad_atencion || ''}
+                        onChange={(e) => setForm((prev) => ({
+                          ...prev,
+                          servicios: {
+                            ...prev.servicios,
+                            [area.categoria]: { ...prev.servicios[area.categoria], modalidad_atencion: e.target.value },
+                          },
+                        }))}
+                      >
+                        <option value="">Selecciona modalidad de atención</option>
+                        <option value="gratuita">Gratuita</option>
+                        <option value="de_pago">De pago</option>
+                        <option value="mixta">Mixta</option>
+                      </select>
+                    </>
                   )}
                   {errores[`servicio_${area.categoria}`] && <small className="ficha-error">{errores[`servicio_${area.categoria}`]}</small>}
                 </div>

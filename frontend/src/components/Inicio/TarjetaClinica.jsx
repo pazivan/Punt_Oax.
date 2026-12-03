@@ -1,6 +1,7 @@
 import { ArrowRight, Clock, Heart, MapPin, Navigation } from 'lucide-react';
 import { formatearDistanciaKm } from '../../utils/cercania.js';
 import { horarioCentro } from '../../utils/centros.js';
+import { ETIQUETAS_MODALIDAD, resumirModalidadClinica } from '../../utils/servicios.mjs';
 
 /**
  * TarjetaClinica - Tarjeta resumida de sede según diseño de Figma (ventana Mapa)
@@ -36,6 +37,8 @@ export default function TarjetaClinica({
   const textoUbicacion = clinica.direccion || clinica.municipio || 'Oaxaca';
   const textoHorario = horarioCentro(clinica);
   const etiquetaDistancia = formatearDistanciaKm(clinica.distancia_km);
+  const modalidad = clinica.modalidad_atencion || resumirModalidadClinica(clinica.servicios_detallados);
+  const etiquetaModalidad = modalidad ? ETIQUETAS_MODALIDAD[modalidad] || null : null;
   const puedeAlternarFavorito = typeof onAlternarFavorito === 'function';
 
   const manejarSeleccion = () => {
@@ -70,6 +73,9 @@ export default function TarjetaClinica({
       <div className="mapa-card-top-row">
         <div className="mapa-card-badges-left">
           <span className="mapa-card-pill-badge">{etiquetaSuperior}</span>
+          {etiquetaModalidad && (
+            <span className="mapa-card-pill-badge">{`Atención ${etiquetaModalidad.toLowerCase()}`}</span>
+          )}
           {etiquetaDistancia && (
             <span className="mapa-card-distance-badge">
               <Navigation size={11} aria-hidden="true" />

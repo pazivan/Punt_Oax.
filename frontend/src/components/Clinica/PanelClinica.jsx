@@ -44,7 +44,7 @@ import { validarEmail, validarTelefono } from '../../utils/validaciones'
 import { describirErrorConsulta } from '../../utils/erroresConsulta.js'
 import '../../styles/Inicio.css'
 import '../../css/PanelClinica.css'
-import { areasDesdeServicios } from '../../utils/servicios.mjs'
+import { areasDesdeServicios, MODALIDADES_ATENCION } from '../../utils/servicios.mjs'
 import { construirSolicitudRevision } from '../../utils/revisionClinica.js'
 import './RevisionClinica.css'
 
@@ -1120,8 +1120,8 @@ export default function PanelClinica({ sesion, onSalir }) {
                     </h3>
                   </div>
                   <AvisoRevision id="panel-servicios-revision">
-                    Agregar o retirar ITS/ILE y cambiar sus detalles, requisitos, costos, condiciones de gratuidad o necesidad de cita
-                    se enviará a revisión. Registra solo condiciones confirmadas por tu centro; los requisitos y costos opcionales pueden quedar vacíos.
+                    Agregar o retirar ITS/ILE y cambiar sus detalles, requisitos, modalidad de atención o necesidad de cita
+                    se enviará a revisión. Registra solo condiciones confirmadas por tu centro.
                   </AvisoRevision>
 
                   <div className="ficha-area-list" style={{ width: '100%' }}>
@@ -1168,19 +1168,35 @@ export default function PanelClinica({ sesion, onSalir }) {
                                 disabled={guardando || enviandoSolicitud}
                                 onChange={requisitos => actualizarRequisitosServicio(area.categoria, requisitos)}
                               />
-                              <div className="ficha-grid revision-costos">
-                                <label className="ficha-field">Costo en MXN · {area.categoria.toUpperCase()} (opcional)
-                                  <input className="ficha-input" type="number" min="0" max="99999999" step="0.01"
-                                    value={valor.costo} onChange={e => setForm(actual => ({ ...actual, servicios: {
-                                      ...actual.servicios, [area.categoria]: { ...actual.servicios[area.categoria], costo: e.target.value },
-                                    } }))} />
+                              <div className="ficha-field">
+                                <label htmlFor={`panel-modalidad-${area.categoria}`}>
+                                  Modalidad de atención · {area.categoria.toUpperCase()}
                                 </label>
-                                <label className="ficha-field">Condiciones de cobro / gratuidad · {area.categoria.toUpperCase()}
-                                  <input className="ficha-input" maxLength={100} value={valor.costo_texto}
-                                    onChange={e => setForm(actual => ({ ...actual, servicios: {
-                                      ...actual.servicios, [area.categoria]: { ...actual.servicios[area.categoria], costo_texto: e.target.value },
-                                    } }))} />
-                                </label>
+                                <select
+                                  id={`panel-modalidad-${area.categoria}`}
+                                  className="ficha-input"
+                                  value={valor.modalidad_atencion || ''}
+                                  disabled={guardando || enviandoSolicitud}
+                                  onChange={(e) =>
+                                    setForm((actual) => ({
+                                      ...actual,
+                                      servicios: {
+                                        ...actual.servicios,
+                                        [area.categoria]: {
+                                          ...actual.servicios[area.categoria],
+                                          modalidad_atencion: e.target.value,
+                                        },
+                                      },
+                                    }))
+                                  }
+                                >
+                                  <option value="">Por confirmar con el centro</option>
+                                  {MODALIDADES_ATENCION.map((mod) => (
+                                    <option key={mod.valor} value={mod.valor}>
+                                      {mod.etiqueta}
+                                    </option>
+                                  ))}
+                                </select>
                               </div>
                               <label className="ficha-time-option-check">
                                 <input type="checkbox" checked={valor.requiere_cita}

@@ -10,7 +10,7 @@ const ficha = {
     correo_contacto: 'antes@example.org', sitio_web: '', localidad: '', direccion: 'Dirección',
     codigo_postal: '68000', ubicacion_maps_url: '', enlaces_informacion: [] },
   servicios: [{ categoria: 'ITS', id_servicio: '11111111-1111-4111-8111-111111111111',
-    detalle_servicio: 'Pruebas\nconfirmadas', requisitos: 'Previos', costo: '150.00', costo_texto: 'Cuota', requiere_cita: true }],
+    detalle_servicio: 'Pruebas\nconfirmadas', requisitos: 'Previos', modalidad_atencion: 'de_pago', requiere_cita: true }],
   horarios: [{ dia_semana: 1, apertura: '08:00', cierre: '12:00' }],
   documentos: [{ id_documento: '22222222-2222-4222-8222-222222222222', nombre_original: 'previo.pdf' }],
   documentos_borrador: [{ id_documento: '33333333-3333-4333-8333-333333333333', nombre_original: 'nuevo.pdf' }],
@@ -18,27 +18,30 @@ const ficha = {
 const formulario = () => ({ ...ficha.clinica, servicios: areasDesdeServicios(ficha.servicios),
   horarios: structuredClone(ficha.horarios), documentos_ids: ficha.documentos.map(d => d.id_documento) })
 
-test('la ficha sin modificar no inventa cambios, ni por importes decimales o saltos de línea', () => {
+test('la ficha sin modificar no inventa cambios por saltos de línea ni formato', () => {
   const comparacion = compararFichaConFormulario(ficha, formulario())
   assert.equal(comparacion.hayCambiosRevision, false)
   assert.equal(comparacion.hayCambiosDirectos, false)
 })
-test('contacto, descripción, servicios, costos, requisitos, cita y fuentes siempre requieren revisión', () => {
+test('contacto, descripción, servicios, modalidad, requisitos, cita y fuentes siempre requieren revisión', () => {
   const form = formulario()
   form.telefono = '+529511234568'
   form.correo_contacto = 'nuevo@example.org'
   form.descripcion = 'Descripción nueva'
   form.sitio_web = 'https://example.org'
-  Object.assign(form.servicios.its, { detalle: 'Nueva atención', requisitos: '', costo: '0', costo_texto: 'Gratuito', requiere_cita: false })
+  Object.assign(form.servicios.its, { detalle: 'Nueva atención', requisitos: '', modalidad_atencion: 'mixta', requiere_cita: false })
   form.enlaces_informacion = [{ titulo: 'Fuente', url: 'https://example.org/guia' }]
   const c = compararFichaConFormulario(ficha, form)
   assert.equal(c.cambiosDirectos.length, 0)
   for (const campo of ['telefono', 'correo_contacto', 'descripcion', 'sitio_web', 'detalle_servicio_its',
-    'requisitos_its', 'costo_its', 'costo_texto_its', 'requiere_cita_its', 'enlaces_informacion']) {
+    'requisitos_its', 'modalidad_atencion_its', 'requiere_cita_its', 'enlaces_informacion']) {
     assert.ok(c.cambiosRevision.some(c => c.campo === campo), campo)
   }
   const payload = construirSolicitudRevision(form, ficha, 'Motivo')
-  assert.equal(payload.servicios[0].costo, 0)
+  assert.equal(payload.tipo_institucion, 'ong')
+  assert.equal(payload.servicios[0].modalidad_atencion, 'mixta')
+  assert.equal(payload.servicios[0].costo, undefined)
+  assert.equal(payload.servicios[0].costo_texto, undefined)
   assert.equal(payload.servicios[0].requiere_cita, false)
   assert.equal(payload.servicios[0].requisitos, null)
   assert.equal(payload.horarios, undefined)

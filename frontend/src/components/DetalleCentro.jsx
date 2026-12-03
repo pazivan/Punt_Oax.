@@ -55,7 +55,7 @@ export default function DetalleCentro({ sesion, onSalir }) {
         descripcion: 'Pruebas de VIH, sífilis y hepatitis C. Orientación y consejería asociada al servicio.',
         servicios: ['Detección de ITS', 'Orientación'],
         horario: 'Lun. a vie., 09:00–10:30 y 11:30–13:00 h',
-        costo: 'Gratuito',
+        modalidad_atencion: 'Gratuita',
         requisitos: 'Presentar CURP',
         telefono: '951 516 8365',
         correo: null,
@@ -145,7 +145,7 @@ export default function DetalleCentro({ sesion, onSalir }) {
                   <h3 className="detalle-subtitulo-seccion">Datos del centro</h3>
                   <div className="detalle-datos-grid">
                     <Dato icono="reloj" etiqueta="Horario">{centro.horario || 'Por confirmar'}</Dato>
-                    <Dato icono="costo" etiqueta="Costo">{centro.costo || 'Por confirmar'}</Dato>
+                    <Dato icono="costo" etiqueta="Modalidad de atención">{centro.modalidad_atencion || 'Por confirmar'}</Dato>
                     <Dato icono="documento" etiqueta="Requisitos">{centro.requisitos || 'Por confirmar'}</Dato>
                     <Dato icono="telefono" etiqueta="Teléfono">
                       {centro.telefono ? <a href={`tel:${centro.telefono.replace(/\s+/g, '')}`}>{centro.telefono}</a> : 'No disponible'}

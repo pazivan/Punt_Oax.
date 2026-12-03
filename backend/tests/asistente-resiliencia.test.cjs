@@ -36,7 +36,7 @@ function poolFalso() {
             id_clinica: CENTRO, nombre: 'Centro sintético', municipio: 'Oaxaca de Juárez', municipio_clave: '20067',
             estado_publicacion: 'aprobada', verificacion_datos: 'verificado', servicios: [{ nombre: 'Detección de ITS', categoria: 'ITS' }],
           }] };
-          if (/FROM clinicas_servicios cs/.test(sql)) return { rows: [{ nombre: 'Detección de ITS', categoria: 'ITS', costo: null, requisitos: null, requiere_cita: true }] };
+          if (/FROM clinicas_servicios cs/.test(sql)) return { rows: [{ nombre: 'Detección de ITS', categoria: 'ITS', modalidad_atencion: null, requisitos: null, requiere_cita: true }] };
           if (/FROM horarios_atencion/.test(sql)) return { rows: [] };
           if (/FROM citas ci/.test(sql)) return { rows: [] };
           return { rows: [] };

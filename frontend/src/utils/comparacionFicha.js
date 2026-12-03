@@ -156,16 +156,18 @@ export function compararFichaConFormulario(ficha, form) {
   for (const cat of ['its', 'ile']) {
     if (!areasForm[cat].seleccionado) continue
     const etiquetas = { detalle: 'Detalle del servicio', requisitos: 'Requisitos para acudir',
-      costo: 'Costo', costo_texto: 'Condiciones de cobro / gratuidad', requiere_cita: 'Requiere cita previa' }
+      modalidad_atencion: 'Modalidad de atención', requiere_cita: 'Requiere cita previa' }
+    const etiquetasMod = { gratuita: 'Gratuita', de_pago: 'De pago', mixta: 'Mixta' }
     for (const [campo, etiqueta] of Object.entries(etiquetas)) {
       const base = areasBase[cat], actual = form.servicios?.[cat] || {}
       if (!Object.hasOwn(actual, campo)) continue
-      const normalizar = v => campo === 'costo' ? (v == null || String(v).trim() === '' ? null : Number(v))
-        : campo === 'requiere_cita' ? Boolean(v) : (v || '').trim()
+      const normalizar = v => campo === 'requiere_cita' ? Boolean(v) : (v || '').trim()
       const anterior = normalizar(base[campo])
       const nuevo = normalizar(actual[campo])
       if (anterior !== nuevo) {
-        const mostrar = v => v === '' || v == null ? 'No registrado' : typeof v === 'boolean' ? (v ? 'Sí' : 'No') : String(v)
+        const mostrar = v => campo === 'modalidad_atencion'
+          ? (etiquetasMod[v] || 'No registrada')
+          : (v === '' || v == null ? 'No registrado' : typeof v === 'boolean' ? (v ? 'Sí' : 'No') : String(v))
         cambiosRevision.push({
           campo: `${campo === 'detalle' ? 'detalle_servicio' : campo}_${cat}`,
           etiqueta: `${etiqueta} · ${ETIQUETAS_AREA[cat]}`,

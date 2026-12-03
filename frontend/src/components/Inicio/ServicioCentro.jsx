@@ -1,12 +1,11 @@
-import { ClipboardList, Coins, Stethoscope } from 'lucide-react'
+import { ClipboardList, ShieldCheck, Stethoscope } from 'lucide-react'
+import { etiquetaModalidadAtencion } from '../../utils/servicios.mjs'
 
 export default function ServicioCentro({ servicio }) {
-  const costoTexto = typeof servicio.costo_texto === 'string' ? servicio.costo_texto.trim() : ''
-  const costo = servicio.costo
-  const tieneCosto = costo != null && String(costo).trim() !== '' && Number.isFinite(Number(costo))
-  const etiquetaCosto = costoTexto || (tieneCosto
-    ? Number(costo) === 0 ? 'Gratuito' : `${Number(costo).toLocaleString('es-MX', { style: 'currency', currency: 'MXN' })} MXN`
-    : 'No registrado; confirma con el centro.')
+  const etiquetaModalidad = etiquetaModalidadAtencion(
+    servicio.modalidad_atencion,
+    'No registrada; confirma con el centro.'
+  )
 
   return (
     <article className="detalle-servicio-card">
@@ -23,8 +22,8 @@ export default function ServicioCentro({ servicio }) {
           <dd style={{ whiteSpace: 'pre-line' }}>{servicio.requisitos?.trim() || 'No registrados; confirma con el centro.'}</dd>
         </div>
         <div>
-          <dt><Coins size={16} aria-hidden="true" />Costo</dt>
-          <dd>{etiquetaCosto}</dd>
+          <dt><ShieldCheck size={16} aria-hidden="true" />Modalidad de atención</dt>
+          <dd>{etiquetaModalidad}</dd>
         </div>
       </dl>
     </article>

@@ -38,7 +38,7 @@ import SelectorUbicacionMapa from './SelectorUbicacionMapa.jsx'
 import EditorHorarios from './EditorHorarios.jsx'
 import RequisitosServicio from './RequisitosServicio.jsx'
 import HistorialSolicitudesClinica from './HistorialSolicitudesClinica.jsx'
-import { areasDesdeServicios } from '../../utils/servicios.mjs'
+import { areasDesdeServicios, MODALIDADES_ATENCION } from '../../utils/servicios.mjs'
 
 const AREAS = [
   {
@@ -422,6 +422,18 @@ export default function FichaClinica({ sesion, onSalir }) {
       },
     }))
     limpiarError(`requisitos_${categoria}`)
+    setMensaje('')
+  }
+
+  const actualizarModalidadServicio = (categoria, modalidad_atencion) => {
+    setForm((actual) => ({
+      ...actual,
+      servicios: {
+        ...actual.servicios,
+        [categoria]: { ...actual.servicios[categoria], modalidad_atencion },
+      },
+    }))
+    limpiarError(`modalidad_${categoria}`)
     setMensaje('')
   }
 
@@ -917,6 +929,28 @@ export default function FichaClinica({ sesion, onSalir }) {
                               placeholder={area.ayuda}
                             />
                             <ErrorCampo errores={errores} campo={`servicio_${area.categoria}`} />
+                          </div>
+                          <div className={`ficha-field ${errores[`modalidad_${area.categoria}`] ? 'has-error' : ''}`}>
+                            <label htmlFor={`ficha-modalidad-${area.categoria}`}>
+                              Modalidad de atención *
+                            </label>
+                            <select
+                              id={`ficha-modalidad-${area.categoria}`}
+                              className={`ficha-input ${errores[`modalidad_${area.categoria}`] ? 'is-invalid' : ''}`}
+                              value={valor.modalidad_atencion || ''}
+                              disabled={guardando || postulando}
+                              aria-invalid={Boolean(errores[`modalidad_${area.categoria}`])}
+                              aria-describedby={errores[`modalidad_${area.categoria}`] ? idError(`modalidad_${area.categoria}`) : undefined}
+                              onChange={(evento) => actualizarModalidadServicio(area.categoria, evento.target.value)}
+                            >
+                              <option value="">Selecciona una modalidad</option>
+                              {MODALIDADES_ATENCION.map((mod) => (
+                                <option key={mod.valor} value={mod.valor}>
+                                  {mod.etiqueta}
+                                </option>
+                              ))}
+                            </select>
+                            <ErrorCampo errores={errores} campo={`modalidad_${area.categoria}`} />
                           </div>
                           <RequisitosServicio
                             id={`ficha-requisitos-${area.categoria}`}
