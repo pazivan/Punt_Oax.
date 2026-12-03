@@ -157,8 +157,42 @@ test('establecer-password exige reautenticación reciente de Google, guarda hash
     assert.equal((await resOtro.json()).codigo, 'GOOGLE_IDENTIDAD_DISTINTA');
     assert.equal(cuenta.password_hash, null);
 
-    // 2. Éxito con reautenticación válida de la misma cuenta Google
+    // 1b. Rechaza si la credencial de Google no es reciente (> 5 min de antigüedad)
+    const dAntiguo = await pedirDesafio();
+    const ahoraSeg = Math.floor(Date.now() / 1000);
+    const resAntiguo = await fetch(`${base}/api/auth/google/establecer-password`, {
+      method: 'POST',
+      headers: {
+        Origin: 'http://localhost:5173', 'Content-Type': 'application/json',
+        'X-Puntoax-Google': '1', Cookie: dAntiguo.cookie,
+      },
+      body: JSON.stringify({
+        desafio: dAntiguo.desafio, csrf: dAntiguo.csrf,
+        credential: firmar({ nonce: dAntiguo.nonce, iat: ahoraSeg - 305, exp: ahoraSeg + 600 }),
+        passwordNueva: 'ClaveSegura1!', passwordConfirmacion: 'ClaveSegura1!',
+      }),
+    });
+    assert.equal(resAntiguo.status, 401);
+    assert.equal((await resAntiguo.json()).codigo, 'GOOGLE_REAUTENTICACION_EXPIRADA');
+
+    // 2. Un error de confirmación no consume el desafío y luego permite éxito con la misma credencial
     const d2 = await pedirDesafio();
+    const credValida = firmar({ nonce: d2.nonce });
+    const resNoCoincide = await fetch(`${base}/api/auth/google/establecer-password`, {
+      method: 'POST',
+      headers: {
+        Origin: 'http://localhost:5173', 'Content-Type': 'application/json',
+        'X-Puntoax-Google': '1', Cookie: d2.cookie,
+      },
+      body: JSON.stringify({
+        desafio: d2.desafio, csrf: d2.csrf,
+        credential: credValida,
+        passwordNueva: 'ClaveSegura1!', passwordConfirmacion: 'Distinta1!',
+      }),
+    });
+    assert.equal(resNoCoincide.status, 400);
+    assert.equal((await resNoCoincide.json()).codigo, 'PASSWORD_NO_COINCIDE');
+
     const resOk = await fetch(`${base}/api/auth/google/establecer-password`, {
       method: 'POST',
       headers: {
@@ -167,7 +201,7 @@ test('establecer-password exige reautenticación reciente de Google, guarda hash
       },
       body: JSON.stringify({
         desafio: d2.desafio, csrf: d2.csrf,
-        credential: firmar({ nonce: d2.nonce }),
+        credential: credValida,
         passwordNueva: 'ClaveSegura1!', passwordConfirmacion: 'ClaveSegura1!',
       }),
     });

@@ -201,6 +201,20 @@ export function actualizarPoliticaSesionLocal(politica) {
   } catch { /* ignorar error de almacenamiento local */ }
 }
 
+export function marcarPasswordEstablecidaLocal() {
+  try {
+    const sesion = leerSesion()
+    if (!sesion || !sesion.cuenta) return
+    localStorage.setItem(
+      CLAVE_SESION,
+      JSON.stringify({
+        ...sesion,
+        cuenta: { ...sesion.cuenta, tiene_password: true },
+      })
+    )
+  } catch { /* ignorar error de almacenamiento local */ }
+}
+
 let cacheCitas = { token: null, ts: 0, promesa: null, resultado: null }
 const TTL_CITAS_MS = 10000
 

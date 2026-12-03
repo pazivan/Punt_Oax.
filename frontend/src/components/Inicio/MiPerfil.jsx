@@ -22,12 +22,12 @@ import {
   actualizarPerfilUsuario,
   consultarCitasUsuario,
   consultarMiFicha,
+  consultarPerfil,
   establecerPasswordGoogle,
+  marcarPasswordEstablecidaLocal,
 } from '../../api/auth.js';
 import { ReautenticarGoogle } from '../Auth/GoogleAuth.jsx';
 import {
-  PASSWORD_MAX_BYTES,
-  PASSWORD_MIN,
   PASSWORD_REQUISITOS,
   validarPassword,
   validarTelefono,
@@ -90,14 +90,37 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
   const [mensajePassword, setMensajePassword] = useState('');
   const [errorPassword, setErrorPassword] = useState('');
   const [passwordEstablecida, setPasswordEstablecida] = useState(false);
+  const [credencialesRemotas, setCredencialesRemotas] = useState(null);
+  const [mostrarWidgetGoogle, setMostrarWidgetGoogle] = useState(false);
   const [reauthGoogle, setReauthGoogle] = useState(null);
+
+  const tieneGoogleCuenta =
+    credencialesRemotas?.tiene_google ??
+    perfil?.tiene_google ??
+    sesion?.cuenta?.tiene_google ??
+    false;
+  const tienePasswordCuenta =
+    passwordEstablecida ||
+    (credencialesRemotas?.tiene_password ??
+      perfil?.tiene_password ??
+      sesion?.cuenta?.tiene_password ??
+      true);
 
   const esGoogleSinPassword =
     !esClinica &&
-    perfil?.rol === 'usuario' &&
-    perfil?.tiene_google === true &&
-    perfil?.tiene_password === false &&
-    !passwordEstablecida;
+    (perfil?.rol === 'usuario' || sesion?.tipo === 'usuario') &&
+    tieneGoogleCuenta === true &&
+    tienePasswordCuenta === false;
+
+  useEffect(() => {
+    if (!reauthGoogle?.credential) return undefined;
+    const temporizador = setTimeout(() => {
+      setReauthGoogle(null);
+      setMostrarWidgetGoogle(false);
+      setErrorPassword('La verificación reciente con Google expiró por tiempo. Vuelve a confirmar tu identidad.');
+    }, 270000);
+    return () => clearTimeout(temporizador);
+  }, [reauthGoogle]);
 
   // Resumen de citas del usuario (y ficha si es clínica)
   const [citas, setCitas] = useState([]);
@@ -122,6 +145,16 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
         activo = false;
       };
     }
+
+    consultarPerfil({ segundoPlano: true })
+      .then((datos) => {
+        if (!activo || !datos?.usuarioAutenticado) return;
+        setCredencialesRemotas({
+          tiene_google: datos.usuarioAutenticado.tiene_google,
+          tiene_password: datos.usuarioAutenticado.tiene_password,
+        });
+      })
+      .catch(() => {});
 
     consultarCitasUsuario()
       .then((res) => {
@@ -163,9 +196,7 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
     correoCuenta ||
     'Mi perfil';
 
-  const cumpleMinimoNueva = passwordNueva.length >= PASSWORD_MIN;
-  const cumpleMaximoBytes =
-    new TextEncoder().encode(passwordNueva).length <= PASSWORD_MAX_BYTES;
+  const cumplePoliticaNueva = validarPassword(passwordNueva);
   const esDiferenteActual =
     Boolean(passwordNueva) && passwordNueva !== passwordActual;
   const coincideConfirmacion =
@@ -282,8 +313,11 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
           passwordNueva,
           passwordConfirmacion,
         });
+        marcarPasswordEstablecidaLocal();
         setPasswordEstablecida(true);
+        setCredencialesRemotas((prev) => ({ ...(prev || {}), tiene_password: true, tiene_google: true }));
         setReauthGoogle(null);
+        setMostrarWidgetGoogle(false);
         setPasswordActual('');
         setPasswordNueva('');
         setPasswordConfirmacion('');
@@ -322,7 +356,10 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
       }
     } catch (err) {
       if (esGoogleSinPassword) {
-        setReauthGoogle(null);
+        if (!['PASSWORD_REQUERIDO', 'PASSWORD_INVALIDO', 'PASSWORD_NO_COINCIDE'].includes(err?.codigo)) {
+          setReauthGoogle(null);
+          setMostrarWidgetGoogle(false);
+        }
         setErrorPassword(err?.message || 'No se pudo establecer la contraseña.');
       } else {
         setErrorPassword('No se pudo conectar con el servidor. Inténtalo de nuevo.');
@@ -722,7 +759,7 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                             </span>
                           </div>
                         </div>
-                      ) : (
+                      ) : mostrarWidgetGoogle ? (
                         <ReautenticarGoogle
                           correo={correoCuenta}
                           disabled={guardandoPassword}
@@ -732,6 +769,20 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                           }}
                           onError={(msg) => setErrorPassword(msg)}
                         />
+                      ) : (
+                        <div>
+                          <button
+                            type="button"
+                            className="panel-clinica-back-shortcut"
+                            disabled={guardandoPassword}
+                            onClick={() => {
+                              setErrorPassword('');
+                              setMostrarWidgetGoogle(true);
+                            }}
+                          >
+                            <span>Verificar identidad con Google</span>
+                          </button>
+                        </div>
                       )}
                     </div>
                   ) : (
@@ -853,7 +904,7 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                   </div>
 
                   <ul className="perfil-password-rules" aria-label="Requisitos de la contraseña">
-                    <li className={cumpleMinimoNueva && cumpleMaximoBytes ? 'is-valid' : ''}>
+                    <li className={cumplePoliticaNueva ? 'is-valid' : ''}>
                       <CheckCircle2 size={14} aria-hidden="true" />
                       <span>{PASSWORD_REQUISITOS}</span>
                     </li>

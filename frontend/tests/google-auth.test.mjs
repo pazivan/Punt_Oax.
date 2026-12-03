@@ -1,6 +1,12 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { enviarGoogle, establecerPasswordGoogle, guardarSesion } from '../src/api/auth.js'
+import {
+  enviarGoogle,
+  establecerPasswordGoogle,
+  guardarSesion,
+  leerSesion,
+  marcarPasswordEstablecidaLocal,
+} from '../src/api/auth.js'
 
 test('Google envía JSON con protección CSRF, cookie same-origin y sin poner credenciales en URL', async () => {
   let peticion
@@ -79,6 +85,9 @@ test('establecerPasswordGoogle envía token Bearer y cabeceras CSRF a /api/auth/
     assert.equal(peticion.opciones.headers.Authorization, 'Bearer jwt-google-123')
     assert.equal(peticion.opciones.headers['X-Puntoax-Google'], '1')
     assert.equal(peticion.opciones.credentials, 'same-origin')
+
+    marcarPasswordEstablecidaLocal()
+    assert.equal(leerSesion().cuenta.tiene_password, true)
   } finally {
     globalThis.fetch = previo
   }

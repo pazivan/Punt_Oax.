@@ -212,6 +212,10 @@ function registrarRutasGoogle(app, {
       if (!esSecreto(identidad.nonce) || hash(identidad.nonce) !== intento.nonce_hash) {
         throw fallo(401, 'GOOGLE_NONCE_INVALIDO', 'La credencial no pertenece a este intento. Vuelve a comenzar.');
       }
+      const ahoraSegundos = Math.floor(Date.now() / 1000);
+      if (!Number.isFinite(identidad.iat) || ahoraSegundos - identidad.iat > 300) {
+        throw fallo(401, 'GOOGLE_REAUTENTICACION_EXPIRADA', 'La verificación con Google ya no es reciente. Confirma tu identidad de nuevo.');
+      }
 
       const cuerpo = await transaccion(async (db) => {
         const { rows: [cuenta] } = await db.query(`SELECT ${COLUMNAS} FROM usuarios WHERE id_usuario=$1 FOR UPDATE`, [req.usuario.id]);
