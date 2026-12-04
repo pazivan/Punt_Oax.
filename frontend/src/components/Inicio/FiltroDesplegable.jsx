@@ -57,10 +57,10 @@ export default function FiltroDesplegable({
         botonRef.current?.focus();
       }
     };
-    document.addEventListener('mousedown', manejarClickFuera);
+    document.addEventListener('pointerdown', manejarClickFuera);
     document.addEventListener('keydown', manejarEscape);
     return () => {
-      document.removeEventListener('mousedown', manejarClickFuera);
+      document.removeEventListener('pointerdown', manejarClickFuera);
       document.removeEventListener('keydown', manejarEscape);
     };
   }, [abierto, searchable]);
@@ -80,6 +80,12 @@ export default function FiltroDesplegable({
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       e.preventDefault();
       setIndiceActivo((i) => Math.max(0, Math.min(opcionesFiltradas.length - 1, i + (e.key === 'ArrowDown' ? 1 : -1))));
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      setIndiceActivo(0);
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      setIndiceActivo(Math.max(0, opcionesFiltradas.length - 1));
     } else if (e.key === 'Enter') {
       e.preventDefault();
       const opt = opcionesFiltradas[indiceActivo];
@@ -139,7 +145,7 @@ export default function FiltroDesplegable({
       </button>
 
       {abierto && (
-        <div className="mapa-dropdown-popover">
+        <div className="mapa-dropdown-popover" tabIndex={-1}>
           {searchable && (
             <div className="mapa-dropdown-search-wrap">
               <Search size={14} className="mapa-dropdown-search-icon" aria-hidden="true" />
