@@ -8,6 +8,7 @@ import { cancelarCitaUsuario, consultarCitasUsuario, consultarCitaUsuario, inval
 import { useDialogFocus } from '../../utils/useDialogFocus.js'
 import { bloquearScrollFondo, establecerCapaActiva } from '../../utils/uiOverlays.js'
 import TarjetaCita from './TarjetaCita.jsx'
+import ReferenciaCorta from '../ReferenciaCorta.jsx'
 import EncabezadoUsuario from '../Inicio/EncabezadoUsuario.jsx'
 import PiePagina from '../Inicio/PiePagina.jsx'
 import {
@@ -58,7 +59,12 @@ function DetalleCita({ cita, ahora, cancelando, error, onCerrar, onCancelar }) {
           {ETIQUETAS_ESTADO[cita.estado] || 'Estado no registrado'}
         </span>
         <dl className="citas-modal-datos">
-          <div><dt>Identificador de la cita</dt><dd className="citas-folio-largo">{cita.id_cita}</dd></div>
+          <div>
+            <dt>Referencia de la cita</dt>
+            <dd className="citas-folio-largo">
+              <ReferenciaCorta codigo={cita.codigo_referencia} uuid={cita.id_cita} mostrarUuid />
+            </dd>
+          </div>
           <div><dt>Persona que recibirá la atención</dt><dd>{resumen.nombre}</dd></div>
           <div><dt>Fecha y hora</dt><dd>{formatearFechaCita(cita.fecha_hora_inicio)}</dd></div>
           <div><dt>Servicio</dt><dd>{cita.nombre_servicio || 'No especificado'}</dd></div>
@@ -106,7 +112,8 @@ function DetalleCita({ cita, ahora, cancelando, error, onCerrar, onCancelar }) {
 
 function ConfirmarCancelacion({ cita, cancelando, error, onVolver, onConfirmar }) {
   const dialogoRef = useRef(null)
-  useDialogFocus(dialogoRef, true, onVolver, cancelando)
+  const mantenerRef = useRef(null)
+  useDialogFocus(dialogoRef, true, onVolver, cancelando, mantenerRef)
   useEffect(() => bloquearScrollFondo(), [])
   return (
     <div className="citas-modal-fondo" onMouseDown={(evento) => {
@@ -120,10 +127,13 @@ function ConfirmarCancelacion({ cita, cancelando, error, onVolver, onConfirmar }
           <strong>{formatearFechaCita(cita.fecha_hora_inicio)}</strong>, servicio <strong>{cita.nombre_servicio}</strong>.
           Esta acción no se puede deshacer. El horario seguirá sujeto a los bloqueos y restricciones vigentes.
         </p>
-        <p className="citas-folio-largo">Identificador de la cita: {cita.id_cita}</p>
+        <div className="citas-folio-largo">
+          <span>Referencia de la cita: </span>
+          <ReferenciaCorta codigo={cita.codigo_referencia} uuid={cita.id_cita} mostrarUuid compacto />
+        </div>
         {error && <p className="citas-alerta citas-alerta--error" role="alert">{error}</p>}
         <div className="citas-modal-acciones">
-          <button type="button" className="citas-boton citas-boton--secundario" onClick={onVolver} disabled={cancelando}>
+          <button ref={mantenerRef} type="button" className="citas-boton citas-boton--secundario" onClick={onVolver} disabled={cancelando}>
             Mantener cita
           </button>
           <button type="button" className="citas-boton citas-boton--peligro" onClick={onConfirmar} disabled={cancelando}>

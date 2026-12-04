@@ -12,6 +12,7 @@ import {
   XCircle,
 } from 'lucide-react'
 import { consultarMisSolicitudesClinica } from '../../api/auth'
+import ReferenciaCorta from '../ReferenciaCorta.jsx'
 
 const ETIQUETAS_TIPO = {
   postulacion: 'Postulación inicial',
@@ -161,6 +162,7 @@ export default function HistorialSolicitudesClinica({
                     </span>
                     <strong className="mis-solicitudes-tipo">
                       {ETIQUETAS_TIPO[sol.tipo_solicitud] || 'Solicitud de revisión'}
+                      {sol.codigo_referencia ? ` · ${sol.codigo_referencia}` : ''}
                     </strong>
                     <span className="mis-solicitudes-fecha">
                       <CalendarDays size={13} aria-hidden="true" />
@@ -175,6 +177,19 @@ export default function HistorialSolicitudesClinica({
                 {abierta && (
                   <div className="mis-solicitudes-detalle">
                     <div className="mis-solicitudes-meta-grid">
+                      {(sol.codigo_referencia || sol.id_solicitud) && (
+                        <div>
+                          <span className="panel-clinica-summary-label">Referencia de solicitud</span>
+                          <div className="panel-clinica-summary-value">
+                            <ReferenciaCorta
+                              codigo={sol.codigo_referencia}
+                              uuid={sol.id_solicitud}
+                              mostrarUuid
+                              compacto
+                            />
+                          </div>
+                        </div>
+                      )}
                       <div>
                         <span className="panel-clinica-summary-label">Fecha de envío</span>
                         <p className="panel-clinica-summary-value">{formatearFecha(sol.fecha_solicitud)}</p>

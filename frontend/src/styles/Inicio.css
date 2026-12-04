@@ -854,9 +854,9 @@ html {
 /* Barra de Búsqueda y Filtros (Background+Shadow: 1184px x 68px) */
 .mapa-search-bar {
   display: grid;
-  grid-template-columns: minmax(220px, 1.45fr) repeat(3, minmax(145px, 1fr)) auto;
+  grid-template-columns: minmax(190px, 1.35fr) repeat(5, minmax(120px, 1fr)) auto;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   padding: 16px;
   width: 100%;
   min-height: 68px;
@@ -865,6 +865,16 @@ html {
   border-radius: 12px;
   align-self: stretch;
   box-sizing: border-box;
+}
+
+@media (max-width: 1240px) and (min-width: 1081px) {
+  .mapa-search-bar {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .mapa-search-input-container {
+    grid-column: span 2;
+  }
 }
 
 .mapa-search-input-container {
@@ -5414,6 +5424,10 @@ html {
   max-width: 100%;
 }
 
+.mapa-dropdown.is-open {
+  z-index: 1200;
+}
+
 .mapa-dropdown-trigger {
   width: 100%;
   min-width: 0;
@@ -5490,15 +5504,16 @@ html {
   border: 1px solid #D6E6E0;
   border-radius: 10px;
   box-shadow: 0 14px 30px rgba(16, 51, 40, 0.14);
-  z-index: 45;
+  z-index: 1250;
   box-sizing: border-box;
 }
 
 .mapa-dropdown-option {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
+  min-height: 40px;
   padding: 8px 10px;
   border-radius: 6px;
   font-family: var(--sans);
@@ -5506,6 +5521,7 @@ html {
   line-height: 1.35;
   color: #191C1C;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .mapa-dropdown-option-text {
@@ -6013,7 +6029,7 @@ html {
   border: 1px solid #D6E6E0;
   border-radius: 10px;
   box-shadow: 0 14px 30px rgba(16, 51, 40, 0.14);
-  z-index: 45;
+  z-index: 1250;
   padding: 6px;
   box-sizing: border-box;
 }
@@ -6237,8 +6253,19 @@ html {
   background: #d6e6e0;
   text-decoration: underline;
 }
-.selector-municipio { min-width: 0; width: 100%; }
-.selector-municipio > small { display: block; margin: .35rem 0; }
-.selector-municipio .mapa-dropdown { width: 100%; }
-.selector-municipio .mapa-dropdown-trigger { width: 100%; min-height: 44px; }
-.selector-municipio .mapa-dropdown-popover { max-width: 100%; min-width: 0; }
+.selector-municipio { position: relative; min-width: 0; width: 100%; }
+.selector-municipio > small { display: block; margin: .35rem 0 0; }
+.selector-municipio .mapa-dropdown { width: 100%; padding: 0; border: none; background: transparent; height: auto; }
+.selector-municipio .mapa-dropdown-trigger {
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  background: #FFFFFF;
+  border: 1px solid #CBD8D2;
+  border-radius: 10px;
+  font-size: 14px;
+}
+.selector-municipio .mapa-dropdown.is-invalid .mapa-dropdown-trigger { border-color: #D45B52; }
+.selector-municipio .mapa-dropdown-popover { max-width: 100%; min-width: 0; z-index: 1250; }
+.selector-municipio .mapa-dropdown-menu { max-height: min(280px, 42vh); }
+.selector-municipio .mapa-dropdown-search-input { min-height: 38px; font-size: 14px; }

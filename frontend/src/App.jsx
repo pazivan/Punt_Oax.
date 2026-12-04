@@ -22,7 +22,7 @@ import AsistentePuntOax from './components/Asistente/AsistentePuntOax.jsx'
 import { RutaPrivada } from './RutaPrivada.jsx'
 import { CargandoSesion, ErrorSesionTemporal } from './components/EstadoSesion.jsx'
 import { describirErrorConsulta } from './utils/erroresConsulta.js'
-import { ROLES, obtenerDestinoPorRol, obtenerDestinoPostLogin } from './utils/permisos.js'
+import { ROLES, esClinicaAprobada, obtenerDestinoPorRol, obtenerDestinoPostLogin } from './utils/permisos.js'
 import {
   cerrarSesion,
   consultarClinicasCatalogo,
@@ -66,6 +66,7 @@ function App() {
   const [reintentoPerfil, setReintentoPerfil] = useState(0)
   const consultaPerfil = useRef(0)
   const [clinicas, setClinicas] = useState([])
+  const [propietarioCatalogo, setPropietarioCatalogo] = useState(null)
   const [cargando, setCargando] = useState(false)
   const [error, setError] = useState('')
   const [reintentoCatalogo, setReintentoCatalogo] = useState(0)
@@ -80,7 +81,15 @@ function App() {
   const cerrandoPorExpiracionRef = useRef(false)
 
   const sesionToken = sesion?.token || null
-  const clinicasVisibles = sesionToken ? clinicas : []
+  const cuentaId = sesion?.cuenta?.id || null
+  const rolCatalogo = perfil?.rol || sesion?.tipo || null
+  const accesoCatalogo = Boolean(sesionToken) && (rolCatalogo !== ROLES.CLINICA ||
+    (!verificandoPerfil && esClinicaAprobada(perfil, sesion)))
+  // La política/los datos de contacto no cambian los permisos del catálogo.
+  // Vincular también la respuesta a su propietario impide mostrar datos de otra
+  // cuenta en el render previo a la limpieza del efecto.
+  const identidadCatalogo = JSON.stringify([sesionToken, cuentaId, rolCatalogo, accesoCatalogo])
+  const clinicasVisibles = accesoCatalogo && propietarioCatalogo === identidadCatalogo ? clinicas : []
   const mostrarAdvertenciaInactividad = Boolean(sesionToken) && advertenciaInactividad.abierta
 
   useEffect(() => {
@@ -121,8 +130,8 @@ function App() {
   }, [navigate, sesionToken])
 
   useEffect(() => {
-    // El catálogo del mapa requiere sesión válida.
-    if ((!['/mapa', '/directorio', '/agendar-cita'].includes(pathname) && !/^\/centro\/[^/]+$/.test(pathname)) || !sesionToken) {
+    // El catálogo del mapa requiere sesión válida y clínica aprobada si el rol es clínica.
+    if ((!['/mapa', '/directorio', '/agendar-cita'].includes(pathname) && !/^\/centro\/[^/]+$/.test(pathname)) || !accesoCatalogo) {
       return undefined
     }
     const controlador = new AbortController()
@@ -132,9 +141,12 @@ function App() {
       setClinicas([])
       try {
         const datos = await consultarClinicasCatalogo({ signal: controlador.signal })
-        if (!controlador.signal.aborted) setClinicas(datos)
+        if (!controlador.signal.aborted && leerSesion()?.token === sesionToken) {
+          setClinicas(datos)
+          setPropietarioCatalogo(identidadCatalogo)
+        }
       } catch (err) {
-        if (err?.name === 'AbortError' || controlador.signal.aborted) return
+        if (err?.name === 'AbortError' || controlador.signal.aborted || leerSesion()?.token !== sesionToken) return
         setClinicas([])
         if (err?.status === 401 || err?.codigo === 'SESION_REQUERIDA') {
           setError('')
@@ -148,7 +160,7 @@ function App() {
 
     cargarClinicas()
     return () => controlador.abort()
-  }, [pathname, sesionToken, reintentoCatalogo])
+  }, [pathname, sesionToken, identidadCatalogo, accesoCatalogo, reintentoCatalogo])
 
   useEffect(() => {
     // Cada navegación comienza arriba; los enlaces internos de la ficha
@@ -204,7 +216,7 @@ function App() {
         if (activo && consulta === consultaPerfil.current) {
           setPerfil(datos.usuarioAutenticado)
           if (datos.sesion_politica) {
-            setSesion((actual) => (actual ? { ...actual, politica: datos.sesion_politica } : actual))
+            setSesion((actual) => (actual?.token === sesionToken ? { ...actual, politica: datos.sesion_politica } : actual))
           }
           setErrorPerfil('')
           setVerificandoPerfil(false)
@@ -302,7 +314,7 @@ function App() {
     }
   }, [sesion, finalizarSesionLocal])
 
-  // Control automático de inactividad (15 min) con advertencia previa (60 s) y límite absoluto (8 h).
+  // Control de inactividad y límite absoluto según la política del servidor.
   useEffect(() => {
     if (!sesionToken) {
       cerrandoPorExpiracionRef.current = false
@@ -324,7 +336,7 @@ function App() {
         registrarActividadSesion()
           .then((datos) => {
             if (datos?.sesion_politica) {
-              setSesion((actual) => (actual ? { ...actual, politica: datos.sesion_politica } : actual))
+              setSesion((actual) => (actual?.token === sesionToken ? { ...actual, politica: datos.sesion_politica } : actual))
             }
           })
           .catch(() => {
@@ -405,11 +417,12 @@ function App() {
     setAdvertenciaInactividad((prev) => ({ ...prev, renovando: true }))
     try {
       const datos = await registrarActividadSesion()
+      if (leerSesion()?.token !== sesionToken) return
       const ahora = Date.now()
       registrarActividadLocal(ahora)
       ultimaActividadPingRef.current = ahora
       if (datos?.sesion_politica) {
-        setSesion((actual) => (actual ? { ...actual, politica: datos.sesion_politica } : actual))
+        setSesion((actual) => (actual?.token === sesionToken ? { ...actual, politica: datos.sesion_politica } : actual))
       }
       setAdvertenciaInactividad({ abierta: false, segundosRestantes: 60, renovando: false })
     } catch {
@@ -560,6 +573,24 @@ function App() {
   }
 
    if (pathname === '/mapa' || pathname === '/directorio' || /^\/centro\/[^/]+$/.test(pathname)) {
+    const contenidoMapa = error ? (
+      <ErrorSesionTemporal
+        titulo="No se pudo cargar el mapa"
+        mensaje={error}
+        onReintentar={() => setReintentoCatalogo((valor) => valor + 1)}
+        rutaInicio={sesion ? obtenerDestinoPorRol(perfil, sesion) : '/conocenos'}
+        textoInicio="Ir al inicio"
+      />
+    ) : (
+      <MapaCentros
+        idCentroRuta={pathname.startsWith('/centro/') ? pathname.slice(8) : ''}
+        sesion={sesion}
+        onSalir={salir}
+        clinicas={clinicasVisibles}
+        cargando={cargando}
+        sinEncabezado={esUsuarioOVisitanteConHeader}
+      />
+    )
     return (
       <>
         <RutaPrivada
@@ -571,24 +602,9 @@ function App() {
           rolesPermitidos={[ROLES.USUARIO, ROLES.CLINICA, ROLES.ADMINISTRADOR]}
           avisoNoAutenticado={AVISO_MAPA_AUTENTICACION}
         >
-          {error ? (
-            <ErrorSesionTemporal
-              titulo="No se pudo cargar el mapa"
-              mensaje={error}
-              onReintentar={() => setReintentoCatalogo((valor) => valor + 1)}
-              rutaInicio={sesion ? obtenerDestinoPorRol(perfil, sesion) : '/conocenos'}
-              textoInicio="Ir al inicio"
-            />
-          ) : (
-            <MapaCentros
-              idCentroRuta={pathname.startsWith('/centro/') ? pathname.slice(8) : ''}
-              sesion={sesion}
-              onSalir={salir}
-              clinicas={clinicasVisibles}
-              cargando={cargando}
-              sinEncabezado={esUsuarioOVisitanteConHeader}
-            />
-          )}
+          {perfil?.rol === ROLES.CLINICA ? (
+            <RutaClinicaAprobada>{contenidoMapa}</RutaClinicaAprobada>
+          ) : contenidoMapa}
         </RutaPrivada>
         {modalConfirmacionSalir}
       </>
@@ -672,6 +688,10 @@ function App() {
   }
 
   if (pathname === '/mi-perfil') {
+    const esRolClinica = sesion?.tipo === ROLES.CLINICA || perfil?.rol === ROLES.CLINICA
+    const contenidoPerfil = (
+      <MiPerfil sesion={sesion} perfil={perfil} onSalir={salir} sinEncabezado={esUsuarioOVisitanteConHeader} />
+    )
     return (
       <>
         <RutaPrivada
@@ -682,7 +702,9 @@ function App() {
           onReintentar={reintentarVerificacionPerfil}
           rolesPermitidos={[ROLES.USUARIO, ROLES.CLINICA]}
         >
-          <MiPerfil sesion={sesion} perfil={perfil} onSalir={salir} sinEncabezado={esUsuarioOVisitanteConHeader} />
+          {esRolClinica ? (
+            <RutaClinicaAprobada>{contenidoPerfil}</RutaClinicaAprobada>
+          ) : contenidoPerfil}
         </RutaPrivada>
         {modalConfirmacionSalir}
       </>

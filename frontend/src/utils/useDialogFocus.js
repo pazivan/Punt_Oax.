@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 
-export function useDialogFocus(ref, abierto, onCerrar, ocupado = false) {
+export function useDialogFocus(ref, abierto, onCerrar, ocupado = false, focoInicialRef = undefined) {
   const opciones = useRef({ onCerrar, ocupado })
   useEffect(() => { opciones.current = { onCerrar, ocupado } }, [onCerrar, ocupado])
   useEffect(() => {
@@ -9,7 +9,12 @@ export function useDialogFocus(ref, abierto, onCerrar, ocupado = false) {
     const anterior = document.activeElement
     const controles = () => [...dialogo.querySelectorAll('button:not(:disabled), a[href], input:not(:disabled), select:not(:disabled), textarea:not(:disabled), [tabindex="0"]')]
       .filter((el) => el.getClientRects().length > 0)
-    const enfocar = () => (controles()[0] || dialogo).focus()
+    const enfocar = () => {
+      const lista = controles()
+      const inicial = focoInicialRef?.current
+      const destino = lista.includes(inicial) ? inicial : lista[0] || dialogo
+      destino.focus()
+    }
     enfocar()
     const esSuperior = () => [...document.querySelectorAll('[role="dialog"][aria-modal="true"]')]
       .filter((el) => el.getClientRects().length > 0).at(-1) === dialogo
@@ -38,5 +43,5 @@ export function useDialogFocus(ref, abierto, onCerrar, ocupado = false) {
       document.removeEventListener('focusin', foco)
       if (anterior?.isConnected) anterior.focus()
     }
-  }, [abierto, ref])
+  }, [abierto, ref, focoInicialRef])
 }

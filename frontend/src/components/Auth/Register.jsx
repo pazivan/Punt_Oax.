@@ -59,9 +59,7 @@ export default function Register({ onSwitchToLogin, onBackToPublic, onVerificar,
     }
 
     if (!validarEmail(correoLimpio)) {
-      setError(accountType === 'clinica'
-        ? 'Por favor, introduce un correo institucional válido.'
-        : 'Por favor, introduce un correo electrónico válido.');
+      setError('Por favor, introduce un correo electrónico válido.');
       return;
     }
 
@@ -250,7 +248,7 @@ export default function Register({ onSwitchToLogin, onBackToPublic, onVerificar,
                   <>
                     <div className="auth-feature-row">
                       <span className="auth-check-icon"><Check size={14} strokeWidth={2.5} /></span>
-                      <span>Cuenta de acceso institucional</span>
+                      <span>Cuenta de acceso</span>
                     </div>
                     <div className="auth-feature-row">
                       <span className="auth-check-icon"><Check size={14} strokeWidth={2.5} /></span>

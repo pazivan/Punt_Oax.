@@ -17,6 +17,7 @@ import '../../styles/Inicio.css';
 import { normalizarUrlExterna, urlEnTexto } from '../../utils/enlaces.js';
 import { horarioCentro, ubicacionConfirmada } from '../../utils/centros.js';
 import { formatearDistanciaKm } from '../../utils/cercania.js';
+import { ETIQUETAS_MODALIDAD, ETIQUETAS_TIPO_INSTITUCION, resumirModalidadClinica } from '../../utils/servicios.mjs';
 import ServicioCentro from './ServicioCentro.jsx';
 
 /**
@@ -28,8 +29,7 @@ import ServicioCentro from './ServicioCentro.jsx';
  * - Teléfono
  * - Horario
  * - Correo electrónico
- * - Servicios
- * - Requisitos
+ * - Servicios (con detalle, requisitos y costo individuales por cada servicio activo)
  * - Fuente
  * - Ubicacion maps
  * - Links relacionados
@@ -148,11 +148,24 @@ export default function DetalleCentro({
           <div className="detalle-content-grid">
             {/* Left Column: General Info & Center Details */}
             <section className="detalle-left-card" aria-label="Información general y datos del centro">
-              {/* Categoría del centro */}
+              {/* Categoría, clasificación institucional (independiente) y modalidad de atención */}
               <div className="detalle-category-tag-wrap" style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: '8px' }}>
                 <span className="detalle-category-pill">
                   {clinica.etiqueta_categoria || 'ATENCIÓN EN SALUD'}
                 </span>
+                {clinica.tipo_institucion && ETIQUETAS_TIPO_INSTITUCION[clinica.tipo_institucion] && (
+                  <span className="detalle-category-pill">
+                    {ETIQUETAS_TIPO_INSTITUCION[clinica.tipo_institucion]}
+                  </span>
+                )}
+                {(() => {
+                  const mod = clinica.modalidad_atencion || resumirModalidadClinica(detalles);
+                  return mod && ETIQUETAS_MODALIDAD[mod] ? (
+                    <span className="detalle-category-pill">
+                      {`Atención ${ETIQUETAS_MODALIDAD[mod].toLowerCase()}`}
+                    </span>
+                  ) : null;
+                })()}
               </div>
 
               {/* Servicios registrados en la columna "Servicios" del archivo */}
@@ -290,16 +303,6 @@ export default function DetalleCentro({
                   )}
                 </div>
               </div>
-
-              {/* Requisitos (columna Requisitos del archivo CSV) */}
-              {(!detalles.length || clinica.requisitos) && (
-                <div className="detalle-before-visit">
-                  <h3 className="detalle-before-visit-title">Requisitos generales</h3>
-                  <p className="detalle-before-visit-text">
-                    {clinica.requisitos || 'No especificados'}
-                  </p>
-                </div>
-              )}
             </section>
 
             {/* Right Column: Location Map & Appointment Scheduling */}

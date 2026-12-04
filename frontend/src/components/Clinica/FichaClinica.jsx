@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import CampoTelefono from '../CampoTelefono.jsx'
 import SelectorMunicipio from './SelectorMunicipio.jsx'
-import { Link } from 'react-router-dom'
 import {
   AlertTriangle,
   Building2,
@@ -24,12 +23,14 @@ import {
 } from '../../api/auth'
 import {
   construirPayloadFicha,
+  correoContactoInicial,
   listarPendientes,
   primerCampoConError,
   validarCoordenadas,
   validarFichaCompleta,
   validarFormatoFicha,
 } from '../../utils/validacionFicha'
+import { evaluarCoherenciaUbicacion } from '../../utils/coherenciaUbicacion.mjs'
 import { describirErrorConsulta } from '../../utils/erroresConsulta.js'
 import './FichaClinica.css'
 import EncabezadoClinica from './EncabezadoClinica.jsx'
@@ -38,7 +39,8 @@ import SelectorUbicacionMapa from './SelectorUbicacionMapa.jsx'
 import EditorHorarios from './EditorHorarios.jsx'
 import RequisitosServicio from './RequisitosServicio.jsx'
 import HistorialSolicitudesClinica from './HistorialSolicitudesClinica.jsx'
-import { areasDesdeServicios } from '../../utils/servicios.mjs'
+import ReferenciaCorta from '../ReferenciaCorta.jsx'
+import { alternarSeleccionServicio, areasDesdeServicios, MODALIDADES_ATENCION } from '../../utils/servicios.mjs'
 
 const AREAS = [
   {
@@ -72,7 +74,7 @@ function estadoInicialDesdeFicha(ficha) {
     tipo_institucion: ficha.clinica?.tipo_institucion || '',
     descripcion: ficha.clinica?.descripcion || '',
     telefono: ficha.clinica?.telefono || '',
-    correo_contacto: ficha.clinica?.correo_contacto || '',
+    correo_contacto: correoContactoInicial(ficha.clinica),
     sitio_web: ficha.clinica?.sitio_web || '',
     municipio: ficha.clinica?.municipio || '',
     municipio_clave: ficha.clinica?.municipio_clave || '',
@@ -217,7 +219,7 @@ export default function FichaClinica({ sesion, onSalir }) {
           {aviso.reintentar && <button type="button" className="ficha-btn-primary" onClick={cargarFicha}>
             Reintentar
           </button>}
-          <Link to="/mi-perfil" className="ficha-inline-link">Ir a mi perfil</Link>
+          <button type="button" className="ficha-btn-secondary" onClick={onSalir}>Cerrar sesión</button>
         </main>
       </div>
     )
@@ -250,6 +252,26 @@ export default function FichaClinica({ sesion, onSalir }) {
           </p>
           <dl className="ficha-pending-details">
             <div>
+              <dt>Referencia de postulación</dt>
+              <dd>
+                <ReferenciaCorta
+                  codigo={ficha.postulacion?.codigo_referencia}
+                  uuid={ficha.postulacion?.id_solicitud}
+                  compacto
+                />
+              </dd>
+            </div>
+            <div>
+              <dt>Referencia de clínica</dt>
+              <dd>
+                <ReferenciaCorta
+                  codigo={ficha.clinica?.codigo_referencia}
+                  uuid={ficha.clinica?.id_clinica}
+                  compacto
+                />
+              </dd>
+            </div>
+            <div>
               <dt>Estado</dt>
               <dd>Pendiente de revisión</dd>
             </div>
@@ -267,7 +289,6 @@ export default function FichaClinica({ sesion, onSalir }) {
             se habilitarán en una etapa posterior.
           </p>
           <div className="ficha-pending-actions">
-            <Link to="/mi-perfil" className="ficha-btn-secondary">Mi perfil</Link>
             <button type="button" className="ficha-btn-primary" onClick={onSalir}>Cerrar sesión</button>
           </div>
           <div style={{ marginTop: '24px', width: '100%', textAlign: 'left' }}>
@@ -304,7 +325,7 @@ export default function FichaClinica({ sesion, onSalir }) {
                 ? 'Revisa las observaciones de la revisión administrativa y vuelve a enviar tu postulación.'
                 : 'La clínica ya no puede modificarse desde este flujo en su estado actual.'}
           </p>
-          <Link to="/mi-perfil" className="ficha-btn-secondary">Ir a mi perfil</Link>
+          <button type="button" className="ficha-btn-primary" onClick={onSalir}>Cerrar sesión</button>
         </main>
       </div>
     )
@@ -386,18 +407,9 @@ export default function FichaClinica({ sesion, onSalir }) {
   const alternarServicio = (categoria) => {
     setForm((actual) => ({
       ...actual,
-      servicios: {
-        ...actual.servicios,
-        [categoria]: {
-          ...actual.servicios[categoria],
-          seleccionado: !actual.servicios[categoria].seleccionado,
-          detalle: actual.servicios[categoria].seleccionado
-            ? ''
-            : actual.servicios[categoria].detalle,
-        },
-      },
+      servicios: alternarSeleccionServicio(actual.servicios, categoria),
     }))
-    limpiarErrores(['servicios', `servicio_${categoria}`])
+    limpiarErrores(['servicios', `servicio_${categoria}`, `requisitos_${categoria}`])
     setMensaje('')
   }
 
@@ -425,6 +437,18 @@ export default function FichaClinica({ sesion, onSalir }) {
     setMensaje('')
   }
 
+  const actualizarModalidadServicio = (categoria, modalidad_atencion) => {
+    setForm((actual) => ({
+      ...actual,
+      servicios: {
+        ...actual.servicios,
+        [categoria]: { ...actual.servicios[categoria], modalidad_atencion },
+      },
+    }))
+    limpiarError(`modalidad_${categoria}`)
+    setMensaje('')
+  }
+
   const limpiarErroresHorario = () => {
     setErrores((actual) => {
       const copia = { ...actual }
@@ -438,12 +462,31 @@ export default function FichaClinica({ sesion, onSalir }) {
     setError('')
   }
 
+  const verificacionUbicacion = evaluarCoherenciaUbicacion({
+    municipio: form.municipio,
+    municipio_clave: form.municipio_clave,
+    codigo_postal: form.codigo_postal,
+    direccion: form.direccion,
+    latitud: form.ubicacion?.latitud,
+    longitud: form.ubicacion?.longitud,
+    ubicacion_confirmada: Boolean(form.ubicacion?.confirmada),
+  })
+
   const confirmarUbicacion = ({ latitud, longitud }) => {
     const coordenadas = validarCoordenadas(latitud, longitud)
     if (coordenadas.error) {
       setErrores((actual) => ({ ...actual, ubicacion: coordenadas.error }))
       return
     }
+    const coherencia = evaluarCoherenciaUbicacion({
+      municipio: form.municipio,
+      municipio_clave: form.municipio_clave,
+      codigo_postal: form.codigo_postal,
+      direccion: form.direccion,
+      latitud: coordenadas.latitud,
+      longitud: coordenadas.longitud,
+      ubicacion_confirmada: true,
+    })
     setForm((actual) => ({
       ...actual,
       ubicacion: {
@@ -452,6 +495,11 @@ export default function FichaClinica({ sesion, onSalir }) {
         confirmada: true,
       },
     }))
+    if (coherencia.errores.ubicacion) {
+      setErrores((actual) => ({ ...actual, ubicacion: coherencia.errores.ubicacion }))
+      setMensaje('')
+      return
+    }
     limpiarError('ubicacion')
     setMensaje('Ubicación confirmada. Guarda el borrador para conservarla.')
   }
@@ -467,6 +515,11 @@ export default function FichaClinica({ sesion, onSalir }) {
   async function persistirBorrador() {
     const respuesta = await guardarBorradorClinica(construirPayloadFicha(form))
     setFicha(respuesta)
+    setForm((actual) =>
+      actual
+        ? { ...actual, servicios: areasDesdeServicios(respuesta.servicios) }
+        : actual
+    )
     setFaltantes(Array.isArray(respuesta.faltantes) ? respuesta.faltantes : [])
     return respuesta
   }
@@ -644,6 +697,9 @@ export default function FichaClinica({ sesion, onSalir }) {
           <div className="ficha-hero-badge">
             <Building2 size={18} aria-hidden="true" />
             <span>{ficha.clinica?.correo_acceso}</span>
+            {ficha.clinica?.codigo_referencia && (
+              <ReferenciaCorta codigo={ficha.clinica.codigo_referencia} compacto />
+            )}
           </div>
         </section>
 
@@ -753,7 +809,9 @@ export default function FichaClinica({ sesion, onSalir }) {
                     onChange={(evento) => actualizarCampo('correo_contacto', evento.target.value)}
                     placeholder="contacto@clinica.ejemplo"
                   />
-                  <small>Es independiente del correo con el que inicias sesión.</small>
+                  <small>
+                    Este correo de contacto será público cuando se apruebe y publique la ficha. Se precarga con tu correo de registro, pero puedes editarlo antes de enviarla.
+                  </small>
                   <ErrorCampo errores={errores} campo="correo_contacto" />
                 </div>
                 <div className={`ficha-field ${errores.sitio_web ? 'has-error' : ''}`}>
@@ -866,6 +924,7 @@ export default function FichaClinica({ sesion, onSalir }) {
                     longitud={form.ubicacion?.longitud}
                     confirmada={form.ubicacion?.confirmada === true}
                     error={errores.ubicacion || ''}
+                    verificacion={verificacionUbicacion}
                     deshabilitado={guardando || postulando}
                     onConfirmar={confirmarUbicacion}
                     onCorregir={corregirUbicacion}
@@ -917,6 +976,28 @@ export default function FichaClinica({ sesion, onSalir }) {
                               placeholder={area.ayuda}
                             />
                             <ErrorCampo errores={errores} campo={`servicio_${area.categoria}`} />
+                          </div>
+                          <div className={`ficha-field ${errores[`modalidad_${area.categoria}`] ? 'has-error' : ''}`}>
+                            <label htmlFor={`ficha-modalidad-${area.categoria}`}>
+                              Modalidad de atención *
+                            </label>
+                            <select
+                              id={`ficha-modalidad-${area.categoria}`}
+                              className={`ficha-input ${errores[`modalidad_${area.categoria}`] ? 'is-invalid' : ''}`}
+                              value={valor.modalidad_atencion || ''}
+                              disabled={guardando || postulando}
+                              aria-invalid={Boolean(errores[`modalidad_${area.categoria}`])}
+                              aria-describedby={errores[`modalidad_${area.categoria}`] ? idError(`modalidad_${area.categoria}`) : undefined}
+                              onChange={(evento) => actualizarModalidadServicio(area.categoria, evento.target.value)}
+                            >
+                              <option value="">Selecciona una modalidad</option>
+                              {MODALIDADES_ATENCION.map((mod) => (
+                                <option key={mod.valor} value={mod.valor}>
+                                  {mod.etiqueta}
+                                </option>
+                              ))}
+                            </select>
+                            <ErrorCampo errores={errores} campo={`modalidad_${area.categoria}`} />
                           </div>
                           <RequisitosServicio
                             id={`ficha-requisitos-${area.categoria}`}

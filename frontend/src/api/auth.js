@@ -79,7 +79,7 @@ export function iniciarSesion(correo, password) {
   return enviarAuth('/api/auth/login-usuario', { correo, password })
 }
 
-export async function enviarGoogle(accion, datos, signal) {
+export async function enviarGoogle(accion, datos, signal, token = null) {
   const controlador = new AbortController()
   const abortar = () => controlador.abort()
   if (signal?.aborted) abortar()
@@ -92,7 +92,11 @@ export async function enviarGoogle(accion, datos, signal) {
       respuesta = await fetch(`/api/auth/google${accion}`, {
         method: 'POST',
         credentials: 'same-origin',
-        headers: { 'Content-Type': 'application/json', 'X-Puntoax-Google': '1' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Puntoax-Google': '1',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
         body: JSON.stringify(datos),
         signal: controlador.signal,
       })
@@ -106,6 +110,11 @@ export async function enviarGoogle(accion, datos, signal) {
     clearTimeout(plazo)
     signal?.removeEventListener('abort', abortar)
   }
+}
+
+export function establecerPasswordGoogle(datos, signal) {
+  const token = leerSesion()?.token
+  return enviarGoogle('/establecer-password', datos, signal, token)
 }
 
 export function iniciarSesionClinica(correo, password) {
@@ -194,6 +203,20 @@ export function actualizarPoliticaSesionLocal(politica) {
     const sesion = leerSesion()
     if (!sesion) return
     localStorage.setItem(CLAVE_SESION, JSON.stringify({ ...sesion, politica }))
+  } catch { /* ignorar error de almacenamiento local */ }
+}
+
+export function marcarPasswordEstablecidaLocal() {
+  try {
+    const sesion = leerSesion()
+    if (!sesion || !sesion.cuenta) return
+    localStorage.setItem(
+      CLAVE_SESION,
+      JSON.stringify({
+        ...sesion,
+        cuenta: { ...sesion.cuenta, tiene_password: true },
+      })
+    )
   } catch { /* ignorar error de almacenamiento local */ }
 }
 
@@ -348,6 +371,11 @@ export async function consultarClinicasCatalogo({ signal } = {}) {
   }
 
   const datos = await respuesta.json()
+  if (signal?.aborted || leerSesion()?.token !== token) {
+    const error = new Error('La sesión cambió mientras se consultaba el catálogo.')
+    error.codigo = 'SESION_CAMBIADA'
+    throw error
+  }
   registrarActividadLocal(Date.now())
   return Array.isArray(datos) ? datos : []
 }
@@ -499,6 +527,10 @@ export async function solicitarCita(idEspacio, datosContacto = {}) {
 
 export function consultarMiFicha() {
   return enviarConSesion('/api/clinicas/mi-ficha')
+}
+
+export function consultarPerfilClinica() {
+  return enviarConSesion('/api/clinicas/mi-perfil')
 }
 
 export function guardarBorradorClinica(datos) {

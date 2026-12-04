@@ -219,19 +219,6 @@ export default function EncabezadoClinica({
           </div>
 
           <div className="inicio-header-right">
-            <Link
-              to="/mi-perfil"
-              className={`inicio-header-profile-link ${pathname === '/mi-perfil' ? 'is-active' : ''}`}
-              title={sesion?.cuenta?.nombre || sesion?.cuenta?.correo || 'Mi perfil'}
-              aria-label="Mi perfil"
-              aria-current={pathname === '/mi-perfil' ? 'page' : undefined}
-            >
-              <span className="inicio-avatar-circle" aria-hidden="true">
-                <User size={14} color="#FFFFFF" />
-              </span>
-              <span>Mi perfil</span>
-            </Link>
-
             <button
               type="button"
               onClick={onSalir}

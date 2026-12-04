@@ -8,6 +8,7 @@ async function listarCitasClinica(db, idClinica) {
   const { rows } = await db.query(`
     SELECT
       ci.id_cita,
+      ci.codigo_referencia,
       ci.estado,
       ci.fecha_reserva,
       ed.fecha_hora_inicio,
@@ -17,6 +18,7 @@ async function listarCitasClinica(db, idClinica) {
       COALESCE(ci.paciente_nombre, u.nombre) AS paciente_nombre,
       COALESCE(ci.paciente_apellidos, u.apellidos) AS paciente_apellidos,
       u.telefono AS paciente_telefono,
+      cl.codigo_referencia AS codigo_referencia_clinica,
       cl.nombre AS nombre_clinica,
       cl.municipio AS municipio_clinica
     FROM citas ci

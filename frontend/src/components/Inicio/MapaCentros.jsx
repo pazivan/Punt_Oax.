@@ -20,7 +20,12 @@ import EncabezadoUsuario from './EncabezadoUsuario.jsx';
 import PiePagina from './PiePagina.jsx';
 import FiltroDesplegable from './FiltroDesplegable.jsx';
 import EncabezadoClinica from '../Clinica/EncabezadoClinica.jsx';
-import { coincideFiltroHorario } from '../../utils/centros.js';
+import {
+  coincideFiltroHorario,
+  coincideFiltroModalidad,
+  coincideFiltroServicio,
+  coincideFiltroTipoInstitucion,
+} from '../../utils/centros.js';
 import {
   claveFavoritosCuenta,
   consultarClinicasCercanas,
@@ -65,6 +70,8 @@ export default function MapaCentros({
   const centroParamId = idCentroRuta || searchParams.get('centro') || '';
   const [terminoBusqueda, setTerminoBusqueda] = useState('');
   const [filtroServicio, setFiltroServicio] = useState('todos');
+  const [filtroModalidad, setFiltroModalidad] = useState('todos');
+  const [filtroTipoInstitucion, setFiltroTipoInstitucion] = useState('todos');
   const [filtroMunicipio, setFiltroMunicipio] = useState('todos');
   const [filtroHorario, setFiltroHorario] = useState('todos');
   const [soloFavoritos, setSoloFavoritos] = useState(false);
@@ -215,7 +222,12 @@ export default function MapaCentros({
   const [centrarTrigger, setCentrarTrigger] = useState(0);
   const clinicaPorParam =
     centroParamId && Array.isArray(clinicas)
-      ? clinicas.find((c) => String(c.id_clinica) === String(centroParamId)) || null
+      ? clinicas.find(
+          (c) =>
+            String(c.id_clinica) === String(centroParamId) ||
+            (typeof c.codigo_referencia === 'string' &&
+              c.codigo_referencia.toUpperCase() === String(centroParamId).trim().toUpperCase())
+        ) || null
       : null;
   const detalleActivo = clinicaPorParam;
 
@@ -237,25 +249,16 @@ export default function MapaCentros({
       if (soloFavoritos && !favoritosIds.includes(c.id_clinica)) {
         return false;
       }
-      if (filtroServicio !== 'todos') {
-        const categorias = Array.isArray(c.categorias) ? c.categorias : [];
-        const servicios = Array.isArray(c.servicios) ? c.servicios : [];
-        const tieneIts = categorias.some((cat) => cat.toLowerCase() === 'its') ||
-          servicios.some((srv) => srv.toLowerCase().includes('its'));
-        const tieneIle = categorias.some((cat) => ['aborto', 'ile'].includes(cat.toLowerCase())) ||
-          servicios.some((srv) => /ile|interrupci[oó]n|aborto/i.test(srv));
-        if (filtroServicio === 'Ambos') {
-          const tieneAmbos =
-            categorias.some((cat) => cat.toLowerCase() === 'ambos') ||
-            (tieneIts && tieneIle);
-          if (!tieneAmbos) return false;
-        } else {
-          const coincide = (filtroServicio === 'ITS' && tieneIts) ||
-            (filtroServicio === 'Aborto' && tieneIle) ||
-            categorias.some((cat) => cat.toLowerCase() === filtroServicio.toLowerCase()) ||
-            servicios.some((srv) => srv.toLowerCase().includes(filtroServicio.toLowerCase()));
-          if (!coincide) return false;
-        }
+      if (!coincideFiltroServicio(c, filtroServicio)) {
+        return false;
+      }
+
+      if (!coincideFiltroModalidad(c, filtroModalidad, filtroServicio)) {
+        return false;
+      }
+
+      if (!coincideFiltroTipoInstitucion(c, filtroTipoInstitucion)) {
+        return false;
       }
 
       if (filtroMunicipio !== 'todos' && resolverMunicipio(c.municipio_clave || c.municipio)?.cvegeo !== filtroMunicipio) {
@@ -271,6 +274,10 @@ export default function MapaCentros({
       const enNombre = normalizarMunicipio(c.nombre).includes(busqueda);
       const enMunicipio = normalizarMunicipio(c.municipio).includes(busqueda);
       const enDireccion = normalizarMunicipio(c.direccion).includes(busqueda);
+      const terminoCrudo = terminoBusqueda.trim().toLowerCase();
+      const enReferencia =
+        (typeof c.codigo_referencia === 'string' && c.codigo_referencia.toLowerCase().includes(terminoCrudo)) ||
+        (typeof c.id_clinica === 'string' && c.id_clinica.toLowerCase().includes(terminoCrudo));
       const enServiciosTexto = (c.servicios_texto || '').toLowerCase().includes(busqueda);
       const enServicios =
         Array.isArray(c.servicios) &&
@@ -280,11 +287,12 @@ export default function MapaCentros({
         enNombre ||
         enMunicipio ||
         enDireccion ||
+        enReferencia ||
         enServiciosTexto ||
         enServicios
       );
     });
-  }, [clinicasCatalogo, terminoBusqueda, filtroServicio, filtroMunicipio, filtroHorario, soloFavoritos, favoritosIds]);
+  }, [clinicasCatalogo, terminoBusqueda, filtroServicio, filtroModalidad, filtroTipoInstitucion, filtroMunicipio, filtroHorario, soloFavoritos, favoritosIds]);
 
   const clinicaActiva = useMemo(
     () =>
@@ -295,7 +303,7 @@ export default function MapaCentros({
   );
 
   // Reinicia automáticamente la paginación cuando cambian los filtros o el origen del catálogo.
-  const claveFiltros = `${terminoBusqueda}|${filtroServicio}|${filtroMunicipio}|${filtroHorario}|${soloFavoritos}|${modoCercanas}|${clinicasCatalogo.length}`;
+  const claveFiltros = `${terminoBusqueda}|${filtroServicio}|${filtroModalidad}|${filtroTipoInstitucion}|${filtroMunicipio}|${filtroHorario}|${soloFavoritos}|${modoCercanas}|${clinicasCatalogo.length}`;
   const paginaMovil = paginacionEstado.clave === claveFiltros ? paginacionEstado.pagina : 1;
 
   const totalPaginasMovil = Math.max(
@@ -330,6 +338,8 @@ export default function MapaCentros({
   const limpiarFiltros = () => {
     setTerminoBusqueda('');
     setFiltroServicio('todos');
+    setFiltroModalidad('todos');
+    setFiltroTipoInstitucion('todos');
     setFiltroMunicipio('todos');
     setFiltroHorario('todos');
     setSoloFavoritos(false);
@@ -421,6 +431,35 @@ export default function MapaCentros({
                     { value: 'ITS', label: 'Detección de ITS (VIH, Sífilis, VHC)' },
                     { value: 'Aborto', label: 'Aborto Seguro (ILE)' },
                     { value: 'Ambos', label: 'Ambos (ITS + ILE)' },
+                  ]}
+                />
+              </div>
+
+              <div className="mapa-select-wrap">
+                <FiltroDesplegable
+                  value={filtroModalidad}
+                  onChange={setFiltroModalidad}
+                  ariaLabel="Filtrar por modalidad de atención"
+                  options={[
+                    { value: 'todos', label: 'Cualquier modalidad' },
+                    { value: 'gratuita', label: 'Atención gratuita' },
+                    { value: 'de_pago', label: 'De pago' },
+                    { value: 'mixta', label: 'Atención mixta' },
+                  ]}
+                />
+              </div>
+
+              <div className="mapa-select-wrap">
+                <FiltroDesplegable
+                  value={filtroTipoInstitucion}
+                  onChange={setFiltroTipoInstitucion}
+                  ariaLabel="Filtrar por tipo de institución"
+                  options={[
+                    { value: 'todos', label: 'Todas las instituciones' },
+                    { value: 'publica', label: 'Institución pública' },
+                    { value: 'privada', label: 'Clínica privada' },
+                    { value: 'ong', label: 'Organización social (ONG)' },
+                    { value: 'otra', label: 'Otra institución' },
                   ]}
                 />
               </div>
@@ -700,6 +739,7 @@ export default function MapaCentros({
                           : 'Ningún centro coincide con los filtros seleccionados.'}
                   clinicaSeleccionadaId={clinicaActiva?.id_clinica ?? null}
                   favoritosIds={favoritosIds}
+                  filtroServicio={filtroServicio}
                   onAlternarFavorito={alternarFavorito}
                   onSeleccionarClinica={(clinica) => {
                     setClinicaSeleccionadaId(clinica.id_clinica);

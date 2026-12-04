@@ -98,7 +98,8 @@ for (const width of [1280, 390]) {
       expect(cita.es_complementario).toBe(complementario)
       const esperado = complementario ? f.complementario : f.its.espacio
       expect(cita.fecha_hora_inicio).toBe(esperado.fecha_hora_inicio.toISOString())
-      await expect(page.locator('.agendar-referencia')).toHaveText(cita.id_cita)
+      await expect(page.locator('.agendar-referencia')).toHaveText(cita.codigo_referencia)
+      expect(cita.codigo_referencia).toMatch(/^CIT-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/)
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       await page.screenshot({ path: info.outputPath(`exito-${width}-${complementario}.png`), fullPage: true })
       const otra = complementario ? f.its.espacio : f.complementario
@@ -109,6 +110,7 @@ for (const width of [1280, 390]) {
       expect(segunda.status()).toBe(201)
       await page.getByRole('link', { name: 'Consultar Mis citas', exact: true }).click()
       const tarjeta = page.locator('article.citas-tarjeta').filter({ has: page.getByTitle(cita.id_cita, { exact: true }) })
+      await expect(tarjeta).toContainText(cita.codigo_referencia)
       await tarjeta.getByRole('button', { name: 'Ver detalles', exact: true }).click()
       const detalle = page.getByRole('dialog')
       for (const texto of [cita.id_cita, 'Mariana López Ruiz', cita.nombre_clinica, cita.nombre_servicio,
@@ -213,7 +215,7 @@ test('#150: si falla el autocompletado local la reserva guardada sigue mostrando
   await page.getByRole('button', { name: 'Confirmar cita', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Sí, confirmar cita', exact: true }).click()
   await expect(page.getByRole('heading', { name: 'Tu cita ha sido confirmada.', exact: true })).toBeVisible()
-  const { rows: [cita] } = await pool.query('SELECT id_cita FROM citas WHERE id_usuario=$1', [f.usuario.id_usuario])
-  await expect(page.locator('.agendar-referencia')).toHaveText(cita.id_cita)
+  const { rows: [cita] } = await pool.query('SELECT id_cita,codigo_referencia FROM citas WHERE id_usuario=$1', [f.usuario.id_usuario])
+  await expect(page.locator('.agendar-referencia')).toHaveText(cita.codigo_referencia)
   await expect(page.getByRole('alert')).toHaveCount(0)
 })

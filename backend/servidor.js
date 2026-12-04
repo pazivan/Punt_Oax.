@@ -28,14 +28,27 @@ const { registrarRutasAgendaClinica } = require("./agendaClinica");
 const { validarHorarios, guardarHorarios, enHorarioReservableSql } = require("./horarios");
 const { registrarRutasCercania } = require("./cercania");
 const { registrarRutasDatosClinica } = require("./datosClinica");
+const {
+  registrarRutasPerfilClinica,
+  detectarCamposProtegidosEnBody,
+  rechazarActualizacionDirectaPerfilClinica,
+} = require("./perfilClinica");
 const { calcularCambiosRevisionServidor } = require("./comparacionFicha");
-const { validarCoordenadas } = require("./ubicacion");
+const { construirCondicionesFiltroClinicas } = require("./filtrosClinicas");
+const {
+  evaluarCoherenciaUbicacion,
+  validarCoherenciaUbicacionServidor,
+  validarCoordenadas,
+} = require("./ubicacion");
 const { municipios, fuenteMunicipios, resolverMunicipio, validarMunicipioEntrada } = require("../frontend/src/utils/municipios.mjs");
 const { errorNombre } = require("../frontend/src/utils/nombres.mjs");
+const { normalizarModalidadAtencion, resumirModalidadClinica } = require("../frontend/src/utils/servicios.mjs");
+const { esCodigoClinica, normalizarCodigoReferencia } = require("../frontend/src/utils/referencias.mjs");
 const {
   consultarEstadoClinica,
   esEstadoOperativo,
   respuestaNoAprobada,
+  requerirClinicaAprobada,
 } = require("./clinicasEstado");
 const { registrarRutasCorreo, permitido } = require("./correo");
 const { registrarRutasGoogle } = require("./googleAuth");
@@ -55,7 +68,16 @@ app.use(cors());
 app.use(express.json());
 app.get("/api/municipios", (_req, res) => res.json({ ...fuenteMunicipios, municipios }));
 const { enviarDesafio, proveedor: proveedorCorreo, limiteIp: limiteCorreo } = registrarRutasCorreo(app, { pool, hashearPassword, validarPassword });
-registrarRutasGoogle(app, { pool, crearSesionActiva, verificarPassword, limiteIp: limiteCorreo });
+registrarRutasGoogle(app, {
+  pool,
+  crearSesionActiva,
+  verificarPassword,
+  hashearPassword,
+  validarPassword,
+  autenticarToken,
+  requerirRol,
+  limiteIp: limiteCorreo,
+});
 // Registrar las rutas estáticas de la agenda antes de /api/clinicas/:id.
 registrarRutasAgendaClinica(app, { pool, autenticarToken, requerirRol });
 // Centros cercanos (Sprint 8 · #94 y #95). Debe ir antes de /api/clinicas/:id.
@@ -139,6 +161,11 @@ function validarServicios(valor, { permitirVacio }) {
         return { error: "Los requisitos de cada servicio no pueden superar los 2000 caracteres." };
       }
       servicio.requisitos = requisitos;
+    }
+    if (Object.hasOwn(item, "modalidad_atencion")) {
+      const mod = normalizarModalidadAtencion(item.modalidad_atencion);
+      if (mod.error) return { error: mod.error };
+      servicio.modalidad_atencion = mod.valor;
     }
     categorias.add(item.categoria);
     servicios.push(servicio);
@@ -261,8 +288,13 @@ function evaluarFaltantes(clinica, servicios, horarios, documentos) {
     faltantes.push("Confirma la ubicación de la clínica en el mapa");
   }
   if (servicios.length === 0) faltantes.push("Al menos un área de atención (ITS o ILE)");
-  else if (servicios.some((servicio) => !servicio.detalle_servicio)) {
-    faltantes.push("La descripción de cada servicio seleccionado");
+  else {
+    if (servicios.some((servicio) => !servicio.detalle_servicio)) {
+      faltantes.push("La descripción de cada servicio seleccionado");
+    }
+    if (servicios.some((servicio) => !servicio.modalidad_atencion)) {
+      faltantes.push("La modalidad de atención de cada servicio seleccionado");
+    }
   }
   if (horarios.length === 0) faltantes.push("Al menos una franja horaria");
   if (documentos.length === 0) faltantes.push("Al menos un documento de respaldo");
@@ -271,7 +303,7 @@ function evaluarFaltantes(clinica, servicios, horarios, documentos) {
 
 async function cargarFicha(idClinica, db = pool) {
   const clinicaResultado = await db.query(
-    `SELECT c.id_clinica, c.nombre, c.correo_acceso, c.descripcion, c.tipo_institucion,
+    `SELECT c.id_clinica, c.codigo_referencia, c.nombre, c.correo_acceso, c.correo_verificado_en, c.descripcion, c.tipo_institucion,
        c.telefono, c.correo_contacto, c.sitio_web, c.municipio, c.municipio_clave, c.localidad, c.direccion,
        c.codigo_postal, c.ubicacion_maps_url, c.enlaces_informacion,
        c.estado_publicacion, c.fecha_registro,
@@ -286,7 +318,7 @@ async function cargarFicha(idClinica, db = pool) {
   // db puede ser un cliente transaccional: no ejecutar consultas simultáneas
   // sobre él (pg@9 dejará de admitirlo). El pool también admite esta secuencia.
   const solicitudResultado = await db.query(
-      `SELECT id_solicitud, estado, fecha_solicitud, fecha_resolucion, observaciones,
+      `SELECT id_solicitud, codigo_referencia, estado, fecha_solicitud, fecha_resolucion, observaciones,
               tipo_solicitud, motivo, campos_modificados,
               datos_ficha->'ubicacion_solicitada' AS ubicacion_solicitada
        FROM solicitudes_clinicas
@@ -296,8 +328,8 @@ async function cargarFicha(idClinica, db = pool) {
       [idClinica]
     );
   const serviciosResultado = await db.query(
-      `SELECT s.id_servicio, s.categoria, s.nombre, cs.detalle_servicio, cs.requisitos,
-              cs.costo, cs.costo_texto, cs.requiere_cita
+      `SELECT cs.id_clinica_servicio, s.id_servicio, s.categoria, s.nombre, cs.detalle_servicio, cs.requisitos,
+              to_jsonb(cs)->>'modalidad_atencion' AS modalidad_atencion, cs.requiere_cita
        FROM clinicas_servicios cs
        JOIN servicios s ON s.id_servicio = cs.id_servicio
        WHERE cs.id_clinica = $1 AND cs.activo = TRUE AND s.activo = TRUE
@@ -341,6 +373,10 @@ async function cargarFicha(idClinica, db = pool) {
     horariosResultado.rows,
     documentosVigentes
   );
+  const verificacionUbicacion = evaluarCoherenciaUbicacion(clinica);
+  if (!verificacionUbicacion.coherente) {
+    faltantes.push("Coherencia entre municipio, código postal y marcador en el mapa");
+  }
   const puedeEditar = !pendiente && !["aprobada", "suspendida"].includes(clinica.estado_publicacion);
   let estadoFicha = "incompleta";
   if (pendiente) estadoFicha = "pendiente_revision";
@@ -362,6 +398,7 @@ async function cargarFicha(idClinica, db = pool) {
     documentos_borrador: publicada ? documentosResultado.rows.filter(d => !d.vigente && d.propuesto) : [],
     postulacion,
     ubicacion_pendiente: ubicacionPendiente,
+    verificacion_ubicacion: verificacionUbicacion,
   };
 }
 
@@ -417,23 +454,56 @@ async function guardarServicios(client, idClinica, servicios) {
     ).id_servicio;
     idsSeleccionados.push(idServicio);
     await client.query(
-      `INSERT INTO clinicas_servicios (id_clinica, id_servicio, detalle_servicio, requisitos)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO clinicas_servicios (id_clinica, id_servicio, detalle_servicio, requisitos, modalidad_atencion)
+       VALUES ($1, $2, $3, $4, $6)
        ON CONFLICT (id_clinica, id_servicio)
-       DO UPDATE SET detalle_servicio = EXCLUDED.detalle_servicio, activo = TRUE,
-         requisitos = CASE WHEN $5::boolean THEN EXCLUDED.requisitos ELSE clinicas_servicios.requisitos END`,
-       [idClinica, idServicio, servicio.detalle, servicio.requisitos ?? null, Object.hasOwn(servicio, "requisitos")]
+       DO UPDATE SET
+         detalle_servicio = EXCLUDED.detalle_servicio,
+         requisitos = CASE
+           WHEN $5::boolean THEN EXCLUDED.requisitos
+           WHEN clinicas_servicios.activo THEN clinicas_servicios.requisitos
+           ELSE NULL
+         END,
+         modalidad_atencion = CASE
+           WHEN $7::boolean THEN EXCLUDED.modalidad_atencion
+           WHEN clinicas_servicios.activo THEN clinicas_servicios.modalidad_atencion
+           ELSE NULL
+         END,
+         requiere_cita = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.requiere_cita ELSE TRUE END,
+         activo = TRUE`,
+      [
+        idClinica,
+        idServicio,
+        servicio.detalle,
+        servicio.requisitos ?? null,
+        Object.hasOwn(servicio, "requisitos"),
+        servicio.modalidad_atencion ?? null,
+        Object.hasOwn(servicio, "modalidad_atencion"),
+      ]
     );
   }
   if (idsSeleccionados.length) {
     await client.query(
       `UPDATE clinicas_servicios
-       SET activo = FALSE
+       SET activo = FALSE,
+           detalle_servicio = NULL,
+           requisitos = NULL,
+           modalidad_atencion = NULL,
+           requiere_cita = TRUE
        WHERE id_clinica = $1 AND NOT (id_servicio = ANY($2::uuid[]))`,
       [idClinica, idsSeleccionados]
     );
   } else {
-    await client.query("UPDATE clinicas_servicios SET activo = FALSE WHERE id_clinica = $1", [idClinica]);
+    await client.query(
+      `UPDATE clinicas_servicios
+       SET activo = FALSE,
+           detalle_servicio = NULL,
+           requisitos = NULL,
+           modalidad_atencion = NULL,
+           requiere_cita = TRUE
+       WHERE id_clinica = $1`,
+      [idClinica]
+    );
   }
 }
 
@@ -534,7 +604,7 @@ app.get(
   async (req, res) => {
     try {
       const { rows } = await pool.query(
-        `SELECT id_solicitud, estado, fecha_solicitud, observaciones
+        `SELECT id_solicitud, codigo_referencia, estado, fecha_solicitud, observaciones
          FROM solicitudes_clinicas
          WHERE id_clinica = $1
          ORDER BY fecha_solicitud DESC
@@ -567,7 +637,11 @@ app.put(
       client = await pool.connect();
       await client.query("BEGIN");
       const { rows } = await client.query(
-        "SELECT id_clinica, estado_publicacion FROM clinicas WHERE id_clinica = $1 FOR UPDATE",
+        `SELECT id_clinica, estado_publicacion, municipio, municipio_clave,
+                codigo_postal, localidad, direccion,
+                ST_Y(ubicacion_geo::geometry) AS latitud,
+                ST_X(ubicacion_geo::geometry) AS longitud
+         FROM clinicas WHERE id_clinica = $1 FOR UPDATE`,
         [req.usuario.id]
       );
       if (!rows.length) {
@@ -583,6 +657,29 @@ app.put(
         return res.status(409).json({
           error: "La ficha no se puede editar mientras la postulación esté pendiente o la clínica ya esté publicada.",
         });
+      }
+
+      const camposUbicacion = ["municipio", "municipio_clave", "codigo_postal", "localidad", "direccion", "ubicacion"];
+      if (camposUbicacion.some((c) => Object.hasOwn(cambios, c))) {
+        const baseActual = rows[0];
+        const estadoUbicacion = {
+          municipio: Object.hasOwn(cambios, "municipio") ? cambios.municipio : baseActual.municipio,
+          municipio_clave: Object.hasOwn(cambios, "municipio_clave") ? cambios.municipio_clave : baseActual.municipio_clave,
+          codigo_postal: Object.hasOwn(cambios, "codigo_postal") ? cambios.codigo_postal : baseActual.codigo_postal,
+          localidad: Object.hasOwn(cambios, "localidad") ? cambios.localidad : baseActual.localidad,
+          direccion: Object.hasOwn(cambios, "direccion") ? cambios.direccion : baseActual.direccion,
+          latitud: cambios.ubicacion ? cambios.ubicacion.latitud : baseActual.latitud,
+          longitud: cambios.ubicacion ? cambios.ubicacion.longitud : baseActual.longitud,
+        };
+        const coherencia = await validarCoherenciaUbicacionServidor(estadoUbicacion, client);
+        if (!coherencia.coherente) {
+          await client.query("ROLLBACK");
+          return res.status(400).json({
+            error: "Revisa la coherencia entre municipio, código postal, dirección y marcador en el mapa.",
+            campos: coherencia.errores,
+            verificacion_ubicacion: coherencia,
+          });
+        }
       }
 
       const columnas = Object.keys(cambios).filter(
@@ -816,6 +913,15 @@ app.post(
         await client.query("ROLLBACK");
         return res.status(409).json({ error: "La clínica ya no puede enviar una nueva postulación en su estado actual." });
       }
+      const coherenciaPostulacion = await validarCoherenciaUbicacionServidor(ficha.clinica, client);
+      if (!coherenciaPostulacion.coherente) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({
+          error: "Corrige las inconsistencias de dirección o marcador en el mapa antes de enviar tu postulación.",
+          campos: coherenciaPostulacion.errores,
+          verificacion_ubicacion: coherenciaPostulacion,
+        });
+      }
       if (ficha.faltantes.length) {
         await client.query("ROLLBACK");
         return res.status(400).json({
@@ -829,11 +935,12 @@ app.post(
         servicios: ficha.servicios,
         horarios: ficha.horarios,
         documentos: ficha.documentos,
+        verificacion_ubicacion: coherenciaPostulacion,
       };
       const { rows: solicitudes } = await client.query(
         `INSERT INTO solicitudes_clinicas (id_clinica, estado, tipo_solicitud, datos_ficha)
          VALUES ($1, 'pendiente', 'postulacion', $2)
-         RETURNING id_solicitud, estado, fecha_solicitud`,
+         RETURNING id_solicitud, codigo_referencia, estado, fecha_solicitud`,
          [req.usuario.id, snapshot]
       );
       await client.query(
@@ -872,7 +979,7 @@ app.get(
   async (req, res) => {
     try {
       const { rows } = await pool.query(
-        `SELECT id_solicitud, tipo_solicitud, estado, fecha_solicitud, fecha_resolucion,
+        `SELECT id_solicitud, codigo_referencia, tipo_solicitud, estado, fecha_solicitud, fecha_resolucion,
                 motivo, observaciones, campos_modificados, datos_ficha,
                 ${versionAvisoSql('COALESCE(fecha_resolucion,fecha_solicitud)')} AS resolucion_version
          FROM solicitudes_clinicas
@@ -882,6 +989,7 @@ app.get(
       );
       const solicitudes = rows.map((row) => ({
         id_solicitud: row.id_solicitud,
+        codigo_referencia: row.codigo_referencia || null,
         tipo_solicitud: row.tipo_solicitud || row.datos_ficha?.tipo_solicitud || "postulacion",
         estado: row.estado,
         fecha_solicitud: row.fecha_solicitud,
@@ -946,12 +1054,32 @@ app.post(
         });
       }
 
-      const { errores, cambios, datosAnteriores, datosNuevos, ubicacionSolicitada } =
+      const { errores, cambios, datosAnteriores, datosNuevos, ubicacionSolicitada, verificacionUbicacion } =
         calcularCambiosRevisionServidor(ficha, req.body);
+
+      let verificacionFinal = verificacionUbicacion;
+      if (Object.keys(errores).length === 0 && verificacionUbicacion) {
+        verificacionFinal = await validarCoherenciaUbicacionServidor({
+          municipio: Object.hasOwn(datosNuevos, "municipio") ? datosNuevos.municipio : ficha.clinica.municipio,
+          municipio_clave: Object.hasOwn(datosNuevos, "municipio_clave") ? datosNuevos.municipio_clave : ficha.clinica.municipio_clave,
+          codigo_postal: Object.hasOwn(datosNuevos, "codigo_postal") ? datosNuevos.codigo_postal : ficha.clinica.codigo_postal,
+          localidad: Object.hasOwn(datosNuevos, "localidad") ? datosNuevos.localidad : ficha.clinica.localidad,
+          direccion: Object.hasOwn(datosNuevos, "direccion") ? datosNuevos.direccion : ficha.clinica.direccion,
+          latitud: ubicacionSolicitada ? ubicacionSolicitada.latitud : ficha.clinica.latitud,
+          longitud: ubicacionSolicitada ? ubicacionSolicitada.longitud : ficha.clinica.longitud,
+        }, client);
+        if (!verificacionFinal.coherente) {
+          Object.assign(errores, verificacionFinal.errores);
+        }
+      }
 
       if (Object.keys(errores).length > 0) {
         await client.query("ROLLBACK");
-        return res.status(400).json({ error: "Revisa los datos enviados.", campos: errores });
+        return res.status(400).json({
+          error: "Revisa los datos enviados.",
+          campos: errores,
+          ...(verificacionFinal ? { verificacion_ubicacion: verificacionFinal } : {}),
+        });
       }
       if (cambios.length === 0) {
         await client.query("ROLLBACK");
@@ -986,7 +1114,7 @@ app.post(
         `INSERT INTO solicitudes_clinicas
            (id_clinica, estado, tipo_solicitud, motivo, campos_modificados, datos_ficha)
          VALUES ($1, 'pendiente', $2, $3, $4::jsonb, $5::jsonb)
-         RETURNING id_solicitud, tipo_solicitud, estado, fecha_solicitud, motivo, campos_modificados`,
+         RETURNING id_solicitud, codigo_referencia, tipo_solicitud, estado, fecha_solicitud, motivo, campos_modificados`,
         [req.usuario.id, tipoSolicitud, motivoRaw, JSON.stringify(cambios), JSON.stringify(snapshot)]
       );
       await client.query("COMMIT");
@@ -1048,6 +1176,23 @@ app.post(
         });
       }
 
+      const coherenciaUbicacion = await validarCoherenciaUbicacionServidor(
+        {
+          ...ficha.clinica,
+          latitud: coords.latitud,
+          longitud: coords.longitud,
+        },
+        client
+      );
+      if (!coherenciaUbicacion.coherente) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({
+          error: coherenciaUbicacion.errores.ubicacion || "La ubicación en el mapa no coincide con el municipio o código postal registrados.",
+          campos: coherenciaUbicacion.errores,
+          verificacion_ubicacion: coherenciaUbicacion,
+        });
+      }
+
       const ubicacionSolicitada = { latitud: coords.latitud, longitud: coords.longitud };
       const snapshot = {
         clinica: ficha.clinica,
@@ -1056,11 +1201,12 @@ app.post(
         documentos: ficha.documentos,
         tipo_solicitud: "actualizacion_ubicacion",
         ubicacion_solicitada: ubicacionSolicitada,
+        verificacion_ubicacion: coherenciaUbicacion,
       };
       const { rows: solicitudes } = await client.query(
         `INSERT INTO solicitudes_clinicas (id_clinica, estado, tipo_solicitud, datos_ficha)
          VALUES ($1, 'pendiente', 'actualizacion_ubicacion', $2)
-         RETURNING id_solicitud, estado, fecha_solicitud`,
+         RETURNING id_solicitud, codigo_referencia, estado, fecha_solicitud`,
         [req.usuario.id, snapshot]
       );
       await client.query("COMMIT");
@@ -1085,91 +1231,19 @@ app.post(
   }
 );
 
-// Datos exclusivos del mapa y catálogo interactivo: requieren sesión válida.
-app.get("/api/clinicas", autenticarToken, async (req, res) => {
+// Datos exclusivos del mapa y catálogo interactivo: requieren sesión válida y clínica aprobada.
+app.get("/api/clinicas", autenticarToken, requerirClinicaAprobada({ pool }), async (req, res) => {
   try {
-    const { nombre, municipio, municipio_clave, servicios } = req.query;
-
-    // Validar parámetros
-    if (Array.isArray(nombre) || Array.isArray(municipio) || Array.isArray(servicios) || Array.isArray(municipio_clave)) {
-      return res.status(400).json({
-        error: "Los parámetros nombre, municipio y servicios deben enviarse una sola vez.",
-      });
-    }
-
-    const condiciones = ["c.estado_publicacion = 'aprobada'"];
-    const valores = [];
-
-    // Filtro por nombre
-    if (typeof nombre === "string" && nombre.trim()) {
-      valores.push(`%${nombre.trim()}%`);
-      condiciones.push(`c.nombre ILIKE $${valores.length}`);
-    }
-
-    // Filtro por municipio
-    if (municipio_clave !== undefined || (typeof municipio === "string" && municipio.trim())) {
-      const entrada = { ...(municipio_clave !== undefined ? { municipio_clave } : {}), ...(municipio ? { municipio } : {}) };
-      const validado = validarMunicipioEntrada(entrada);
-      if (validado.error) return res.status(400).json({ error: validado.error });
-      valores.push(validado.municipio_clave);
-      condiciones.push(`c.municipio_clave = $${valores.length}`);
-    }
-
-    // Filtro por uno o varios servicios.
-    // ITS/ILE se comparan contra el nombre o la categoría canónica.
-    // Aborto es un alias de ILE y Ambos exige que la sede ofrezca las dos áreas.
-    if (typeof servicios === "string" && servicios.trim()) {
-      const listaServicios = servicios
-        .split(",")
-        .map((servicio) => servicio.trim().toLowerCase())
-        .filter(Boolean);
-
-      if (listaServicios.length === 0) {
-        return res.status(400).json({
-          error: "El parámetro servicios no contiene valores válidos.",
-        });
-      }
-
-      const solicitados = new Set();
-      let requiereAmbos = false;
-      for (const servicio of listaServicios) {
-        if (servicio === "ambos") requiereAmbos = true;
-        else if (servicio === "aborto" || servicio === "ile") solicitados.add("ile");
-        else solicitados.add(servicio);
-      }
-
-      const agregarCondicionServicio = (categorias) => {
-        valores.push(categorias);
-        condiciones.push(`
-          EXISTS (
-            SELECT 1
-            FROM clinicas_servicios cs
-            INNER JOIN servicios s
-              ON s.id_servicio = cs.id_servicio
-            WHERE cs.id_clinica = c.id_clinica
-              AND cs.activo = TRUE
-              AND s.activo = TRUE
-              AND EXISTS (
-                SELECT 1
-                FROM unnest($${valores.length}::text[]) AS buscado
-                WHERE LOWER(TRIM(COALESCE(s.categoria, ''))) = buscado
-                   OR LOWER(s.nombre) LIKE '%' || buscado || '%'
-              )
-          )
-        `);
-      };
-
-      if (requiereAmbos) {
-        agregarCondicionServicio(["its"]);
-        agregarCondicionServicio(["ile"]);
-      } else if (solicitados.size > 0) {
-        agregarCondicionServicio([...solicitados]);
-      }
-    }
+    // Filtros combinables: nombre/referencia, municipio, servicios, modalidad_atencion, tipo_institucion y horario.
+    // La modalidad se evalúa dentro del mismo servicio solicitado para no mezclar ITS con ILE.
+    const filtros = construirCondicionesFiltroClinicas(req.query);
+    if (filtros.error) return res.status(400).json({ error: filtros.error });
+    const { condiciones, valores } = filtros;
 
     const consulta = `
       SELECT
         c.id_clinica,
+        c.codigo_referencia,
         c.nombre,
         c.descripcion,
         c.tipo_institucion,
@@ -1224,7 +1298,7 @@ app.get("/api/clinicas", autenticarToken, async (req, res) => {
             'id_servicio', s.id_servicio, 'id_clinica_servicio', cs.id_clinica_servicio,
             'nombre', s.nombre, 'categoria', s.categoria,
             'detalle_servicio', cs.detalle_servicio, 'requisitos', cs.requisitos,
-            'costo', cs.costo, 'costo_texto', cs.costo_texto, 'requiere_cita', cs.requiere_cita
+            'modalidad_atencion', to_jsonb(cs)->>'modalidad_atencion', 'requiere_cita', cs.requiere_cita
           ) ORDER BY s.nombre)
           FROM clinicas_servicios cs JOIN servicios s ON s.id_servicio = cs.id_servicio
           WHERE cs.id_clinica = c.id_clinica AND cs.activo = TRUE AND s.activo = TRUE
@@ -1253,12 +1327,6 @@ app.get("/api/clinicas", autenticarToken, async (req, res) => {
           JOIN servicios s ON s.id_servicio = cs.id_servicio
           WHERE cs.id_clinica = c.id_clinica AND cs.activo = TRUE AND s.activo = TRUE
         ), '') AS servicios_texto,
-        COALESCE((
-          SELECT string_agg(DISTINCT BTRIM(cs.requisitos), '; ')
-          FROM clinicas_servicios cs
-          WHERE cs.id_clinica = c.id_clinica AND cs.activo = TRUE
-            AND cs.requisitos IS NOT NULL AND BTRIM(cs.requisitos) <> ''
-        ), '') AS requisitos,
         CASE
           WHEN EXISTS (
             SELECT 1 FROM horarios_atencion h
@@ -1289,7 +1357,14 @@ app.get("/api/clinicas", autenticarToken, async (req, res) => {
 
     const resultado = await pool.query(consulta, valores);
 
-    return res.json(resultado.rows.map(fichaPublica));
+    return res.json(
+      resultado.rows.map((fila) =>
+        fichaPublica({
+          ...fila,
+          modalidad_atencion: resumirModalidadClinica(fila.servicios_detallados),
+        })
+      )
+    );
   } catch (error) {
     console.error("Error al consultar clínicas:", error.message);
 
@@ -1299,15 +1374,20 @@ app.get("/api/clinicas", autenticarToken, async (req, res) => {
   }
 });
 
-// La ficha solo expone centros aprobados para cuentas autenticadas y usa el identificador real de la sede.
-app.get("/api/clinicas/:id", autenticarToken, async (req, res) => {
+registrarRutasPerfilClinica(app, { pool, autenticarToken, requerirRol });
+
+// La ficha solo expone centros aprobados para cuentas autenticadas (y clínicas aprobadas) y acepta UUID o referencia corta.
+app.get("/api/clinicas/:id", autenticarToken, requerirClinicaAprobada({ pool }), async (req, res) => {
   const { id } = req.params;
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
+  const porUuid = UUID_RE.test(id);
+  const porCodigo = !porUuid && esCodigoClinica(id);
+  if (!porUuid && !porCodigo) {
     return res.status(400).json({ error: "Identificador de clínica no válido" });
   }
+  const valor = porUuid ? id : normalizarCodigoReferencia(id);
   try {
     const resultado = await pool.query(`
-      SELECT c.id_clinica, c.nombre, c.descripcion, c.tipo_institucion,
+      SELECT c.id_clinica, c.codigo_referencia, c.nombre, c.descripcion, c.tipo_institucion,
         c.telefono, c.correo_contacto, c.sitio_web,
         c.municipio, c.municipio_clave, c.localidad, c.direccion, c.codigo_postal,
         c.id_origen, c.clues, c.revision_catalogo, c.region, c.fuente_origen AS fuente,
@@ -1341,29 +1421,25 @@ app.get("/api/clinicas/:id", autenticarToken, async (req, res) => {
               SELECT 1 FROM citas ci WHERE ci.id_espacio = ed.id_espacio AND ci.estado <> 'cancelada'
             )
         ) AS acepta_citas,
-        COALESCE((
-          SELECT string_agg(DISTINCT BTRIM(cs.requisitos), '; ')
-          FROM clinicas_servicios cs
-          WHERE cs.id_clinica = c.id_clinica AND cs.activo = TRUE
-            AND cs.requisitos IS NOT NULL AND BTRIM(cs.requisitos) <> ''
-        ), '') AS requisitos,
         ST_Y(c.ubicacion_geo::geometry) AS latitud,
         ST_X(c.ubicacion_geo::geometry) AS longitud
       FROM clinicas c
-      WHERE c.id_clinica = $1 AND c.estado_publicacion = 'aprobada'
-    `, [id]);
+      WHERE ${porUuid ? "c.id_clinica = $1" : "c.codigo_referencia = $1"} AND c.estado_publicacion = 'aprobada'
+    `, [valor]);
     if (!resultado.rows.length) {
       return res.status(404).json({ error: "Centro no encontrado" });
     }
+    const idClinicaReal = resultado.rows[0].id_clinica;
     const [servicios, horarios] = await Promise.all([
       pool.query(`
-        SELECT cs.id_clinica_servicio, s.nombre, s.descripcion, s.categoria,
+        SELECT cs.id_clinica_servicio, s.id_servicio, s.nombre, s.descripcion, s.categoria,
           to_jsonb(cs)->>'detalle_servicio' AS detalle_servicio,
-          cs.costo, cs.requisitos, cs.requiere_cita
+          to_jsonb(cs)->>'modalidad_atencion' AS modalidad_atencion,
+          cs.requisitos, cs.requiere_cita
         FROM clinicas_servicios cs JOIN servicios s ON s.id_servicio = cs.id_servicio
         WHERE cs.id_clinica = $1 AND cs.activo = TRUE AND s.activo = TRUE
         ORDER BY s.nombre
-      `, [id]),
+      `, [idClinicaReal]),
       pool.query(`
         SELECT dia_semana, to_char(hora_apertura, 'HH24:MI') AS apertura,
           to_char(hora_cierre, 'HH24:MI') AS cierre,
@@ -1371,9 +1447,17 @@ app.get("/api/clinicas/:id", autenticarToken, async (req, res) => {
         FROM horarios_atencion
         WHERE id_clinica = $1
         ORDER BY dia_semana, hora_apertura
-      `, [id]),
+      `, [idClinicaReal]),
     ]);
-    return res.json(fichaPublica({ ...resultado.rows[0], servicios: servicios.rows, horarios: horarios.rows }));
+    return res.json(
+      fichaPublica({
+        ...resultado.rows[0],
+        servicios: servicios.rows,
+        servicios_detallados: servicios.rows,
+        modalidad_atencion: resumirModalidadClinica(servicios.rows),
+        horarios: horarios.rows,
+      })
+    );
   } catch (error) {
     console.error("Error al consultar ficha de clínica:", error.message);
     return res.status(500).json({ error: "No se pudo obtener la ficha del centro" });
@@ -1534,7 +1618,7 @@ app.post("/api/auth/registro-clinica", async (req, res) => {
     const { rows } = await pool.query(
       `INSERT INTO clinicas (nombre, correo_acceso, password_hash, estado_publicacion)
        VALUES ($1, $2, $3, 'borrador')
-       RETURNING id_clinica, nombre, correo_acceso, estado_publicacion, fecha_registro`,
+       RETURNING id_clinica, codigo_referencia, nombre, correo_acceso, estado_publicacion, fecha_registro`,
       [nombreLimpio, correoLimpio, hash]
     );
     const clinica = rows[0];
@@ -1551,6 +1635,7 @@ app.post("/api/auth/registro-clinica", async (req, res) => {
       requiere_verificacion: true,
       clinica: {
         id: clinica.id_clinica,
+        codigo_referencia: clinica.codigo_referencia || null,
         nombre: clinica.nombre,
         correo: clinica.correo_acceso,
         rol: "clinica",
@@ -1585,7 +1670,7 @@ app.post("/api/auth/login-usuario", async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      "SELECT id_usuario, correo, password_hash, nombre, apellidos, telefono, correo_verificado_en, version_sesion, activo FROM usuarios WHERE correo = LOWER(TRIM($1))",
+      "SELECT id_usuario, correo, password_hash, nombre, apellidos, telefono, correo_verificado_en, version_sesion, activo, (google_sub IS NOT NULL) AS tiene_google FROM usuarios WHERE correo = LOWER(TRIM($1))",
       [correo]
     );
 
@@ -1622,6 +1707,8 @@ app.post("/api/auth/login-usuario", async (req, res) => {
         correo: usuario.correo,
         telefono: usuario.telefono || null,
         rol: "usuario",
+        tiene_password: true,
+        tiene_google: Boolean(usuario.tiene_google),
       },
     });
   } catch (error) {
@@ -1641,7 +1728,7 @@ app.post("/api/auth/login-clinica", async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      "SELECT id_clinica, correo_acceso, password_hash, nombre, correo_verificado_en, version_sesion, estado_publicacion FROM clinicas WHERE correo_acceso = LOWER(TRIM($1))",
+      "SELECT id_clinica, codigo_referencia, correo_acceso, password_hash, nombre, correo_verificado_en, version_sesion, estado_publicacion FROM clinicas WHERE correo_acceso = LOWER(TRIM($1))",
       [correo]
     );
 
@@ -1669,6 +1756,7 @@ app.post("/api/auth/login-clinica", async (req, res) => {
       sesion_politica,
       clinica: {
         id: clinica.id_clinica,
+        codigo_referencia: clinica.codigo_referencia || null,
         nombre: clinica.nombre,
         correo: clinica.correo_acceso,
         rol: "clinica",
@@ -1732,7 +1820,19 @@ app.post("/api/auth/login-admin", async (req, res) => {
 
 // Cambio de contraseña para la cuenta autenticada. Verifica la contraseña
 // actual antes de reemplazarla; no invalida la sesión en curso.
-app.patch("/api/auth/cambiar-password", autenticarToken, async (req, res) => {
+// Para clínicas en etapa de postulación (no aprobadas), el apartado de Perfil /
+// Datos de la cuenta está restringido.
+app.patch("/api/auth/cambiar-password", autenticarToken, requerirClinicaAprobada({ pool }), async (req, res) => {
+  if (req.usuario.rol === "clinica") {
+    const camposProtegidos = detectarCamposProtegidosEnBody(req.body);
+    if (camposProtegidos.length > 0) {
+      return res.status(403).json({
+        codigo: "REQUIERE_REVISION",
+        error: "No se pueden modificar el nombre ni datos sujetos a revisión desde este endpoint.",
+        campos_bloqueados: camposProtegidos,
+      });
+    }
+  }
   const { passwordActual, passwordNueva } = req.body || {};
 
   if (typeof passwordActual !== "string" || !passwordActual ||
@@ -1761,6 +1861,13 @@ app.patch("/api/auth/cambiar-password", autenticarToken, async (req, res) => {
       [req.usuario.id]
     );
     if (!rows[0]) return res.status(403).json({ error: "Sesión inválida." });
+
+    if (!rows[0].password_hash) {
+      return res.status(409).json({
+        codigo: "SIN_PASSWORD_LOCAL",
+        error: "Tu cuenta inició con Google y aún no tiene contraseña local. Usa Establecer contraseña en Mi perfil.",
+      });
+    }
 
     if (!await verificarPassword(passwordActual, rows[0].password_hash)) {
       return res.status(401).json({ error: "La contraseña actual no es correcta." });
@@ -1819,7 +1926,28 @@ app.get("/api/auth/perfil", autenticarToken, (req, res) => {
   });
 });
 
-app.patch("/api/auth/perfil", autenticarToken, requerirRol(["usuario"]), async (req, res) => {
+async function manejarActualizacionPerfilDirecta(req, res, next) {
+  if (req.usuario?.rol === "clinica") {
+    try {
+      const { status, body } = await rechazarActualizacionDirectaPerfilClinica(
+        pool,
+        req.usuario.id,
+        req.body
+      );
+      return res.status(status).json(body);
+    } catch (error) {
+      console.error("Error al validar actualización directa de perfil de clínica:", error.message);
+      return res.status(500).json({ error: "No se pudo procesar la solicitud de perfil." });
+    }
+  }
+  return requerirRol(["usuario"])(req, res, next);
+}
+
+app.put("/api/auth/perfil", autenticarToken, manejarActualizacionPerfilDirecta, (_req, res) => {
+  return res.status(405).json({ error: "Usa PATCH /api/auth/perfil para actualizar tus datos de contacto." });
+});
+
+app.patch("/api/auth/perfil", autenticarToken, manejarActualizacionPerfilDirecta, async (req, res) => {
   const { nombre, apellidos, telefono } = req.body || {};
   const errorDatos = errorNombre(nombre) || errorNombre(apellidos, { apellidos: true });
   if (errorDatos) return res.status(400).json({ error: errorDatos });
@@ -1895,6 +2023,7 @@ registrarRutasAsistente(app, { pool, autenticarToken, requerirRol });
 
 // Datos de la clínica publicada desde su panel (Sprint 7 · issue #65). Ver backend/datosClinica.js
 registrarRutasDatosClinica(app, { pool, autenticarToken, requerirRol });
+
 app.use((error, _req, res, _next) => {
   if (error.type === "entity.parse.failed") return res.status(400).json({ error: "El cuerpo JSON de la petición no es válido." });
   if (error.type === "entity.too.large") return res.status(413).json({ error: "La petición supera el tamaño permitido." });

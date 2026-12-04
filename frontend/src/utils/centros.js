@@ -1,5 +1,10 @@
 // Funciones compartidas de la vista mapa/listado y la ficha.
 import { normalizarMunicipio } from './municipios.mjs'
+import {
+  categoriaServicio,
+  normalizarModalidadAtencion,
+  resumirModalidadClinica,
+} from './servicios.mjs'
 export const OAXACA = [17.0654, -96.7236]
 
 export function coordenadas(centro) {
@@ -114,4 +119,135 @@ export function clasificarServicioCentro(centro) {
   if (tieneAmbosExplicitos || (tieneIts && tieneIle)) return 'ambos'
   if (tieneIle) return 'ile'
   return 'its'
+}
+
+function esServicioDeArea(servicio, area) {
+  const cat = categoriaServicio(servicio?.categoria)
+  if (cat === area) return true
+  if (cat) return false
+  const nombre = String(servicio?.nombre || '')
+  if (area === 'its') {
+    return /\b(its|vih|s[ií]filis|vhc|vph|clamidia|gonorrea)\b/i.test(nombre)
+  }
+  if (area === 'ile') {
+    return /\b(ile|aborto|ameu)\b|interrupci[oó]n/i.test(nombre)
+  }
+  return false
+}
+
+export function coincideFiltroServicio(centro, filtroServicio = 'todos') {
+  if (!filtroServicio || filtroServicio === 'todos') return true
+  const categorias = Array.isArray(centro?.categorias) ? centro.categorias : []
+  const servicios = Array.isArray(centro?.servicios) ? centro.servicios : []
+  const detallados = Array.isArray(centro?.servicios_detallados) ? centro.servicios_detallados : []
+
+  const tieneIts =
+    categorias.some((cat) => String(cat).toLowerCase() === 'its') ||
+    servicios.some((srv) => String(srv).toLowerCase().includes('its')) ||
+    detallados.some((srv) => srv?.activo !== false && esServicioDeArea(srv, 'its'))
+  const tieneIle =
+    categorias.some((cat) => ['aborto', 'ile'].includes(String(cat).toLowerCase())) ||
+    servicios.some((srv) => /ile|interrupci[oó]n|aborto/i.test(String(srv))) ||
+    detallados.some((srv) => srv?.activo !== false && esServicioDeArea(srv, 'ile'))
+
+  const filtroNorm = String(filtroServicio).trim().toLowerCase()
+  if (filtroNorm === 'ambos') {
+    return categorias.some((cat) => String(cat).toLowerCase() === 'ambos') || (tieneIts && tieneIle)
+  }
+  if (filtroNorm === 'its') return tieneIts
+  if (filtroNorm === 'aborto' || filtroNorm === 'ile') return tieneIle
+
+  return (
+    categorias.some((cat) => String(cat).toLowerCase() === filtroNorm) ||
+    servicios.some((srv) => String(srv).toLowerCase().includes(filtroNorm))
+  )
+}
+
+export function coincideFiltroTipoInstitucion(centro, filtroTipo = 'todos') {
+  if (!filtroTipo || filtroTipo === 'todos') return true
+  const tipoCentro = typeof centro?.tipo_institucion === 'string'
+    ? centro.tipo_institucion.trim().toLowerCase()
+    : ''
+  return Boolean(tipoCentro) && tipoCentro === String(filtroTipo).trim().toLowerCase()
+}
+
+/**
+ * Filtra por modalidad canónica ('gratuita', 'de_pago', 'mixta') sin mezclar ITS con ILE
+ * y sin deducir gratuidad cuando la modalidad es desconocida o desde tipo_institucion.
+ */
+export function coincideFiltroModalidad(centro, filtroModalidad = 'todos', filtroServicio = 'todos') {
+  if (!filtroModalidad || filtroModalidad === 'todos' || filtroModalidad === 'todas') return true
+  const { valor: objetivo } = normalizarModalidadAtencion(filtroModalidad)
+  if (!objetivo) return false
+
+  const detallados = Array.isArray(centro?.servicios_detallados)
+    ? centro.servicios_detallados.filter((s) => s && s.activo !== false)
+    : []
+  const filtroNorm = String(filtroServicio || 'todos').trim().toLowerCase()
+
+  if (filtroNorm === 'its' || filtroNorm === 'aborto' || filtroNorm === 'ile') {
+    const area = filtroNorm === 'its' ? 'its' : 'ile'
+    if (detallados.length > 0) {
+      const delArea = detallados.filter((s) => esServicioDeArea(s, area))
+      return delArea.some((s) => normalizarModalidadAtencion(s.modalidad_atencion).valor === objetivo)
+    }
+    if (clasificarServicioCentro(centro) !== area) return false
+    return normalizarModalidadAtencion(centro?.modalidad_atencion).valor === objetivo
+  }
+
+  if (filtroNorm === 'ambos') {
+    if (detallados.length === 0) return false
+    const modsIts = detallados
+      .filter((s) => esServicioDeArea(s, 'its'))
+      .map((s) => normalizarModalidadAtencion(s.modalidad_atencion).valor)
+      .filter(Boolean)
+    const modsIle = detallados
+      .filter((s) => esServicioDeArea(s, 'ile'))
+      .map((s) => normalizarModalidadAtencion(s.modalidad_atencion).valor)
+      .filter(Boolean)
+    if (modsIts.length === 0 || modsIle.length === 0) return false
+    if (objetivo === 'gratuita' || objetivo === 'de_pago') {
+      return modsIts.includes(objetivo) && modsIle.includes(objetivo) &&
+        !modsIts.some((m) => m !== objetivo) && !modsIle.some((m) => m !== objetivo)
+    }
+    const combinadas = new Set([...modsIts, ...modsIle])
+    return combinadas.has('mixta') || (combinadas.has('gratuita') && combinadas.has('de_pago'))
+  }
+
+  // filtroServicio === 'todos'
+  if (detallados.length > 0) {
+    const modalidades = detallados.map((s) => normalizarModalidadAtencion(s.modalidad_atencion).valor)
+    const conocidas = modalidades.filter(Boolean)
+    if (conocidas.length === 0) return false
+    if (objetivo === 'mixta') {
+      return resumirModalidadClinica(detallados) === 'mixta'
+    }
+    // Para 'gratuita' o 'de_pago' sin filtro de servicio específico, exigir que todos los
+    // servicios activos tengan esa modalidad confirmada para no atribuirla por error a otro servicio.
+    return modalidades.every((m) => m === objetivo)
+  }
+
+  return normalizarModalidadAtencion(centro?.modalidad_atencion).valor === objetivo
+}
+
+export function modalidadVisibleCentro(centro, filtroServicio = 'todos') {
+  const detallados = Array.isArray(centro?.servicios_detallados)
+    ? centro.servicios_detallados.filter((s) => s && s.activo !== false)
+    : []
+  const filtroNorm = String(filtroServicio || 'todos').trim().toLowerCase()
+
+  if ((filtroNorm === 'its' || filtroNorm === 'aborto' || filtroNorm === 'ile') && detallados.length > 0) {
+    const area = filtroNorm === 'its' ? 'its' : 'ile'
+    return resumirModalidadClinica(detallados.filter((s) => esServicioDeArea(s, area)))
+  }
+
+  if (detallados.length > 0) {
+    const resumen = resumirModalidadClinica(detallados)
+    if (resumen === 'mixta') return 'mixta'
+    // Si algún servicio activo tiene modalidad desconocida, no presentar toda la sede como gratuita/de_pago.
+    const hayDesconocida = detallados.some((s) => !normalizarModalidadAtencion(s.modalidad_atencion).valor)
+    return hayDesconocida ? null : resumen
+  }
+
+  return normalizarModalidadAtencion(centro?.modalidad_atencion).valor
 }

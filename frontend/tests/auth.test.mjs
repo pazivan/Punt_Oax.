@@ -4,6 +4,7 @@ import {
   cerrarSesion, consultarPerfil, guardarSesion, iniciarSesion,
   iniciarSesionClinica, leerSesion, registrarClinica, registrarUsuario,
   verificarCorreo, reenviarVerificacion, solicitarRecuperacion, restablecerPassword, revocarSesion,
+  consultarClinicasCatalogo, registrarActividadSesion,
 } from '../src/api/auth.js'
 
 const almacen = new Map()
@@ -178,3 +179,22 @@ test('una respuesta incompleta no guarda una sesión', () => {
   assert.throws(() => guardarSesion({ usuario: {} }, 'usuario'), /no es válida/)
   assert.equal(leerSesion(), null)
 })
+
+for (const consulta of [consultarClinicasCatalogo, registrarActividadSesion]) {
+  test(`${consulta.name}: respuesta tardía no modifica actividad/política de otra cuenta`, async () => {
+    guardarSesion({ token: 'anterior', usuario: { id: 'uno' } }, 'usuario')
+    let responder
+    globalThis.fetch = () => new Promise(resolve => { responder = resolve })
+    const pendiente = consulta()
+    const siguiente = guardarSesion({ token: 'nueva', usuario: { id: 'dos' },
+      sesion_politica: { inactividad_ms: 86400000 } }, 'usuario')
+    const actividad = new Map(compartido)
+    responder({ ok: true, status: 200, json: async () =>
+      consulta === consultarClinicasCatalogo ? [{ id_clinica: 'antigua' }] :
+        { sesion_politica: { inactividad_ms: 1000 } } })
+    await assert.rejects(pendiente, { codigo: 'SESION_CAMBIADA' })
+    assert.deepEqual(leerSesion(), siguiente)
+    assert.deepEqual(compartido, actividad)
+    cerrarSesion()
+  })
+}

@@ -132,3 +132,186 @@ test("errores conocidos de PostgreSQL devuelven explicaciones útiles sin expone
   assert.equal(res.cuerpo.codigo, "ERROR_INTERNO");
   assert.match(res.cuerpo.error, /error interno del servidor/i);
 });
+
+test("resolverSolicitud publica clinicas.nombre al aprobar actualizacion_informacion y lo conserva al rechazar", async () => {
+  const idSolicitud = "33333333-3333-4333-8333-333333333333";
+  const idClinica = "44444444-4444-4444-8444-444444444444";
+
+  for (const decision of ["aprobar", "rechazar"]) {
+    const consultas = [];
+    const client = {
+      async query(sql, params = []) {
+        consultas.push({ sql, params });
+        if (/FOR UPDATE OF sc, c/.test(sql)) {
+          return {
+            rows: [{
+              estado: "pendiente",
+              id_clinica: idClinica,
+              tipo_solicitud: "actualizacion_informacion",
+              estado_clinica: "aprobada",
+              datos_ficha: {
+                tipo_solicitud: "actualizacion_informacion",
+                clinica: { nombre: "Clínica Original" },
+                campos_modificados: [{
+                  campo: "nombre",
+                  etiqueta: "Nombre institucional",
+                  valor_anterior: "Clínica Original",
+                  valor_nuevo: "Clínica Renombrada Oaxaca",
+                }],
+                datos_anteriores: { nombre: "Clínica Original" },
+                datos_nuevos: { nombre: "  Clínica Renombrada Oaxaca  " },
+              },
+            }],
+          };
+        }
+        if (/UPDATE solicitudes_clinicas/.test(sql)) {
+          return {
+            rows: [{
+              id_solicitud: idSolicitud,
+              estado: decision === "aprobar" ? "aprobada" : "rechazada",
+              fecha_solicitud: new Date(),
+              fecha_resolucion: new Date(),
+              observaciones: params[1],
+            }],
+          };
+        }
+        if (/UPDATE clinicas/.test(sql)) {
+          assert.equal(decision, "aprobar", "Solo debe actualizar clinicas al aprobar");
+          assert.match(sql, /\bnombre\s*=\s*\$1\b/);
+          assert.equal(params[0], "Clínica Renombrada Oaxaca");
+          assert.equal(params[1], idClinica);
+          return {
+            rows: [{
+              id_clinica: idClinica,
+              nombre: params[0],
+              estado_publicacion: "aprobada",
+            }],
+          };
+        }
+        if (/FROM clinicas/.test(sql)) {
+          return {
+            rows: [{
+              id_clinica: idClinica,
+              nombre: "Clínica Original",
+              estado_publicacion: "aprobada",
+            }],
+          };
+        }
+        return { rows: [] };
+      },
+      release() {},
+    };
+
+    const res = await resolverSolicitud(
+      { connect: async () => client },
+      idSolicitud,
+      decision === "aprobar"
+        ? { decision }
+        : { decision, observaciones: "El nombre solicitado no coincide con el acta." }
+    );
+    assert.equal(res.status, 200);
+    if (decision === "aprobar") {
+      assert.equal(res.body.clinica.nombre, "Clínica Renombrada Oaxaca");
+      assert.ok(consultas.some((c) => /UPDATE clinicas/.test(c.sql)));
+    } else {
+      assert.equal(res.body.clinica.nombre, "Clínica Original");
+      assert.equal(consultas.some((c) => /UPDATE clinicas/.test(c.sql)), false);
+    }
+  }
+});
+
+test("resolverSolicitud rechaza snapshot con nombre vacio antes de actualizar clinicas", async () => {
+  const consultas = [];
+  const client = {
+    async query(sql) {
+      consultas.push(sql);
+      if (/FOR UPDATE OF sc, c/.test(sql)) {
+        return {
+          rows: [{
+            estado: "pendiente",
+            id_clinica: "44444444-4444-4444-8444-444444444444",
+            tipo_solicitud: "actualizacion_informacion",
+            estado_clinica: "aprobada",
+            datos_ficha: {
+              tipo_solicitud: "actualizacion_informacion",
+              datos_nuevos: { nombre: "   " },
+            },
+          }],
+        };
+      }
+      return { rows: [] };
+    },
+    release() {},
+  };
+
+  const res = await resolverSolicitud(
+    { connect: async () => client },
+    "33333333-3333-4333-8333-333333333333",
+    { decision: "aprobar" }
+  );
+  assert.equal(res.status, 400);
+  assert.equal(consultas.some((sql) => /UPDATE clinicas/.test(sql)), false);
+});
+
+test("#161: resolverSolicitud usa desactivación lógica limpiando textos obsoletos y conserva servicios activos y rechazo", async () => {
+  const sqlEjecutados = [];
+  const client = {
+    async query(sql, params = []) {
+      sqlEjecutados.push({ sql, params });
+      if (/FOR UPDATE OF sc, c/.test(sql)) {
+        return {
+          rows: [{
+            estado: "pendiente",
+            id_clinica: "44444444-4444-4444-8444-444444444444",
+            tipo_solicitud: "actualizacion_informacion",
+            estado_clinica: "aprobada",
+            datos_ficha: {
+              tipo_solicitud: "actualizacion_informacion",
+              datos_nuevos: {
+                areas_servicio: ["its"],
+              },
+            },
+          }],
+        };
+      }
+      if (/UPDATE solicitudes_clinicas/.test(sql)) {
+        return { rows: [{ id_solicitud: "33333333-3333-4333-8333-333333333333", estado: params[0] }] };
+      }
+      if (/UPDATE clinicas\s+SET/.test(sql)) {
+        return { rows: [{ id_clinica: "44444444-4444-4444-8444-444444444444", nombre: "Centro", estado_publicacion: "aprobada" }] };
+      }
+      if (/SELECT id_servicio, nombre FROM servicios/.test(sql)) {
+        return { rows: [{ id_servicio: "11111111-1111-4111-8111-111111111111", nombre: "Detección de ITS" }] };
+      }
+      if (/SELECT id_clinica, nombre, estado_publicacion\s+FROM clinicas/.test(sql)) {
+        return { rows: [{ id_clinica: "44444444-4444-4444-8444-444444444444", nombre: "Centro", estado_publicacion: "aprobada" }] };
+      }
+      return { rows: [] };
+    },
+    release() {},
+  };
+  const pool = { connect: async () => client };
+
+  const aprobada = await resolverSolicitud(pool, "33333333-3333-4333-8333-333333333333", { decision: "aprobar" });
+  assert.equal(aprobada.status, 200);
+  assert.equal(sqlEjecutados.some((q) => /DELETE FROM (clinicas_servicios|citas|espacios_disponibles)/i.test(q.sql)), false);
+
+  const upsertActivo = sqlEjecutados.find((q) => /INSERT INTO clinicas_servicios/.test(q.sql));
+  assert.ok(upsertActivo);
+  assert.match(upsertActivo.sql, /CASE WHEN clinicas_servicios\.activo THEN clinicas_servicios\.requisitos ELSE NULL END/);
+
+  const desactivarRetirado = sqlEjecutados.find((q) => /SET activo = FALSE/i.test(q.sql));
+  assert.ok(desactivarRetirado);
+  assert.match(desactivarRetirado.sql, /detalle_servicio = NULL/);
+  assert.match(desactivarRetirado.sql, /requisitos = NULL/);
+  assert.match(desactivarRetirado.sql, /modalidad_atencion = NULL/);
+
+  sqlEjecutados.length = 0;
+  const rechazada = await resolverSolicitud(pool, "33333333-3333-4333-8333-333333333333", {
+    decision: "rechazar",
+    observaciones: "Adjunta respaldo vigente para retirar el servicio.",
+  });
+  assert.equal(rechazada.status, 200);
+  assert.equal(sqlEjecutados.some((q) => /clinicas_servicios/.test(q.sql)), false);
+  assert.equal(sqlEjecutados.some((q) => /UPDATE clinicas/.test(q.sql)), false);
+});

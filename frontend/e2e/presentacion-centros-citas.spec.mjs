@@ -2,6 +2,7 @@ import { test, expect } from './fixturesAgenda.mjs'
 
 const horario = 'Lunes a viernes de 08:00 a 15:00 horas'
 const idCita = 'c62e1cd3-6d5e-438b-a292-d9678f2737e8'
+const referencia = 'CIT-234567'
 const centro = {
   id_clinica: '11111111-1111-4111-8111-111111111111',
   nombre: 'Centro de Salud con Servicios Ampliados Tlalixtac de Cabrera',
@@ -20,7 +21,7 @@ const centro = {
     nombre: 'Interrupción Legal del Embarazo (ILE)',
     detalle_servicio: 'Servicio listado en el directorio de aborto seguro de la institución.',
     requisitos: 'Contactar previamente para confirmar disponibilidad.',
-    costo: null,
+    modalidad_atencion: null,
   }],
 }
 
@@ -52,7 +53,7 @@ async function preparar(page) {
     }
     if (pathname === '/api/citas') {
       return json(route.request().method() === 'POST'
-        ? { mensaje: 'Cita agendada.', cita: { id_cita: idCita, estado: 'confirmada',
+        ? { mensaje: 'Cita agendada.', cita: { id_cita: idCita, codigo_referencia: referencia, estado: 'confirmada',
           nombre_clinica: centro.nombre, direccion_clinica: centro.direccion,
           nombre_servicio: centro.servicios[0], paciente_nombre: 'Paciente', paciente_apellidos: 'Prueba',
           requisitos: centro.servicios_detallados[0].requisitos } }
@@ -76,9 +77,9 @@ for (const width of [1280, 390]) {
     await expect(page.locator('.detalle-data-value').filter({ hasText: horario })).toBeVisible()
     const servicio = page.locator('.detalle-servicio-card')
     await expect(servicio.getByRole('heading', { name: centro.servicios[0], exact: true })).toBeVisible()
-    await expect(servicio.locator('dt')).toHaveText(['Requisitos', 'Costo'])
+    await expect(servicio.locator('dt')).toHaveText(['Requisitos', 'Modalidad de atención'])
     await expect(servicio.locator('dd')).toHaveText([
-      centro.servicios_detallados[0].requisitos, 'No registrado; confirma con el centro.',
+      centro.servicios_detallados[0].requisitos, 'No registrada; confirma con el centro.',
     ])
     await expect(servicio.locator('.detalle-servicio-descripcion')).toHaveText(centro.servicios_detallados[0].detalle_servicio)
     await expect(page.getByText('No especificados', { exact: true })).toHaveCount(0)
@@ -86,7 +87,7 @@ for (const width of [1280, 390]) {
     await page.screenshot({ path: test.info().outputPath(`ficha-${width}.png`), fullPage: true })
   })
 
-  test(`la confirmación muestra el UUID persistente como referencia sin inventar un folio corto (${width})`, async ({ page }) => {
+  test(`la confirmación muestra la referencia CIT persistente sin sustituir el UUID interno (${width})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await preparar(page)
     await page.goto('/agendar-cita')
@@ -101,7 +102,8 @@ for (const width of [1280, 390]) {
     const peticion = page.waitForRequest(r => new URL(r.url()).pathname === '/api/citas' && r.method() === 'POST')
     await page.getByRole('button', { name: 'Sí, confirmar cita', exact: true }).click()
     expect((await peticion).postDataJSON().id_espacio).toBe('33333333-3333-4333-8333-333333333333')
-    await expect(page.locator('.agendar-folio > p')).toHaveText(`Referencia de la cita: ${idCita}`)
+    await expect(page.locator('.agendar-referencia')).toHaveText(referencia)
+    await expect(page.locator('.agendar-folio')).toContainText(idCita)
     await expect(page.locator('.agendar-form-title')).not.toContainText(idCita)
     await expect(page.locator('.agendar-referencia')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

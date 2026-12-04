@@ -65,7 +65,7 @@ async function abrirCancelar(page, cita) {
   const tarjeta = page.locator('article.citas-tarjeta').filter({ has: page.getByTitle(cita.id_cita, { exact: true }) })
   await tarjeta.getByRole('button', { name: 'Ver detalles', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Cancelar cita', exact: true }).click()
-  await expect(page.getByRole('dialog', { name: '¿Cancelar esta cita?' })).toContainText(cita.id_cita)
+  await expect(page.getByRole('dialog', { name: '¿Cancelar esta cita?' })).toContainText(cita.codigo_referencia)
 }
 const estadoCita = async id => (await pool.query('SELECT estado FROM citas WHERE id_cita=$1', [id])).rows[0].estado
 
@@ -233,7 +233,7 @@ test(`#153: salir con POST en vuelo conserva solo la referencia y recupera la ci
   await page.unrouteAll({ behavior: 'wait' })
   expect((await registro(page)).tipo).toBe('recuperacion')
   await page.goto('/agendar-cita')
-  await expect(page.locator('.agendar-referencia')).toHaveText(cita.id_cita)
+  await expect(page.locator('.agendar-referencia')).toHaveText(cita.codigo_referencia)
   expect(await estadoCita(cita.id_cita)).toBe('confirmada')
   expect((await pool.query('SELECT count(*)::int n FROM citas WHERE id_usuario=$1', [f.usuario.id_usuario])).rows[0].n).toBe(1)
 })
@@ -260,7 +260,7 @@ test('#153: perder la respuesta tras COMMIT no equivale a fallar; salir no borra
   expect((await registro(page)).datos).toBeUndefined()
   await page.unrouteAll({ behavior: 'wait' })
   await page.goto('/agendar-cita')
-  await expect(page.locator('.agendar-referencia')).toHaveText(cita.id_cita)
+  await expect(page.locator('.agendar-referencia')).toHaveText(cita.codigo_referencia)
   await page.getByRole('button', { name: 'Salir del agendamiento', exact: true }).click()
   await expect(page).toHaveURL(/\/inicio$/)
   expect(await estadoCita(cita.id_cita)).toBe('confirmada')
@@ -273,6 +273,10 @@ for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 844 })
     await page.goto('/mis-citas')
     await abrirCancelar(page, cita)
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Mantener cita' })).toBeFocused()
+    await page.keyboard.press('Tab')
+    await expect(page.getByRole('dialog').getByRole('button', { name: 'Sí, cancelar', exact: true })).toBeFocused()
+    await page.keyboard.press('Shift+Tab')
     await expect(page.getByRole('dialog').getByRole('button', { name: 'Mantener cita' })).toBeFocused()
     await page.getByRole('dialog').getByRole('button', { name: 'Mantener cita' }).click()
     expect(await estadoCita(cita.id_cita)).toBe('confirmada')

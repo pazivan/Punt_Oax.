@@ -5,15 +5,20 @@ import { compararFichaConFormulario } from '../src/utils/comparacionFicha.js'
 import { construirPayloadFicha } from '../src/utils/validacionFicha.js'
 import { errorNombre, limpiarTextoNombre } from '../src/utils/nombres.mjs'
 
-test('H02: categorías históricas y detalle sobreviven a recarga y serialización', () => {
-  const servicios = areasDesdeServicios([{ categoria: 'ITS', detalle_servicio: 'Detalle ITS' }, { categoria: 'ILE', detalle_servicio: 'Detalle ILE' }])
+test('H02: categorías históricas, modalidad y detalle sobreviven a recarga y serialización', () => {
+  const servicios = areasDesdeServicios([
+    { categoria: 'ITS', detalle_servicio: 'Detalle ITS', modalidad_atencion: 'gratuita' },
+    { categoria: 'ILE', detalle_servicio: 'Detalle ILE' },
+  ])
   assert.equal(servicios.its.seleccionado, true)
+  assert.equal(servicios.its.modalidad_atencion, 'gratuita')
   assert.equal(servicios.ile.seleccionado, true)
+  assert.equal(servicios.ile.modalidad_atencion, '')
   const campos = Object.fromEntries(['descripcion', 'telefono', 'correo_contacto', 'sitio_web', 'direccion', 'codigo_postal', 'ubicacion_maps_url', 'municipio', 'nombre'].map((campo) => [campo, '']))
   const payload = construirPayloadFicha({ ...campos, servicios, horarios: [] })
   assert.deepEqual(payload.servicios, [
-    { categoria: 'its', detalle: 'Detalle ITS', requisitos: null },
-    { categoria: 'ile', detalle: 'Detalle ILE', requisitos: null },
+    { categoria: 'its', detalle: 'Detalle ITS', requisitos: null, modalidad_atencion: 'gratuita' },
+    { categoria: 'ile', detalle: 'Detalle ILE', requisitos: null, modalidad_atencion: null },
   ])
   assert.equal(categoriaServicio(' Aborto '), 'ile')
 })

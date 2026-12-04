@@ -53,6 +53,108 @@ async function confirmar(page) {
 }
 const registro = page => page.evaluate(clave => JSON.parse(sessionStorage.getItem(clave)), CLAVE_AGENDA)
 
+test('#151: renovar actividad con el selector abierto conserva formulario y catálogo', async ({ page }, info) => {
+  const f = fixtures.get(info.testId)
+  let liberar
+  const pausa = new Promise(resolve => { liberar = resolve })
+  let consultas = 0
+  await page.route('**/api/clinicas', route => { consultas++; return route.continue() })
+  await page.route('**/api/auth/actividad', async route => {
+    const respuesta = await route.fetch()
+    await pausa
+    await route.fulfill({ response: respuesta })
+  })
+  try {
+    await page.goto('/agendar-cita')
+    const selector = page.getByRole('button', { name: 'Centro o unidad de salud', exact: true })
+    await expect(selector).toBeVisible()
+    const nodo = await selector.elementHandle()
+    const iniciales = consultas
+    const actividad = page.waitForRequest('**/api/auth/actividad')
+    await selector.click()
+    await actividad
+    const opcion = page.getByRole('option', { name: new RegExp(f.centro.nombre) })
+    await expect(opcion).toBeVisible()
+    const respuesta = page.waitForResponse('**/api/auth/actividad')
+    liberar()
+    expect((await respuesta).status()).toBe(200)
+    // Esperar el render tras recibir el JSON, sin usar retardos de red arbitrarios.
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await expect(opcion).toBeVisible()
+    expect(await nodo.evaluate(el => el.isConnected)).toBe(true)
+    expect(consultas).toBe(iniciales)
+    await opcion.click()
+    await expect(selector).toContainText(f.centro.nombre)
+    await page.getByLabel('Nombre(s) *', { exact: true }).fill('Mariana')
+    await expect.poll(async () => (await registro(page))?.datos?.nombres).toBe('Mariana')
+    expect((await pool.query('SELECT count(*)::int n FROM citas WHERE id_usuario=$1', [f.usuario.id_usuario])).rows[0].n).toBe(0)
+  } finally { liberar() }
+})
+
+test('#151: catálogo tardío de otra cuenta no desmonta el nuevo formulario', async ({ page }) => {
+  const otra = await prepararResumen(pool)
+  let liberar, avisar
+  const pausa = new Promise(resolve => { liberar = resolve })
+  const iniciada = new Promise(resolve => { avisar = resolve })
+  let primera = true
+  await page.route('**/api/clinicas', async route => {
+    if (!primera) return route.continue()
+    primera = false
+    const respuesta = await route.fetch()
+    avisar()
+    await pausa
+    await route.fulfill({ response: respuesta })
+  })
+  try {
+    await page.goto('/agendar-cita')
+    await iniciada
+    await page.evaluate(s => {
+      localStorage.setItem('puntoax-sesion', JSON.stringify(s))
+      window.dispatchEvent(new StorageEvent('storage', { key: 'puntoax-sesion' }))
+    }, sesionUsuario(otra))
+    const nombre = page.getByLabel('Nombre(s) *', { exact: true })
+    await expect(nombre).toHaveValue('Nombre previo')
+    await nombre.fill('Lucía')
+    const nodo = await nombre.elementHandle()
+    liberar()
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+    await expect(nombre).toHaveValue('Lucía')
+    expect(await nodo.evaluate(el => el.isConnected)).toBe(true)
+    await expect.poll(async () => (await registro(page))?.datos?.nombres).toBe('Lucía')
+  } finally { liberar(); await otra.limpiar() }
+})
+
+test('#158: revocar aprobación durante la carga cancela el catálogo anterior', async ({ page }, info) => {
+  const f = fixtures.get(info.testId)
+  await page.goto('/inicio')
+  await page.evaluate(s => {
+    localStorage.setItem('puntoax-sesion', JSON.stringify(s))
+    window.dispatchEvent(new StorageEvent('storage', { key: 'puntoax-sesion' }))
+  }, { tipo: 'clinica', cuenta: { id: f.centro.id_clinica, estado_publicacion: 'aprobada' },
+    token: f.centro.sesion.token, iniciada_en: Date.now(), politica: f.centro.sesion.sesion_politica })
+  let liberar, avisar
+  const pausa = new Promise(resolve => { liberar = resolve })
+  const iniciada = new Promise(resolve => { avisar = resolve })
+  await page.route('**/api/clinicas', async route => {
+    const respuesta = await route.fetch()
+    avisar()
+    await pausa
+    await route.fulfill({ response: respuesta })
+  })
+  try {
+    await page.goto('/mapa')
+    await iniciada
+    await pool.query("UPDATE clinicas SET estado_publicacion='pendiente' WHERE id_clinica=$1", [f.centro.id_clinica])
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true })))
+    await expect(page).toHaveURL(/\/mi-clinica$/)
+    liberar()
+    await expect(page.locator('.mapa-card')).toHaveCount(0)
+    expect((await page.request.get('/api/clinicas', {
+      headers: { Authorization: `Bearer ${f.centro.sesion.token}` },
+    })).status()).toBe(403)
+  } finally { liberar() }
+})
+
 for (const width of [1280, 390]) {
   test(`#151: recarga los tres pasos, revalida requisitos y recupera el éxito real (${width}px)`, async ({ page }, info) => {
     const f = fixtures.get(info.testId)
@@ -78,16 +180,19 @@ for (const width of [1280, 390]) {
     const solicitud = r.request().postDataJSON()
     const { cita } = await r.json()
     expect(r.status()).toBe(201)
-    await expect(page.locator('.agendar-referencia')).toHaveText(cita.id_cita)
+    await expect(page.locator('.agendar-referencia')).toHaveText(cita.codigo_referencia)
+    expect(cita.codigo_referencia).toMatch(/^CIT-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/)
     const recibo = await registro(page)
     expect(recibo.tipo).toBe('confirmada')
     expect(recibo.datos).toBeUndefined()
     expect(recibo.operacion).toBe(solicitud.id_operacion)
     await page.reload()
-    await expect(page.locator('.agendar-referencia')).toHaveText(cita.id_cita)
+    await expect(page.locator('.agendar-referencia')).toHaveText(cita.codigo_referencia)
     const repetida = await page.request.post('/api/citas', { headers: { Authorization: `Bearer ${f.sesion.token}` }, data: solicitud })
     expect(repetida.status()).toBe(200)
-    expect((await repetida.json()).cita.id_cita).toBe(cita.id_cita)
+    const recuperada = (await repetida.json()).cita
+    expect(recuperada.id_cita).toBe(cita.id_cita)
+    expect(recuperada.codigo_referencia).toBe(cita.codigo_referencia)
     await page.getByRole('link', { name: 'Consultar Mis citas', exact: true }).click()
     await page.locator('article.citas-tarjeta').filter({ has: page.getByTitle(cita.id_cita, { exact: true }) })
       .getByRole('button', { name: 'Ver detalles', exact: true }).click()
@@ -115,6 +220,9 @@ for (const width of [1280, 390]) {
     await expect(page).toHaveURL(/\/mapa$/)
     await page.goto(`/centro/${f.centro.id_clinica}`)
     await expect(page.getByRole('heading', { name: f.centro.nombre, exact: true })).toBeVisible()
+    await page.goto(`/centro/${f.centro.codigo_referencia}`)
+    await expect(page.getByRole('heading', { name: f.centro.nombre, exact: true })).toBeVisible()
+    await expect(page).toHaveURL(new RegExp(`/centro/${f.centro.codigo_referencia}$`))
     await page.getByRole('button', { name: 'Agendar cita', exact: true }).click()
     await expect(page).toHaveURL(new RegExp(`/agendar-cita\\?centro=${f.centro.id_clinica}$`))
     await page.reload()
@@ -172,7 +280,7 @@ test('#151: pérdida de respuesta tras COMMIT, recarga y reintento recuperan el 
   await page.unroute('**/api/citas/operaciones/*')
   await page.unroute('**/api/citas')
   await page.reload()
-  await expect(page.locator('.agendar-referencia')).toHaveText(citaGuardada.id_cita)
+  await expect(page.locator('.agendar-referencia')).toHaveText(citaGuardada.codigo_referencia)
   const repetidas = await Promise.all([1, 2, 3].map(() => page.request.post('/api/citas', {
     headers: { Authorization: `Bearer ${f.sesion.token}` }, data: solicitud,
   })))

@@ -6,9 +6,9 @@
 export const CLAVE_ULTIMA_ACTIVIDAD = 'puntoax-ultima-actividad'
 export const EVENTO_SESION_EXPIRADA = 'puntoax:sesion-expirada'
 
-const INACTIVIDAD_DEFAULT_MS = 15 * 60 * 1000 // 15 minutos
+const INACTIVIDAD_DEFAULT_MS = 24 * 60 * 60 * 1000 // 24 horas
 const ADVERTENCIA_DEFAULT_MS = 60 * 1000 // 60 segundos
-const ABSOLUTA_DEFAULT_MS = 8 * 60 * 60 * 1000 // 8 horas
+const ABSOLUTA_DEFAULT_MS = 24 * 60 * 60 * 1000 // 24 horas
 
 function leerPositivo(valor, fallback) {
   if (valor === undefined || valor === null || String(valor).trim() === '') return fallback
@@ -29,7 +29,7 @@ export function obtenerConfiguracionSesionCliente(politicaServidor = null, envOv
 
   const inactividadEnv = env.VITE_SESSION_IDLE_MS !== undefined
     ? leerPositivo(env.VITE_SESSION_IDLE_MS, INACTIVIDAD_DEFAULT_MS)
-    : leerPositivo(env.VITE_SESSION_IDLE_MINUTES, 15) * 60 * 1000
+    : leerPositivo(env.VITE_SESSION_IDLE_MINUTES, 24 * 60) * 60 * 1000
 
   const advertenciaEnv = env.VITE_SESSION_WARNING_MS !== undefined
     ? leerPositivo(env.VITE_SESSION_WARNING_MS, ADVERTENCIA_DEFAULT_MS)
@@ -37,7 +37,7 @@ export function obtenerConfiguracionSesionCliente(politicaServidor = null, envOv
 
   const absolutaEnv = env.VITE_SESSION_ABSOLUTE_MS !== undefined
     ? leerPositivo(env.VITE_SESSION_ABSOLUTE_MS, ABSOLUTA_DEFAULT_MS)
-    : leerPositivo(env.VITE_SESSION_ABSOLUTE_HOURS, 8) * 60 * 60 * 1000
+    : leerPositivo(env.VITE_SESSION_ABSOLUTE_HOURS, 24) * 60 * 60 * 1000
 
   const inactividadMs = leerPositivo(politicaServidor?.inactividad_ms, inactividadEnv)
   const advertenciaRaw = leerPositivo(politicaServidor?.advertencia_ms, advertenciaEnv)

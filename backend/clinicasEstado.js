@@ -32,10 +32,34 @@ function respuestaNoAprobada(estado) {
   };
 }
 
+function requerirClinicaAprobada({ pool } = {}) {
+  return async (req, res, next) => {
+    if (req.usuario?.rol !== "clinica") return next();
+    try {
+      const estado = typeof pool?.query === "function"
+        ? await consultarEstadoClinica(pool, req.usuario.id)
+        : req.usuario.estado_publicacion;
+      if (!estado) {
+        return res.status(404).json({ error: "No se encontró tu clínica." });
+      }
+      if (!esEstadoOperativo(estado)) {
+        return res.status(403).json(respuestaNoAprobada(estado));
+      }
+      return next();
+    } catch {
+      return res.status(503).json({
+        error: "No se pudo verificar el estado de tu clínica.",
+        codigo: "ERROR_TEMPORAL_SERVIDOR",
+      });
+    }
+  };
+}
+
 module.exports = {
   ESTADOS_OPERATIVOS,
   esEstadoOperativo,
   consultarEstadoClinica,
   clinicaOperativa,
   respuestaNoAprobada,
+  requerirClinicaAprobada,
 };

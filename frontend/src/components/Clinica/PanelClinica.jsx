@@ -33,6 +33,7 @@ import AvisoRevision from './AvisoRevision.jsx'
 import EditorHorarios from './EditorHorarios.jsx'
 import RequisitosServicio from './RequisitosServicio.jsx'
 import SelectorUbicacionMapa from './SelectorUbicacionMapa.jsx'
+import ReferenciaCorta from '../ReferenciaCorta.jsx'
 import ModalSolicitudActualizacion from './ModalSolicitudActualizacion.jsx'
 import HistorialSolicitudesClinica from './HistorialSolicitudesClinica.jsx'
 import MapaLeaflet from '../Inicio/MapaLeaflet.jsx'
@@ -40,11 +41,12 @@ import { DIAS, coordenadas } from '../../utils/centros.js'
 import { ZONA_HORARIA, filtrarCitas } from '../../utils/citasClinica'
 import { compararFichaConFormulario } from '../../utils/comparacionFicha'
 import { validarCoordenadas, validarHorarios } from '../../utils/validacionFicha'
+import { evaluarCoherenciaUbicacion } from '../../utils/coherenciaUbicacion.mjs'
 import { validarEmail, validarTelefono } from '../../utils/validaciones'
 import { describirErrorConsulta } from '../../utils/erroresConsulta.js'
 import '../../styles/Inicio.css'
 import '../../css/PanelClinica.css'
-import { areasDesdeServicios } from '../../utils/servicios.mjs'
+import { alternarSeleccionServicio, areasDesdeServicios, MODALIDADES_ATENCION } from '../../utils/servicios.mjs'
 import { construirSolicitudRevision } from '../../utils/revisionClinica.js'
 import './RevisionClinica.css'
 
@@ -133,8 +135,12 @@ const ETIQUETA_TIPO_INSTITUCION = {
 
 function validarInformacion(form) {
   if (!resolverMunicipio(form.municipio_clave || form.municipio)) return 'Selecciona un municipio oficial de Oaxaca.'
-  if (!form.nombre.trim()) {
+  const nombreLimpio = form.nombre.trim()
+  if (!nombreLimpio) {
     return 'El nombre de la clínica es obligatorio.'
+  }
+  if (nombreLimpio.length > 255) {
+    return 'El nombre de la clínica no puede superar los 255 caracteres.'
   }
   if (form.telefono.trim() && !validarTelefono(form.telefono)) {
     return MENSAJE_TELEFONO
@@ -156,6 +162,9 @@ function validarInformacion(form) {
     } catch {
       return `El ${campo} debe iniciar con http:// o https://.`
     }
+  }
+  if (Object.values(form.servicios).some(s => s.seleccionado && !s.detalle?.trim())) {
+    return 'Describe los servicios de cada área seleccionada.'
   }
   if (Object.values(form.servicios).some(s => s.seleccionado && s.requisitos?.trim().length > 2000)) {
     return 'Los requisitos de cada servicio no pueden superar los 2000 caracteres.'
@@ -367,17 +376,9 @@ export default function PanelClinica({ sesion, onSalir }) {
   const alternarServicio = (categoria) => {
     setForm((actual) => ({
       ...actual,
-      servicios: {
-        ...actual.servicios,
-        [categoria]: {
-          ...actual.servicios[categoria],
-          seleccionado: !actual.servicios[categoria].seleccionado,
-          detalle: actual.servicios[categoria].seleccionado
-            ? ''
-            : actual.servicios[categoria].detalle,
-        },
-      },
+      servicios: alternarSeleccionServicio(actual.servicios, categoria),
     }))
+    setError('')
     setMensaje('')
   }
 
@@ -403,12 +404,31 @@ export default function PanelClinica({ sesion, onSalir }) {
     setMensaje('')
   }
 
+  const verificacionUbicacion = evaluarCoherenciaUbicacion({
+    municipio: form.municipio,
+    municipio_clave: form.municipio_clave,
+    codigo_postal: form.codigo_postal,
+    direccion: form.direccion,
+    latitud: form.ubicacion?.latitud,
+    longitud: form.ubicacion?.longitud,
+    ubicacion_confirmada: Boolean(form.ubicacion?.confirmada),
+  })
+
   const confirmarUbicacion = ({ latitud, longitud }) => {
     const coords = validarCoordenadas(latitud, longitud)
     if (coords.error) {
       setErrorUbicacion(coords.error)
       return
     }
+    const coherencia = evaluarCoherenciaUbicacion({
+      municipio: form.municipio,
+      municipio_clave: form.municipio_clave,
+      codigo_postal: form.codigo_postal,
+      direccion: form.direccion,
+      latitud: coords.latitud,
+      longitud: coords.longitud,
+      ubicacion_confirmada: true,
+    })
     setForm((actual) => ({
       ...actual,
       ubicacion: {
@@ -417,7 +437,7 @@ export default function PanelClinica({ sesion, onSalir }) {
         confirmada: true,
       },
     }))
-    setErrorUbicacion('')
+    setErrorUbicacion(coherencia.errores.ubicacion || '')
     setMensaje('')
   }
 
@@ -450,6 +470,20 @@ export default function PanelClinica({ sesion, onSalir }) {
     }
     if (form.codigo_postal.trim() && !/^\d{5}$/.test(form.codigo_postal.trim())) {
       setError('El código postal debe tener 5 dígitos.')
+      return
+    }
+    const coherencia = evaluarCoherenciaUbicacion({
+      municipio: form.municipio,
+      municipio_clave: form.municipio_clave,
+      codigo_postal: form.codigo_postal,
+      direccion: form.direccion,
+      latitud: form.ubicacion?.latitud,
+      longitud: form.ubicacion?.longitud,
+      ubicacion_confirmada: Boolean(form.ubicacion?.confirmada),
+    })
+    if (!coherencia.coherente) {
+      if (coherencia.errores.ubicacion) setErrorUbicacion(coherencia.errores.ubicacion)
+      setError(Object.values(coherencia.errores)[0])
       return
     }
     const areasSeleccionadasIds = Object.entries(form.servicios)
@@ -513,7 +547,7 @@ export default function PanelClinica({ sesion, onSalir }) {
   }
 
   const nombreCentroMostrado =
-    form.nombre.trim() || ficha.clinica?.nombre || 'Centro de Atención PuntoOax'
+    ficha.clinica?.nombre?.trim() || form.nombre.trim() || 'Centro de Atención PuntoOax'
   const municipioMostrado =
     form.municipio.trim() || ficha.clinica?.municipio || 'Oaxaca de Juárez'
   const tipoInstitucionTexto =
@@ -708,6 +742,22 @@ export default function PanelClinica({ sesion, onSalir }) {
                     </div>
 
                     <div className="panel-clinica-summary-grid">
+                      {(ficha?.clinica?.codigo_referencia || ficha?.clinica?.id_clinica) && (
+                        <div className="panel-clinica-summary-item">
+                          <span className="panel-clinica-summary-label">
+                            Referencia de tu clínica
+                          </span>
+                          <div className="panel-clinica-summary-value">
+                            <ReferenciaCorta
+                              codigo={ficha?.clinica?.codigo_referencia}
+                              uuid={ficha?.clinica?.id_clinica}
+                              mostrarUuid
+                              compacto
+                            />
+                          </div>
+                        </div>
+                      )}
+
                       <div className="panel-clinica-summary-item">
                         <span className="panel-clinica-summary-label">
                           Nombre de la clínica
@@ -1120,8 +1170,8 @@ export default function PanelClinica({ sesion, onSalir }) {
                     </h3>
                   </div>
                   <AvisoRevision id="panel-servicios-revision">
-                    Agregar o retirar ITS/ILE y cambiar sus detalles, requisitos, costos, condiciones de gratuidad o necesidad de cita
-                    se enviará a revisión. Registra solo condiciones confirmadas por tu centro; los requisitos y costos opcionales pueden quedar vacíos.
+                    Agregar o retirar ITS/ILE y cambiar sus detalles, requisitos, modalidad de atención o necesidad de cita
+                    se enviará a revisión. Registra solo condiciones confirmadas por tu centro.
                   </AvisoRevision>
 
                   <div className="ficha-area-list" style={{ width: '100%' }}>
@@ -1168,19 +1218,35 @@ export default function PanelClinica({ sesion, onSalir }) {
                                 disabled={guardando || enviandoSolicitud}
                                 onChange={requisitos => actualizarRequisitosServicio(area.categoria, requisitos)}
                               />
-                              <div className="ficha-grid revision-costos">
-                                <label className="ficha-field">Costo en MXN · {area.categoria.toUpperCase()} (opcional)
-                                  <input className="ficha-input" type="number" min="0" max="99999999" step="0.01"
-                                    value={valor.costo} onChange={e => setForm(actual => ({ ...actual, servicios: {
-                                      ...actual.servicios, [area.categoria]: { ...actual.servicios[area.categoria], costo: e.target.value },
-                                    } }))} />
+                              <div className="ficha-field">
+                                <label htmlFor={`panel-modalidad-${area.categoria}`}>
+                                  Modalidad de atención · {area.categoria.toUpperCase()}
                                 </label>
-                                <label className="ficha-field">Condiciones de cobro / gratuidad · {area.categoria.toUpperCase()}
-                                  <input className="ficha-input" maxLength={100} value={valor.costo_texto}
-                                    onChange={e => setForm(actual => ({ ...actual, servicios: {
-                                      ...actual.servicios, [area.categoria]: { ...actual.servicios[area.categoria], costo_texto: e.target.value },
-                                    } }))} />
-                                </label>
+                                <select
+                                  id={`panel-modalidad-${area.categoria}`}
+                                  className="ficha-input"
+                                  value={valor.modalidad_atencion || ''}
+                                  disabled={guardando || enviandoSolicitud}
+                                  onChange={(e) =>
+                                    setForm((actual) => ({
+                                      ...actual,
+                                      servicios: {
+                                        ...actual.servicios,
+                                        [area.categoria]: {
+                                          ...actual.servicios[area.categoria],
+                                          modalidad_atencion: e.target.value,
+                                        },
+                                      },
+                                    }))
+                                  }
+                                >
+                                  <option value="">Por confirmar con el centro</option>
+                                  {MODALIDADES_ATENCION.map((mod) => (
+                                    <option key={mod.valor} value={mod.valor}>
+                                      {mod.etiqueta}
+                                    </option>
+                                  ))}
+                                </select>
                               </div>
                               <label className="ficha-time-option-check">
                                 <input type="checkbox" checked={valor.requiere_cita}
@@ -1250,6 +1316,7 @@ export default function PanelClinica({ sesion, onSalir }) {
                       longitud={form.ubicacion?.longitud}
                       confirmada={form.ubicacion?.confirmada === true}
                       error={errorUbicacion}
+                      verificacion={verificacionUbicacion}
                       deshabilitado={guardando || enviandoSolicitud || haySolicitudPendiente}
                       onConfirmar={confirmarUbicacion}
                       onCorregir={corregirUbicacion}
@@ -1350,14 +1417,16 @@ export default function PanelClinica({ sesion, onSalir }) {
         </div>
       </main>
 
-      <ModalSolicitudActualizacion
-        abierto={modalSolicitudAbierto}
-        cambios={comparacionCambios.cambiosRevision}
-        enviando={enviandoSolicitud}
-        errorServidor={errorSolicitud}
-        onCancelar={() => setModalSolicitudAbierto(false)}
-        onConfirmar={confirmarEnvioSolicitud}
-      />
+      {modalSolicitudAbierto && (
+        <ModalSolicitudActualizacion
+          abierto={modalSolicitudAbierto}
+          cambios={comparacionCambios.cambiosRevision}
+          enviando={enviandoSolicitud}
+          errorServidor={errorSolicitud}
+          onCancelar={() => setModalSolicitudAbierto(false)}
+          onConfirmar={confirmarEnvioSolicitud}
+        />
+      )}
 
       <footer className="panel-clinica-footer">
         <div className="panel-clinica-footer-container">

@@ -24,6 +24,7 @@ export default function ModalSolicitudActualizacion({
     const id = requestAnimationFrame(() => textareaRef.current?.focus())
     const manejarTecla = (e) => {
       if (e.key === 'Escape' && !enviando) {
+        setMotivo('')
         setErrorLocal('')
         onCancelar?.()
       }
@@ -36,6 +37,13 @@ export default function ModalSolicitudActualizacion({
   }, [abierto, enviando, onCancelar])
 
   if (!abierto) return null
+
+  const cerrarModal = () => {
+    if (enviando) return
+    setMotivo('')
+    setErrorLocal('')
+    onCancelar?.()
+  }
 
   const motivoLimpio = motivo.trim()
   const errorMostrado = errorLocal || errorServidor
@@ -57,7 +65,7 @@ export default function ModalSolicitudActualizacion({
       className="ficha-modal-backdrop"
       role="presentation"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !enviando) onCancelar?.()
+        if (e.target === e.currentTarget) cerrarModal()
       }}
     >
       <div
@@ -79,7 +87,7 @@ export default function ModalSolicitudActualizacion({
           <button
             type="button"
             className="ficha-modal-close"
-            onClick={onCancelar}
+            onClick={cerrarModal}
             disabled={enviando}
             aria-label="Cerrar ventana"
           >
@@ -148,7 +156,7 @@ export default function ModalSolicitudActualizacion({
             <button
               type="button"
               className="panel-clinica-btn-secondary"
-              onClick={onCancelar}
+              onClick={cerrarModal}
               disabled={enviando}
             >
               Cancelar

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, Navigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -18,10 +18,18 @@ import {
 import EncabezadoUsuario from './EncabezadoUsuario.jsx';
 import PiePagina from './PiePagina.jsx';
 import EncabezadoClinica from '../Clinica/EncabezadoClinica.jsx';
-import { actualizarPerfilUsuario, consultarCitasUsuario, consultarMiFicha } from '../../api/auth.js';
 import {
-  PASSWORD_MAX_BYTES,
-  PASSWORD_MIN,
+  actualizarPerfilUsuario,
+  consultarCitasUsuario,
+  consultarMiFicha,
+  consultarPerfil,
+  consultarPerfilClinica,
+  establecerPasswordGoogle,
+  marcarPasswordEstablecidaLocal,
+} from '../../api/auth.js';
+import { ReautenticarGoogle } from '../Auth/GoogleAuth.jsx';
+import {
+  PASSWORD_REQUISITOS,
   validarPassword,
   validarTelefono,
   normalizarTelefono,
@@ -55,6 +63,13 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
         : 'Paciente / Usuario';
 
   const datosIniciales = useMemo(() => {
+    if (esClinica) {
+      return {
+        nombre: sesion?.cuenta?.nombre || '',
+        apellidos: '',
+        telefono: '',
+      };
+    }
     const guardados = leerPerfilLocal(idCuenta);
     return {
       nombre: guardados.nombre || sesion?.cuenta?.nombre || '',
@@ -62,7 +77,7 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
       telefono: guardados.telefono || sesion?.cuenta?.telefono || '',
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [idCuenta]);
+  }, [idCuenta, esClinica]);
 
   const [nombre, setNombre] = useState(
     () => datosIniciales.nombre || sesion?.cuenta?.nombre || ''
@@ -82,30 +97,94 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
   const [guardandoPassword, setGuardandoPassword] = useState(false);
   const [mensajePassword, setMensajePassword] = useState('');
   const [errorPassword, setErrorPassword] = useState('');
+  const [passwordEstablecida, setPasswordEstablecida] = useState(false);
+  const [credencialesRemotas, setCredencialesRemotas] = useState(null);
+  const [mostrarWidgetGoogle, setMostrarWidgetGoogle] = useState(false);
+  const [reauthGoogle, setReauthGoogle] = useState(null);
 
-  // Resumen de citas del usuario (y ficha si es clínica)
+  const tieneGoogleCuenta =
+    credencialesRemotas?.tiene_google ??
+    perfil?.tiene_google ??
+    sesion?.cuenta?.tiene_google ??
+    false;
+  const tienePasswordCuenta =
+    passwordEstablecida ||
+    (credencialesRemotas?.tiene_password ??
+      perfil?.tiene_password ??
+      sesion?.cuenta?.tiene_password ??
+      true);
+
+  const esGoogleSinPassword =
+    !esClinica &&
+    (perfil?.rol === 'usuario' || sesion?.tipo === 'usuario') &&
+    tieneGoogleCuenta === true &&
+    tienePasswordCuenta === false;
+
+  useEffect(() => {
+    if (!reauthGoogle?.credential) return undefined;
+    const temporizador = setTimeout(() => {
+      setReauthGoogle(null);
+      setMostrarWidgetGoogle(false);
+      setErrorPassword('La verificación reciente con Google expiró por tiempo. Vuelve a confirmar tu identidad.');
+    }, 270000);
+    return () => clearTimeout(temporizador);
+  }, [reauthGoogle]);
+
+  // Resumen de citas del usuario (y perfil/ficha verificados si es clínica)
   const [citas, setCitas] = useState([]);
   const [fichaClinica, setFichaClinica] = useState(null);
+  const [perfilClinicaDatos, setPerfilClinicaDatos] = useState(null);
+  const [clinicaResuelta, setClinicaResuelta] = useState(false);
+  const [restringidoPostulacion, setRestringidoPostulacion] = useState(false);
+  const cargandoClinica = esClinica && !clinicaResuelta;
 
   useEffect(() => {
     let activo = true;
     if (esClinica) {
-      consultarMiFicha()
-        .then((datos) => {
+      Promise.all([
+        consultarPerfilClinica(),
+        consultarMiFicha().catch(() => null),
+      ])
+        .then(([perfilResp, fichaResp]) => {
           if (!activo) return;
-          setFichaClinica(datos);
-          if (!nombre.trim() && datos?.clinica?.nombre) {
-            setNombre(datos.clinica.nombre);
+          const estado = perfilResp?.clinica?.estado_publicacion || fichaResp?.clinica?.estado_publicacion;
+          if (estado !== 'aprobada') {
+            setRestringidoPostulacion(true);
+            setClinicaResuelta(true);
+            return;
           }
+          setPerfilClinicaDatos(perfilResp?.clinica || null);
+          setFichaClinica(fichaResp);
+          if (perfilResp?.clinica?.nombre) {
+            setNombre(perfilResp.clinica.nombre);
+          } else if (fichaResp?.clinica?.nombre) {
+            setNombre(fichaResp.clinica.nombre);
+          }
+          setClinicaResuelta(true);
         })
-        .catch(() => {
+        .catch((err) => {
           if (!activo) return;
+          if (err?.status === 403) {
+            setRestringidoPostulacion(true);
+          }
+          setPerfilClinicaDatos(null);
           setFichaClinica(null);
+          setClinicaResuelta(true);
         });
       return () => {
         activo = false;
       };
     }
+
+    consultarPerfil({ segundoPlano: true })
+      .then((datos) => {
+        if (!activo || !datos?.usuarioAutenticado) return;
+        setCredencialesRemotas({
+          tiene_google: datos.usuarioAutenticado.tiene_google,
+          tiene_password: datos.usuarioAutenticado.tiene_password,
+        });
+      })
+      .catch(() => {});
 
     consultarCitasUsuario()
       .then((res) => {
@@ -119,15 +198,22 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
     return () => {
       activo = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [esClinica]);
 
+  const datosClinicaAprobados = perfilClinicaDatos || fichaClinica?.clinica || null;
   const enModoPanelAprobado =
-    esClinica && fichaClinica?.clinica?.estado_publicacion === 'aprobada';
+    esClinica && datosClinicaAprobados?.estado_publicacion === 'aprobada';
+
+  const ETIQUETAS_TIPO_CLINICA = {
+    publica: 'Institución pública',
+    privada: 'Clínica privada',
+    ong: 'Organización social (ONG)',
+    otra: 'Otra institución',
+  };
 
   const estadoSolicitudClinica = useMemo(() => {
     if (!esClinica) return '';
-    const pub = fichaClinica?.clinica?.estado_publicacion;
+    const pub = datosClinicaAprobados?.estado_publicacion;
     const fichaEst = fichaClinica?.clinica?.estado_ficha;
     const postEst = fichaClinica?.postulacion?.estado;
 
@@ -139,17 +225,19 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
       return 'Requiere correcciones';
     }
     return 'Aún no registrada (en borrador)';
-  }, [esClinica, fichaClinica]);
+  }, [esClinica, datosClinicaAprobados, fichaClinica]);
 
-  const nombreCompletoVista =
-    [nombre.trim(), apellidos.trim()].filter(Boolean).join(' ') ||
-    sesion?.cuenta?.nombre ||
-    correoCuenta ||
-    'Mi perfil';
+  const nombreClinicaOficial =
+    datosClinicaAprobados?.nombre || sesion?.cuenta?.nombre || '';
 
-  const cumpleMinimoNueva = passwordNueva.length >= PASSWORD_MIN;
-  const cumpleMaximoBytes =
-    new TextEncoder().encode(passwordNueva).length <= PASSWORD_MAX_BYTES;
+  const nombreCompletoVista = esClinica
+    ? (nombreClinicaOficial || correoCuenta || 'Mi clínica')
+    : ([nombre.trim(), apellidos.trim()].filter(Boolean).join(' ') ||
+      sesion?.cuenta?.nombre ||
+      correoCuenta ||
+      'Mi perfil');
+
+  const cumplePoliticaNueva = validarPassword(passwordNueva);
   const esDiferenteActual =
     Boolean(passwordNueva) && passwordNueva !== passwordActual;
   const coincideConfirmacion =
@@ -157,6 +245,12 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
 
   async function manejarGuardarDatos(e) {
     e.preventDefault();
+    if (esClinica) {
+      setErrorDatos(
+        'El nombre de la clínica y los datos sujetos a revisión son de solo lectura. Solicita una actualización para aprobación del administrador.'
+      );
+      return;
+    }
     setMensajeDatos('');
     setErrorDatos('');
 
@@ -231,19 +325,17 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
     setMensajePassword('');
     setErrorPassword('');
 
-    if (!passwordActual) {
+    if (!esGoogleSinPassword && !passwordActual) {
       setErrorPassword('Ingresa tu contraseña actual para continuar.');
       return;
     }
 
     if (!validarPassword(passwordNueva)) {
-      setErrorPassword(
-        `La nueva contraseña debe tener al menos ${PASSWORD_MIN} caracteres y no exceder ${PASSWORD_MAX_BYTES} bytes.`
-      );
+      setErrorPassword(PASSWORD_REQUISITOS);
       return;
     }
 
-    if (passwordNueva === passwordActual) {
+    if (!esGoogleSinPassword && passwordNueva === passwordActual) {
       setErrorPassword(
         'La nueva contraseña debe ser diferente a tu contraseña actual.'
       );
@@ -255,8 +347,34 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
       return;
     }
 
+    if (esGoogleSinPassword && !reauthGoogle?.credential) {
+      setErrorPassword('Verifica tu identidad con Google antes de establecer tu contraseña.');
+      return;
+    }
+
     setGuardandoPassword(true);
     try {
+      if (esGoogleSinPassword) {
+        const datos = await establecerPasswordGoogle({
+          ...reauthGoogle,
+          passwordNueva,
+          passwordConfirmacion,
+        });
+        marcarPasswordEstablecidaLocal();
+        setPasswordEstablecida(true);
+        setCredencialesRemotas((prev) => ({ ...(prev || {}), tiene_password: true, tiene_google: true }));
+        setReauthGoogle(null);
+        setMostrarWidgetGoogle(false);
+        setPasswordActual('');
+        setPasswordNueva('');
+        setPasswordConfirmacion('');
+        setMensajePassword(
+          datos?.mensaje ||
+            'Contraseña establecida correctamente. Ya puedes iniciar sesión con tu correo y contraseña o con Google.'
+        );
+        return;
+      }
+
       const token = sesion?.token;
       const respuesta = await fetch('/api/auth/cambiar-password', {
         method: 'PATCH',
@@ -283,11 +401,34 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
             'No se pudo actualizar la contraseña. Verifica tu contraseña actual.'
         );
       }
-    } catch {
-      setErrorPassword('No se pudo conectar con el servidor. Inténtalo de nuevo.');
+    } catch (err) {
+      if (esGoogleSinPassword) {
+        if (!['PASSWORD_REQUERIDO', 'PASSWORD_INVALIDO', 'PASSWORD_NO_COINCIDE'].includes(err?.codigo)) {
+          setReauthGoogle(null);
+          setMostrarWidgetGoogle(false);
+        }
+        setErrorPassword(err?.message || 'No se pudo establecer la contraseña.');
+      } else {
+        setErrorPassword('No se pudo conectar con el servidor. Inténtalo de nuevo.');
+      }
     } finally {
       setGuardandoPassword(false);
     }
+  }
+
+  if (esClinica && (restringidoPostulacion || (perfil?.estado_publicacion && perfil.estado_publicacion !== 'aprobada'))) {
+    return <Navigate to="/mi-clinica" replace />;
+  }
+
+  if (esClinica && cargandoClinica) {
+    return (
+      <div className="ficha-page">
+        <main className="ficha-loading" role="status">
+          <span className="ficha-spinner" aria-hidden="true" />
+          <p>Verificando el perfil de tu clínica…</p>
+        </main>
+      </div>
+    );
   }
 
   return (
@@ -420,7 +561,7 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                     </h2>
                     <p className="perfil-card-desc">
                       {esClinica
-                        ? 'Consulta el correo vinculado a tu clínica y actualiza el nombre visible de tu cuenta.'
+                        ? 'El nombre de la clínica y los datos institucionales sujetos a validación del administrador se muestran estrictamente en modo solo lectura.'
                         : 'Estos datos se rellenarán automáticamente en el Paso 1 cuando agendes una cita.'}
                     </p>
                   </div>
@@ -457,35 +598,139 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                         className="agendar-input perfil-input-with-icon agendar-input-readonly"
                         value={correoCuenta}
                         readOnly
+                        disabled={esClinica}
                         title="El correo electrónico corresponde a tu cuenta de acceso"
                       />
                     </div>
                     <span className="agendar-field-hint">
                       {esClinica
-                        ? 'Este correo corresponde a tu cuenta de acceso como clínica.'
+                        ? 'Este correo corresponde a tu cuenta de acceso como clínica (solo lectura).'
                         : 'Se asigna automáticamente desde tu cuenta y no requiere volver a capturarse al agendar.'}
                     </span>
                   </div>
 
                   {esClinica ? (
-                    <div className="agendar-field-group">
-                      <label htmlFor="perfil-nombre" className="agendar-label">
-                        Nombre de la clínica o cuenta
-                      </label>
-                      <input
-                        id="perfil-nombre"
-                        type="text"
-                        className="agendar-input"
-                        placeholder="Ej. Clínica Salud Oaxaca"
-                        maxLength={NOMBRE_MAX}
-                        value={nombre}
-                        onChange={(e) => {
-                          setNombre(limpiarTextoNombre(e.target.value, NOMBRE_MAX));
-                          if (errorDatos) setErrorDatos('');
-                          if (mensajeDatos) setMensajeDatos('');
-                        }}
-                      />
-                    </div>
+                    <>
+                      <div className="agendar-form-row">
+                        <div className="agendar-field-group">
+                          <label htmlFor="perfil-nombre" className="agendar-label">
+                            Nombre de la clínica (solo lectura)
+                          </label>
+                          <input
+                            id="perfil-nombre"
+                            type="text"
+                            className="agendar-input agendar-input-readonly"
+                            value={nombreClinicaOficial}
+                            readOnly
+                            disabled
+                            title="El nombre de la clínica requiere autorización administrativa para modificarse"
+                          />
+                        </div>
+
+                        <div className="agendar-field-group">
+                          <label htmlFor="perfil-tipo-institucion" className="agendar-label">
+                            Tipo de institución (solo lectura)
+                          </label>
+                          <input
+                            id="perfil-tipo-institucion"
+                            type="text"
+                            className="agendar-input agendar-input-readonly"
+                            value={
+                              ETIQUETAS_TIPO_CLINICA[datosClinicaAprobados?.tipo_institucion] ||
+                              datosClinicaAprobados?.tipo_institucion ||
+                              'No especificado'
+                            }
+                            readOnly
+                            disabled
+                          />
+                        </div>
+                      </div>
+
+                      <div className="agendar-form-row">
+                        <div className="agendar-field-group">
+                          <label htmlFor="perfil-telefono-clinica" className="agendar-label">
+                            Teléfono público (solo lectura)
+                          </label>
+                          <input
+                            id="perfil-telefono-clinica"
+                            type="text"
+                            className="agendar-input agendar-input-readonly"
+                            value={datosClinicaAprobados?.telefono || 'No registrado'}
+                            readOnly
+                            disabled
+                          />
+                        </div>
+
+                        <div className="agendar-field-group">
+                          <label htmlFor="perfil-correo-contacto" className="agendar-label">
+                            Correo público de contacto (solo lectura)
+                          </label>
+                          <input
+                            id="perfil-correo-contacto"
+                            type="text"
+                            className="agendar-input agendar-input-readonly"
+                            value={datosClinicaAprobados?.correo_contacto || 'No registrado'}
+                            readOnly
+                            disabled
+                          />
+                        </div>
+                      </div>
+
+                      <div className="agendar-form-row">
+                        <div className="agendar-field-group">
+                          <label htmlFor="perfil-municipio-clinica" className="agendar-label">
+                            Municipio (solo lectura)
+                          </label>
+                          <input
+                            id="perfil-municipio-clinica"
+                            type="text"
+                            className="agendar-input agendar-input-readonly"
+                            value={datosClinicaAprobados?.municipio || 'No registrado'}
+                            readOnly
+                            disabled
+                          />
+                        </div>
+
+                        <div className="agendar-field-group">
+                          <label htmlFor="perfil-direccion-clinica" className="agendar-label">
+                            Dirección (solo lectura)
+                          </label>
+                          <input
+                            id="perfil-direccion-clinica"
+                            type="text"
+                            className="agendar-input agendar-input-readonly"
+                            value={datosClinicaAprobados?.direccion || 'No registrada'}
+                            readOnly
+                            disabled
+                          />
+                        </div>
+                      </div>
+
+                      <div className="perfil-privacy-box" style={{ marginTop: '4px' }}>
+                        <Lock size={15} color="#103328" aria-hidden="true" />
+                        <p>
+                          El nombre de la clínica, tipo de institución, contacto, domicilio, ubicación, servicios, documentos y fuentes están protegidos y cualquier modificación debe enviarse mediante solicitud de actualización para autorización del administrador. Los horarios de atención y tu contraseña de acceso pueden actualizarse directamente sin revisión.
+                        </p>
+                      </div>
+
+                      <div className="perfil-form-actions" style={{ display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                        <Link
+                          to="/panel-clinica?vista=editar"
+                          className="agendar-submit-btn"
+                          style={{ textDecoration: 'none' }}
+                        >
+                          <span className="agendar-submit-text">Solicitar actualización de datos</span>
+                          <ArrowRight size={15} color="#FFFFFF" aria-hidden="true" />
+                        </Link>
+                        <Link
+                          to="/mi-clinica/agenda"
+                          className="panel-clinica-back-shortcut"
+                          style={{ textDecoration: 'none', padding: '12px 18px', borderRadius: '10px' }}
+                        >
+                          <span>Gestionar horarios</span>
+                        </Link>
+                      </div>
+                    </>
                   ) : (
                     <>
                       <div className="agendar-form-row">
@@ -558,14 +803,14 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                           10 dígitos nacionales; puedes incluir +52 y separadores.
                         </span>
                       </div>
-                    </>
-                  )}
 
                       <div className="perfil-form-actions">
-                    <button type="submit" className="agendar-submit-btn">
-                      <span className="agendar-submit-text">Guardar datos de perfil</span>
-                    </button>
-                  </div>
+                        <button type="submit" className="agendar-submit-btn">
+                          <span className="agendar-submit-text">Guardar datos de perfil</span>
+                        </button>
+                      </div>
+                    </>
+                  )}
                 </form>
               </section>
 
@@ -639,10 +884,12 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                   </div>
                   <div>
                     <h2 id="perfil-password-heading" className="perfil-card-title">
-                      Cambiar contraseña
+                      {esGoogleSinPassword ? 'Establecer contraseña' : 'Cambiar contraseña'}
                     </h2>
                     <p className="perfil-card-desc">
-                      Actualiza tu contraseña periódicamente para mantener segura tu cuenta.
+                      {esGoogleSinPassword
+                        ? 'Tu cuenta se creó con Google. Establece una contraseña para iniciar sesión también con tu correo, conservando tus citas y datos.'
+                        : 'Actualiza tu contraseña periódicamente para mantener segura tu cuenta.'}
                     </p>
                   </div>
                 </div>
@@ -664,43 +911,85 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                 )}
 
                 <form className="perfil-form" onSubmit={manejarCambioPassword} noValidate>
-                  <div className="agendar-field-group">
-                    <label htmlFor="perfil-pass-actual" className="agendar-label">
-                      Contraseña actual <span className="agendar-required">*</span>
-                    </label>
-                    <div className="perfil-password-wrap">
-                      <input
-                        id="perfil-pass-actual"
-                        type={mostrarActual ? 'text' : 'password'}
-                        className="agendar-input perfil-password-input"
-                        placeholder="Ingresa tu contraseña actual"
-                        autoComplete="current-password"
-                        value={passwordActual}
-                        onChange={(e) => {
-                          setPasswordActual(e.target.value);
-                          if (errorPassword) setErrorPassword('');
-                          if (mensajePassword) setMensajePassword('');
-                        }}
-                        required
-                      />
-                      <button
-                        type="button"
-                        className="perfil-password-toggle"
-                        onClick={() => setMostrarActual((v) => !v)}
-                        aria-label={
-                          mostrarActual
-                            ? 'Ocultar contraseña actual'
-                            : 'Mostrar contraseña actual'
-                        }
-                      >
-                        {mostrarActual ? (
-                          <EyeOff size={16} color="#414845" />
-                        ) : (
-                          <Eye size={16} color="#414845" />
-                        )}
-                      </button>
+                  {esGoogleSinPassword ? (
+                    <div className="agendar-field-group">
+                      <span className="agendar-label">
+                        Verificación reciente con Google <span className="agendar-required">*</span>
+                      </span>
+                      {reauthGoogle?.credential ? (
+                        <div className="agendar-Step-success-banner" role="status">
+                          <CheckCircle2 size={18} color="#001D14" aria-hidden="true" />
+                          <div className="agendar-step-success-texts">
+                            <span className="agendar-step-success-meta">
+                              Identidad con Google verificada. Ya puedes guardar tu contraseña.
+                            </span>
+                          </div>
+                        </div>
+                      ) : mostrarWidgetGoogle ? (
+                        <ReautenticarGoogle
+                          correo={correoCuenta}
+                          disabled={guardandoPassword}
+                          onVerificado={(datosReauth) => {
+                            setReauthGoogle(datosReauth);
+                            setErrorPassword('');
+                          }}
+                          onError={(msg) => setErrorPassword(msg)}
+                        />
+                      ) : (
+                        <div>
+                          <button
+                            type="button"
+                            className="panel-clinica-back-shortcut"
+                            disabled={guardandoPassword}
+                            onClick={() => {
+                              setErrorPassword('');
+                              setMostrarWidgetGoogle(true);
+                            }}
+                          >
+                            <span>Verificar identidad con Google</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  </div>
+                  ) : (
+                    <div className="agendar-field-group">
+                      <label htmlFor="perfil-pass-actual" className="agendar-label">
+                        Contraseña actual <span className="agendar-required">*</span>
+                      </label>
+                      <div className="perfil-password-wrap">
+                        <input
+                          id="perfil-pass-actual"
+                          type={mostrarActual ? 'text' : 'password'}
+                          className="agendar-input perfil-password-input"
+                          placeholder="Ingresa tu contraseña actual"
+                          autoComplete="current-password"
+                          value={passwordActual}
+                          onChange={(e) => {
+                            setPasswordActual(e.target.value);
+                            if (errorPassword) setErrorPassword('');
+                            if (mensajePassword) setMensajePassword('');
+                          }}
+                          required
+                        />
+                        <button
+                          type="button"
+                          className="perfil-password-toggle"
+                          onClick={() => setMostrarActual((v) => !v)}
+                          aria-label={
+                            mostrarActual
+                              ? 'Ocultar contraseña actual'
+                              : 'Mostrar contraseña actual'
+                          }
+                        >
+                          {mostrarActual ? (
+                            <EyeOff size={16} color="#414845" />
+                          ) : (
+                            <Eye size={16} color="#414845" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="agendar-form-row">
                     <div className="agendar-field-group">
@@ -781,14 +1070,16 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                   </div>
 
                   <ul className="perfil-password-rules" aria-label="Requisitos de la contraseña">
-                    <li className={cumpleMinimoNueva && cumpleMaximoBytes ? 'is-valid' : ''}>
+                    <li className={cumplePoliticaNueva ? 'is-valid' : ''}>
                       <CheckCircle2 size={14} aria-hidden="true" />
-                      <span>Mínimo {PASSWORD_MIN} caracteres (máximo {PASSWORD_MAX_BYTES} bytes).</span>
+                      <span>{PASSWORD_REQUISITOS}</span>
                     </li>
-                    <li className={esDiferenteActual ? 'is-valid' : ''}>
-                      <CheckCircle2 size={14} aria-hidden="true" />
-                      <span>Debe ser distinta a tu contraseña actual.</span>
-                    </li>
+                    {!esGoogleSinPassword && (
+                      <li className={esDiferenteActual ? 'is-valid' : ''}>
+                        <CheckCircle2 size={14} aria-hidden="true" />
+                        <span>Debe ser distinta a tu contraseña actual.</span>
+                      </li>
+                    )}
                     <li className={coincideConfirmacion ? 'is-valid' : ''}>
                       <CheckCircle2 size={14} aria-hidden="true" />
                       <span>La confirmación coincide con la nueva contraseña.</span>
@@ -799,10 +1090,14 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                     <button
                       type="submit"
                       className="agendar-submit-btn"
-                      disabled={guardandoPassword}
+                      disabled={guardandoPassword || (esGoogleSinPassword && !reauthGoogle?.credential)}
                     >
                       <span className="agendar-submit-text">
-                        {guardandoPassword ? 'Actualizando…' : 'Actualizar contraseña'}
+                        {guardandoPassword
+                          ? 'Guardando…'
+                          : esGoogleSinPassword
+                            ? 'Establecer contraseña'
+                            : 'Actualizar contraseña'}
                       </span>
                     </button>
                   </div>

@@ -1,6 +1,7 @@
 const { festivoNacional } = require("./agendaClinica");
 const { esUuid } = require("./validacionesCitas");
 const { fechaValida } = require("./horarios");
+const { esCodigoClinica, normalizarCodigoReferencia } = require("../frontend/src/utils/referencias.mjs");
 
 const ESTADOS_CITA = ["confirmada", "completada", "cancelada", "no_asistio"];
 const respuesta = (status, body) => ({ status, body });
@@ -73,7 +74,9 @@ async function listarCitasAdmin(db, { estado, id_clinica, q, page, limit } = {})
   if (filtro !== "todas" && !ESTADOS_CITA.includes(filtro)) {
     return respuesta(400, { error: `Estado no válido. Usa: ${[...ESTADOS_CITA, "todas"].join(", ")}.` });
   }
-  if (id_clinica && !esUuid(id_clinica)) {
+  const porUuidClinica = id_clinica && esUuid(id_clinica);
+  const porCodigoClinica = id_clinica && !porUuidClinica && esCodigoClinica(id_clinica);
+  if (id_clinica && !porUuidClinica && !porCodigoClinica) {
     return respuesta(400, { error: "Identificador de clínica no válido." });
   }
 
@@ -90,13 +93,18 @@ async function listarCitasAdmin(db, { estado, id_clinica, q, page, limit } = {})
     condiciones.push(`ci.estado = $${params.length}::text`);
   }
   if (id_clinica) {
-    params.push(id_clinica);
-    condiciones.push(`cl.id_clinica = $${params.length}::uuid`);
+    if (porUuidClinica) {
+      params.push(id_clinica);
+      condiciones.push(`cl.id_clinica = $${params.length}::uuid`);
+    } else {
+      params.push(normalizarCodigoReferencia(id_clinica));
+      condiciones.push(`cl.codigo_referencia = $${params.length}`);
+    }
   }
   if (busqueda) {
     params.push(`%${busqueda}%`);
     condiciones.push(
-      `(COALESCE(cl.nombre, '') ILIKE $${params.length} OR COALESCE(s.nombre, '') ILIKE $${params.length} OR COALESCE(u.nombre, '') ILIKE $${params.length} OR COALESCE(u.apellidos, '') ILIKE $${params.length} OR COALESCE(u.correo, '') ILIKE $${params.length})`
+      `(COALESCE(cl.nombre, '') ILIKE $${params.length} OR COALESCE(s.nombre, '') ILIKE $${params.length} OR COALESCE(u.nombre, '') ILIKE $${params.length} OR COALESCE(u.apellidos, '') ILIKE $${params.length} OR COALESCE(u.correo, '') ILIKE $${params.length} OR COALESCE(ci.codigo_referencia, '') ILIKE $${params.length} OR ci.id_cita::text ILIKE $${params.length} OR COALESCE(cl.codigo_referencia, '') ILIKE $${params.length} OR cl.id_clinica::text ILIKE $${params.length})`
     );
   }
 
@@ -105,10 +113,11 @@ async function listarCitasAdmin(db, { estado, id_clinica, q, page, limit } = {})
 
   const [rowsRes, conteoRes, resumenRes] = await Promise.all([
     db.query(
-      `SELECT ci.id_cita, ci.estado, ci.fecha_reserva,
+      `SELECT ci.id_cita, ci.codigo_referencia, ci.estado, ci.fecha_reserva,
               ed.fecha_hora_inicio,
               s.nombre AS nombre_servicio,
-              cl.id_clinica, cl.nombre AS nombre_clinica, cl.municipio AS municipio_clinica,
+              cl.id_clinica, cl.codigo_referencia AS codigo_referencia_clinica,
+              cl.nombre AS nombre_clinica, cl.municipio AS municipio_clinica,
                u.id_usuario, COALESCE(ci.paciente_nombre, u.nombre) AS paciente_nombre,
                COALESCE(ci.paciente_apellidos, u.apellidos) AS paciente_apellidos, u.correo AS paciente_correo
        FROM citas ci
@@ -155,7 +164,9 @@ async function listarCitasAdmin(db, { estado, id_clinica, q, page, limit } = {})
 }
 
 async function consultarCalendarioAdmin(db, { id_clinica, fecha, page, limit } = {}) {
-  if (id_clinica && !esUuid(id_clinica)) {
+  const porUuidClinica = id_clinica && esUuid(id_clinica);
+  const porCodigoClinica = id_clinica && !porUuidClinica && esCodigoClinica(id_clinica);
+  if (id_clinica && !porUuidClinica && !porCodigoClinica) {
     return respuesta(400, { error: "Identificador de clínica no válido." });
   }
   if (fecha !== undefined && fecha !== "" && !fechaValida(fecha)) {
@@ -163,15 +174,16 @@ async function consultarCalendarioAdmin(db, { id_clinica, fecha, page, limit } =
   }
 
   const clinicasRes = await db.query(
-    `SELECT id_clinica, nombre, municipio, estado_publicacion
+    `SELECT id_clinica, codigo_referencia, nombre, municipio, estado_publicacion
      FROM clinicas
      WHERE estado_publicacion IN ('aprobada', 'suspendida')
      ORDER BY nombre ASC`
   );
   const clinicas = clinicasRes.rows;
 
+  const codigoBuscado = porCodigoClinica ? normalizarCodigoReferencia(id_clinica) : null;
   const seleccionada = id_clinica
-    ? clinicas.find((c) => c.id_clinica === id_clinica) || null
+    ? clinicas.find((c) => (porUuidClinica ? c.id_clinica === id_clinica : c.codigo_referencia === codigoBuscado)) || null
     : (clinicas[0] || null);
 
   if (id_clinica && !seleccionada) {

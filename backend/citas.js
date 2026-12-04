@@ -24,11 +24,16 @@ const {
 const { festivoNacional } = require("./agendaClinica");
 const { cancelarCitasPorClinica } = require("./cancelacionesClinica");
 const { finCitaSql, citaConcluidaSql, revisionAtencionSql, registrarAtencion } = require("./estadosAtencion");
-const { esEstadoOperativo, respuestaNoAprobada } = require("./clinicasEstado");
+const { esEstadoOperativo, respuestaNoAprobada, requerirClinicaAprobada } = require("./clinicasEstado");
 const { validarTelefono, normalizarTelefono } = require("./validacionesRegistro");
 const { fechaValida, enHorarioSql, enHorarioReservableSql } = require("./horarios");
 const { errorNombre } = require("../frontend/src/utils/nombres.mjs");
 const { createHash } = require("node:crypto");
+const {
+  esCodigoClinica,
+  esCodigoCita,
+  normalizarCodigoReferencia,
+} = require("../frontend/src/utils/referencias.mjs");
 const { versionAvisoSql } = require("./notificaciones");
 const { sumarDias } = require("./generadorCupos");
 
@@ -41,6 +46,7 @@ const respuesta = (status, body) => ({ status, body });
 // Columnas que se devuelven al usuario (mismos nombres que usa Citlalli en "Mis citas").
 const COLUMNAS_CITA = `
   ci.id_cita,
+  ci.codigo_referencia,
   ci.estado,
   ci.fecha_reserva,
   ac.creado_en AS aviso_cancelacion_en,
@@ -55,6 +61,7 @@ const COLUMNAS_CITA = `
   ${finCitaSql('ed.fecha_hora_inicio')} AS fecha_hora_fin,
   s.nombre AS nombre_servicio,
   cl.id_clinica,
+  cl.codigo_referencia AS codigo_referencia_clinica,
   cl.nombre AS nombre_clinica,
   cl.municipio AS municipio_clinica,
   cl.direccion AS direccion_clinica,
@@ -92,6 +99,15 @@ async function obtenerCitaDeUsuario(db, idUsuario, idCita) {
   return rows[0] || null;
 }
 
+async function obtenerCitaDeUsuarioPorReferencia(db, idUsuario, codigoReferencia) {
+  const { rows } = await db.query(
+    `SELECT ${COLUMNAS_CITA} ${JOINS_CITA}
+     WHERE ci.codigo_referencia = $1 AND ci.id_usuario = $2`,
+    [normalizarCodigoReferencia(codigoReferencia), idUsuario]
+  );
+  return rows[0] || null;
+}
+
 // Ejecuta el trabajo dentro de una transacción y siempre libera la conexión.
 async function enTransaccion(pool, trabajo) {
   const client = await pool.connect();
@@ -112,7 +128,11 @@ async function enTransaccion(pool, trabajo) {
 // 1. Horarios libres de una clínica (para que el usuario elija)
 // ------------------------------------------------------------------
 async function listarEspaciosDisponibles(db, idClinica, { desde, hasta, servicio, incluir_estado } = {}) {
-  if (!esUuid(idClinica)) return respuesta(400, { error: "Identificador de clínica no válido." });
+  const porUuidClinica = esUuid(idClinica);
+  const porCodigoClinica = !porUuidClinica && esCodigoClinica(idClinica);
+  if (!porUuidClinica && !porCodigoClinica) {
+    return respuesta(400, { error: "Identificador de clínica no válido." });
+  }
   if (servicio !== undefined && !esUuid(servicio)) {
     return respuesta(400, { error: "Identificador de servicio no válido." });
   }
@@ -138,11 +158,12 @@ async function listarEspaciosDisponibles(db, idClinica, { desde, hasta, servicio
   }
 
   const clinica = await db.query(
-    `SELECT id_clinica, nombre, municipio, direccion FROM clinicas
-     WHERE id_clinica = $1 AND estado_publicacion = 'aprobada'`,
-    [idClinica]
+    `SELECT id_clinica, codigo_referencia, nombre, municipio, direccion FROM clinicas
+     WHERE ${porUuidClinica ? "id_clinica = $1" : "codigo_referencia = $1"} AND estado_publicacion = 'aprobada'`,
+    [porUuidClinica ? idClinica : normalizarCodigoReferencia(idClinica)]
   );
   if (!clinica.rows.length) return respuesta(404, { error: "Centro no encontrado." });
+  const idClinicaReal = clinica.rows[0].id_clinica;
 
   const incluirEstado = incluir_estado === '1' || incluir_estado === 'true';
 
@@ -181,7 +202,7 @@ async function listarEspaciosDisponibles(db, idClinica, { desde, hasta, servicio
           WHERE b.id_clinica = cs.id_clinica
           AND b.fecha = (ed.fecha_hora_inicio AT TIME ZONE 'America/Mexico_City')::date)
      ORDER BY ed.fecha_hora_inicio, s.nombre`,
-    [idClinica, servicio ?? null, desde ?? null, hasta ?? null, incluirEstado]
+    [idClinicaReal, servicio ?? null, desde ?? null, hasta ?? null, incluirEstado]
   );
    const espacios = rows.filter((espacio) => !festivoNacional(espacio.fecha_local))
       .map(espacio => {
@@ -370,8 +391,12 @@ async function listarCitasUsuario(db, idUsuario, { estado } = {}) {
 }
 
 async function consultarCitaUsuario(db, idUsuario, idCita) {
-  if (!esUuid(idCita)) return respuesta(400, { error: "Identificador de cita no válido." });
-  const cita = await obtenerCitaDeUsuario(db, idUsuario, idCita);
+  const porUuid = esUuid(idCita);
+  const porCodigo = !porUuid && esCodigoCita(idCita);
+  if (!porUuid && !porCodigo) return respuesta(400, { error: "Identificador de cita no válido." });
+  const cita = porUuid
+    ? await obtenerCitaDeUsuario(db, idUsuario, idCita)
+    : await obtenerCitaDeUsuarioPorReferencia(db, idUsuario, idCita);
   // 404 también si la cita es de otra persona: no revelamos que existe.
   if (!cita) return respuesta(404, { error: "Cita no encontrada." });
   return respuesta(200, { cita });
@@ -381,25 +406,29 @@ async function consultarCitaUsuario(db, idUsuario, idCita) {
 // 4. Cancelar cita (usuario)
 // ------------------------------------------------------------------
 async function cancelarCitaUsuario(pool, idUsuario, idCita) {
-  if (!esUuid(idCita)) return respuesta(400, { error: "Identificador de cita no válido." });
+  const porUuid = esUuid(idCita);
+  const porCodigo = !porUuid && esCodigoCita(idCita);
+  if (!porUuid && !porCodigo) return respuesta(400, { error: "Identificador de cita no válido." });
+  const valorCita = porUuid ? idCita : normalizarCodigoReferencia(idCita);
   return enTransaccion(pool, async (db) => {
     const { rows } = await db.query(
-      `SELECT ci.estado
+      `SELECT ci.id_cita, ci.estado
        FROM citas ci
        INNER JOIN espacios_disponibles ed ON ed.id_espacio = ci.id_espacio
-       WHERE ci.id_cita = $1 AND ci.id_usuario = $2
+       WHERE ${porUuid ? "ci.id_cita = $1" : "ci.codigo_referencia = $1"} AND ci.id_usuario = $2
        FOR UPDATE OF ci`,
-      [idCita, idUsuario]
+      [valorCita, idUsuario]
     );
     const actual = rows[0];
     if (!actual) return respuesta(404, { error: "Cita no encontrada." });
+    const idCitaReal = actual.id_cita || valorCita;
     if (actual.estado === "cancelada") {
       return respuesta(200, { mensaje: "La cita ya está cancelada. Su referencia se conserva en el historial.",
-        cita: await obtenerCitaDeUsuario(db, idUsuario, idCita), repetida: true });
+        cita: await obtenerCitaDeUsuario(db, idUsuario, idCitaReal), repetida: true });
     }
     // Releer el reloj después de obtener el bloqueo, no al iniciar la transacción.
     const { rows: [reloj] } = await db.query(`SELECT ed.fecha_hora_inicio > clock_timestamp() AS es_futura
-      FROM citas ci JOIN espacios_disponibles ed USING(id_espacio) WHERE ci.id_cita=$1`, [idCita]);
+      FROM citas ci JOIN espacios_disponibles ed USING(id_espacio) WHERE ci.id_cita=$1`, [idCitaReal]);
 
     const validacion = validarTransicionEstadoCita({
       rol: "usuario",
@@ -411,8 +440,8 @@ async function cancelarCitaUsuario(pool, idUsuario, idCita) {
       return respuesta(validacion.status, { error: validacion.motivo });
     }
 
-    await db.query("UPDATE citas SET estado = 'cancelada' WHERE id_cita = $1", [idCita]);
-    const cita = await obtenerCitaDeUsuario(db, idUsuario, idCita);
+    await db.query("UPDATE citas SET estado = 'cancelada' WHERE id_cita = $1", [idCitaReal]);
+    const cita = await obtenerCitaDeUsuario(db, idUsuario, idCitaReal);
     return respuesta(200, { mensaje: "Cita cancelada. Su referencia se conserva en el historial; el horario sigue sujeto a las restricciones de disponibilidad.", cita });
   });
 }
@@ -422,7 +451,10 @@ async function cancelarCitaUsuario(pool, idUsuario, idCita) {
 // ------------------------------------------------------------------
 async function actualizarEstadoCitaClinica(pool, idClinica, idCita, cuerpo) {
   const nuevoEstado = cuerpo?.estado;
-  if (!esUuid(idCita)) return respuesta(400, { error: "Identificador de cita no válido." });
+  const porUuid = esUuid(idCita);
+  const porCodigo = !porUuid && esCodigoCita(idCita);
+  if (!porUuid && !porCodigo) return respuesta(400, { error: "Identificador de cita no válido." });
+  const valorCita = porUuid ? idCita : normalizarCodigoReferencia(idCita);
   if (!ESTADOS_CLINICA.includes(nuevoEstado)) {
     return respuesta(400, { error: `Estado no válido. Usa: ${ESTADOS_CLINICA.join(", ")}.` });
   }
@@ -436,25 +468,26 @@ async function actualizarEstadoCitaClinica(pool, idClinica, idCita, cuerpo) {
       return respuesta(403, respuestaNoAprobada(clinica[0].estado_publicacion));
     }
     const { rows } = await db.query(
-      `SELECT ci.estado
+      `SELECT ci.id_cita, ci.estado
        FROM citas ci
        INNER JOIN espacios_disponibles ed ON ed.id_espacio = ci.id_espacio
        INNER JOIN clinicas_servicios cs ON cs.id_clinica_servicio = ed.id_clinica_servicio
-       WHERE ci.id_cita = $1 AND cs.id_clinica = $2
+       WHERE ${porUuid ? "ci.id_cita = $1" : "ci.codigo_referencia = $1"} AND cs.id_clinica = $2
        FOR UPDATE OF ci`,
-      [idCita, idClinica]
+      [valorCita, idClinica]
     );
     const actual = rows[0];
     if (!actual) return respuesta(404, { error: "Cita no encontrada en tu clínica." });
+    const idCitaReal = actual.id_cita || valorCita;
 
     // Leer después de adquirir el bloqueo. NOW() conservaría el inicio de la
     // transacción y permitiría decisiones basadas en una hora anterior a la espera.
     const { rows: [reloj] } = await db.query(`SELECT ed.fecha_hora_inicio > reloj.ahora AS es_futura,
       ${citaConcluidaSql('ed.fecha_hora_inicio', 'reloj.ahora')} AS concluida
       FROM citas ci JOIN espacios_disponibles ed USING(id_espacio)
-      CROSS JOIN (SELECT clock_timestamp() AS ahora) reloj WHERE ci.id_cita=$1`, [idCita]);
+      CROSS JOIN (SELECT clock_timestamp() AS ahora) reloj WHERE ci.id_cita=$1`, [idCitaReal]);
     if (nuevoEstado !== "cancelada") {
-      return registrarAtencion(db, idClinica, idCita, actual, cuerpo, reloj.concluida);
+      return registrarAtencion(db, idClinica, idCitaReal, actual, cuerpo, reloj.concluida);
     }
     const validacion = validarTransicionEstadoCita({
       rol: "clinica",
@@ -466,28 +499,32 @@ async function actualizarEstadoCitaClinica(pool, idClinica, idCita, cuerpo) {
       return respuesta(validacion.status, { error: validacion.motivo });
     }
 
-    const [cita] = await cancelarCitasPorClinica(db, idClinica, [idCita]);
+    const [cita] = await cancelarCitasPorClinica(db, idClinica, [idCitaReal]);
     return cita ? respuesta(200, { mensaje: "Estado de la cita actualizado.", cita })
       : respuesta(409, { error: "La cita ya no se puede cancelar." });
   });
 }
 
 async function consultarHistorialAtencion(pool, idClinica, idCita) {
-  if (!esUuid(idCita)) return respuesta(400, { error: "Identificador de cita no válido." });
+  const porUuid = esUuid(idCita);
+  const porCodigo = !porUuid && esCodigoCita(idCita);
+  if (!porUuid && !porCodigo) return respuesta(400, { error: "Identificador de cita no válido." });
+  const valorCita = porUuid ? idCita : normalizarCodigoReferencia(idCita);
   return enTransaccion(pool, async db => {
     await db.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY');
-    const { rows: [cita] } = await db.query(`SELECT ci.id_cita, ci.estado, ed.fecha_hora_inicio,
+    const { rows: [cita] } = await db.query(`SELECT ci.id_cita, ci.codigo_referencia, ci.estado, ed.fecha_hora_inicio,
       ${finCitaSql('ed.fecha_hora_inicio')} AS fecha_hora_fin,
       ${revisionAtencionSql('ci.id_cita')} AS revision_estado, clock_timestamp() AS reloj_servidor,
       cl.estado_publicacion
       FROM citas ci JOIN espacios_disponibles ed USING(id_espacio)
       JOIN clinicas_servicios cs USING(id_clinica_servicio) JOIN clinicas cl USING(id_clinica)
-      WHERE ci.id_cita=$1 AND cl.id_clinica=$2`, [idCita, idClinica]);
+      WHERE ${porUuid ? "ci.id_cita=$1" : "ci.codigo_referencia=$1"} AND cl.id_clinica=$2`, [valorCita, idClinica]);
     if (!cita) return respuesta(404, { error: "Cita no encontrada en tu clínica." });
     if (!esEstadoOperativo(cita.estado_publicacion)) return respuesta(403, respuestaNoAprobada(cita.estado_publicacion));
+    const idCitaReal = cita.id_cita || valorCita;
     const { rows: historial } = await db.query(`SELECT id_cambio::text AS revision_estado,
       revision_anterior::text, estado_anterior, estado_nuevo, realizado_en, cuenta_responsable
-      FROM citas_historial_atencion WHERE id_cita=$1 ORDER BY id_cambio`, [idCita]);
+      FROM citas_historial_atencion WHERE id_cita=$1 ORDER BY id_cambio`, [idCitaReal]);
     return respuesta(200, { cita, historial });
   });
 }
@@ -508,7 +545,7 @@ function registrarRutasCitas(app, { pool, autenticarToken, requerirRol }) {
   const soloUsuario = [autenticarToken, requerirRol(["usuario"])];
   const soloClinica = [autenticarToken, requerirRol(["clinica"])];
 
-  app.get("/api/clinicas/:id/espacios", autenticarToken,
+  app.get("/api/clinicas/:id/espacios", autenticarToken, requerirClinicaAprobada({ pool }),
     manejar("consultar los horarios disponibles", (req) =>
       listarEspaciosDisponibles(pool, req.params.id, {
         desde: req.query.desde,

@@ -11,6 +11,8 @@
 
 const { fichaPublica } = require("./catalogoPublico");
 const { consultarCentrosCercanos } = require("./cercaniaPostgis");
+const { requerirClinicaAprobada } = require("./clinicasEstado");
+const { resumirModalidadClinica } = require("../frontend/src/utils/servicios.mjs");
 
 const RADIO_PREDETERMINADO_KM = 10;
 const LIMITE_PREDETERMINADO = 10;
@@ -82,7 +84,12 @@ function validarParametros(query = {}) {
 // ------------------------------------------------------------------
 function formatearCentro(fila) {
   // fichaPublica oculta teléfono/horario/correo/cp si el catálogo los marca como pendientes.
-  const publica = fichaPublica({ horarios: [], ...fila });
+  const serviciosDetallados = Array.isArray(fila.servicios_detallados) ? fila.servicios_detallados : [];
+  const publica = fichaPublica({
+    horarios: [],
+    ...fila,
+    modalidad_atencion: fila.modalidad_atencion ?? resumirModalidadClinica(serviciosDetallados),
+  });
   return {
     ...publica,
     latitud: Number(publica.latitud),
@@ -115,7 +122,9 @@ async function buscarCentrosCercanos(db, query) {
 // Registro de la ruta (debe ir ANTES de GET /api/clinicas/:id)
 // ------------------------------------------------------------------
 function registrarRutasCercania(app, { pool, autenticarToken } = {}) {
-  const middlewares = typeof autenticarToken === "function" ? [autenticarToken] : [];
+  const middlewares = typeof autenticarToken === "function"
+    ? [autenticarToken, requerirClinicaAprobada({ pool })]
+    : [];
   app.get("/api/clinicas/cercanas", ...middlewares, async (req, res) => {
     try {
       const { status, body } = await buscarCentrosCercanos(pool, req.query);

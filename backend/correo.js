@@ -145,7 +145,7 @@ function registrarRutasCorreo(app, { pool, hashearPassword, validarPassword, pro
     const { tabla, id } = ROLES[rol];
     const campo = ROLES[rol].correo;
     const { rows } = await db.query(`SELECT ${id} AS id, ${campo} AS correo, ${rol === 'administrador' ? 'NULL AS correo_verificado_en' : 'correo_verificado_en'}
-      FROM ${tabla} WHERE ${campo} = $1 ${bloqueo}`, [correo]);
+      FROM ${tabla} WHERE LOWER(TRIM(${campo})) = $1 ${bloqueo}`, [correo]);
     return rows[0];
   };
   const enviarDesafio = async (datos, tipo) => {
