@@ -112,7 +112,8 @@ function DetalleCita({ cita, ahora, cancelando, error, onCerrar, onCancelar }) {
 
 function ConfirmarCancelacion({ cita, cancelando, error, onVolver, onConfirmar }) {
   const dialogoRef = useRef(null)
-  useDialogFocus(dialogoRef, true, onVolver, cancelando)
+  const mantenerRef = useRef(null)
+  useDialogFocus(dialogoRef, true, onVolver, cancelando, mantenerRef)
   useEffect(() => bloquearScrollFondo(), [])
   return (
     <div className="citas-modal-fondo" onMouseDown={(evento) => {
@@ -132,7 +133,7 @@ function ConfirmarCancelacion({ cita, cancelando, error, onVolver, onConfirmar }
         </div>
         {error && <p className="citas-alerta citas-alerta--error" role="alert">{error}</p>}
         <div className="citas-modal-acciones">
-          <button type="button" className="citas-boton citas-boton--secundario" onClick={onVolver} disabled={cancelando}>
+          <button ref={mantenerRef} type="button" className="citas-boton citas-boton--secundario" onClick={onVolver} disabled={cancelando}>
             Mantener cita
           </button>
           <button type="button" className="citas-boton citas-boton--peligro" onClick={onConfirmar} disabled={cancelando}>

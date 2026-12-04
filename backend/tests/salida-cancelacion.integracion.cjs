@@ -123,12 +123,13 @@ test('#153: después de esperar un bloqueo se usa el reloj actual, no el inicio 
   let pendiente;
   try {
     await db.query('BEGIN');
+    const { rows: [{ pid }] } = await db.query('SELECT pg_backend_pid() pid');
     await db.query('SELECT id_cita FROM citas WHERE id_cita=$1 FOR UPDATE', [cita.id_cita]);
     pendiente = cancelar(f, cita.id_cita);
     let bloqueada = false;
     for (let i = 0; i < 100; i++) {
       bloqueada = (await pool.query(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
-        AND wait_event_type='Lock' AND query LIKE 'SELECT ci.estado%') b`)).rows[0].b;
+        AND $1=ANY(pg_blocking_pids(pid))) b`, [pid])).rows[0].b;
       if (bloqueada) break;
       await pool.query('SELECT pg_sleep(0.01)');
     }

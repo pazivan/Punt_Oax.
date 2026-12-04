@@ -44,8 +44,8 @@ async function api(c, ruta = '/api/clinicas/mi-ficha', body, method = body ? 'PU
   return { status: r.status, body: await r.json() };
 }
 const servicios = (its = 'Indicaciones ITS\nSegunda línea', ile = 'Indicaciones ILE') => [
-  { categoria: 'its', detalle: 'Pruebas de ITS', requisitos: its },
-  { categoria: 'ile', detalle: 'Orientación ILE', requisitos: ile },
+  { categoria: 'its', detalle: 'Pruebas de ITS', requisitos: its, modalidad_atencion: 'gratuita' },
+  { categoria: 'ile', detalle: 'Orientación ILE', requisitos: ile, modalidad_atencion: 'de_pago' },
 ];
 const requisitos = body => Object.fromEntries(body.servicios.map(s => [s.categoria.toLowerCase(), s.requisitos]));
 
@@ -95,6 +95,7 @@ test('la postulación conserva requisitos en el snapshot del administrador y tra
   assert.equal(enviada.status, 201, JSON.stringify(enviada.body));
   const solicitud = await consultarSolicitud(pool, enviada.body.solicitud.id_solicitud);
   assert.deepEqual(requisitos(solicitud.body.solicitud.datos_ficha), { its: 'Indicaciones ITS\nSegunda línea', ile: 'Indicaciones ILE' });
+  assert.deepEqual(solicitud.body.solicitud.datos_ficha.servicios.map(s => s.modalidad_atencion).sort(), ['de_pago', 'gratuita']);
   assert.equal((await api(c, undefined, { servicios: servicios('Cambio pendiente') })).status, 409);
   const aprobada = await resolverSolicitud(pool, enviada.body.solicitud.id_solicitud, { decision: 'aprobar' });
   assert.equal(aprobada.status, 200);

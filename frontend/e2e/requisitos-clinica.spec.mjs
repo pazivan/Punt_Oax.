@@ -43,8 +43,8 @@ test.beforeEach(async ({ page }, info) => {
   [nombre, correo, hash, estado])).rows[0].id_clinica
   cuentas.set(info.testId, { id, nombre })
   for (const categoria of ['ITS', 'ILE']) {
-    await pool.query(`INSERT INTO clinicas_servicios(id_clinica,id_servicio,detalle_servicio,requisitos)
-      SELECT $1,id_servicio,$2,$3 FROM servicios WHERE categoria=$4 AND activo LIMIT 1`,
+    await pool.query(`INSERT INTO clinicas_servicios(id_clinica,id_servicio,detalle_servicio,requisitos,modalidad_atencion)
+      SELECT $1,id_servicio,$2,$3,'de_pago' FROM servicios WHERE categoria=$4 AND activo LIMIT 1`,
     [id, `Atención ${categoria}`, estado === 'aprobada' ? `Requisitos ${categoria} previos` : null, categoria])
   }
   await pool.query(`INSERT INTO horarios_atencion(id_clinica,dia_semana,hora_apertura,hora_cierre)
@@ -153,7 +153,8 @@ for (const width of [1280, 390, 320]) {
       await expect(bloque.getByRole('note', { name: 'Requiere revisión', exact: true })).toBeVisible()
     }
     await expect(datos).toContainText('requieren aprobación si los modificas')
-    await expect(servicios).toContainText('los requisitos y costos opcionales pueden quedar vacíos')
+    await expect(servicios).toContainText('modalidad de atención')
+    await expect(servicios.getByRole('combobox', { name: 'Modalidad de atención · ITS', exact: true })).toHaveValue('de_pago')
     await expect(ubicacion).toContainText('no publica el cambio')
     await expect(fuentes).toContainText('no se publicarán de inmediato')
     await expect(documentos).toContainText('Todos los archivos siguen siendo privados')
@@ -182,6 +183,7 @@ test('aprobada: los requisitos del área nueva se envían junto con su alta', as
   await expect(campo(page, 'ILE')).toBeEnabled()
   await expect(campo(page, 'ITS')).toBeEnabled()
   await page.locator('#ficha-detalle-ile').fill('Atención nueva revisada')
+  await page.getByRole('combobox', { name: 'Modalidad de atención · ILE', exact: true }).selectOption('gratuita')
   await campo(page, 'ILE').fill('Indicaciones del área nueva')
   const id = await enviarRevision(page)
   const res = await request.patch(`${api}/api/admin/solicitudes/${id}`, {
@@ -230,13 +232,12 @@ test('aprobada: rechazo conserva los datos y permite horarios durante la revisi�
 })
 
 for (const width of [1280, 390]) {
-  test(`aprobada: revisión de contacto, costos, fuentes y documentos con dictamen real (${width}px)`, async ({ page, browser }, info) => {
+  test(`aprobada: revisión de contacto, modalidad, fuentes y documentos con dictamen real (${width}px)`, async ({ page, browser }, info) => {
     const c = cuentas.get(info.testId)
     await page.setViewportSize({ width, height: 900 })
     await page.goto('/mi-clinica?vista=editar', { waitUntil: 'domcontentloaded' })
     await page.getByLabel('Correo electrónico de contacto', { exact: true }).fill('nuevo-contacto@example.invalid')
-    await page.getByRole('spinbutton', { name: 'Costo en MXN · ITS (opcional)', exact: true }).fill('0')
-    await page.getByRole('textbox', { name: 'Condiciones de cobro / gratuidad · ITS', exact: true }).fill('Gratuito')
+    await page.getByRole('combobox', { name: 'Modalidad de atención · ITS', exact: true }).selectOption('gratuita')
     await page.getByRole('checkbox', { name: 'Requiere cita previa · ITS', exact: true }).uncheck()
     await page.getByRole('button', { name: 'Añadir fuente de información' }).click()
     await page.getByLabel('Título de la fuente 1').fill('Fuente revisada')
@@ -274,7 +275,7 @@ for (const width of [1280, 390]) {
     } finally { await context.close() }
     await page.reload({ waitUntil: 'domcontentloaded' })
     await expect(page.getByLabel('Correo electrónico de contacto', { exact: true })).toHaveValue('nuevo-contacto@example.invalid')
-    await expect(page.getByRole('spinbutton', { name: 'Costo en MXN · ITS (opcional)', exact: true })).toHaveValue('0.00')
+    await expect(page.getByRole('combobox', { name: 'Modalidad de atención · ITS', exact: true })).toHaveValue('gratuita')
     await expect(page.getByRole('checkbox', { name: 'Requiere cita previa · ITS', exact: true })).not.toBeChecked()
     await expect(page.getByLabel('Título de la fuente 1')).toHaveValue('Fuente revisada')
     expect((await pool.query('SELECT vigente FROM clinicas_documentos WHERE id_clinica=$1', [c.id])).rows[0].vigente).toBe(true)

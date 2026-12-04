@@ -6,7 +6,8 @@ const jwt = require('jsonwebtoken');
 const { Pool } = require('pg');
 const { registrarRutasGoogle } = require('../googleAuth');
 const { firmar, verificar, clientId } = require('./google-fixture.cjs');
-const { crearSesionActiva, verificarPassword, hashearPassword } = require('../auth');
+const { crearSesionActiva, verificarPassword, hashearPassword, autenticarToken, requerirRol } = require('../auth');
+const { validarPassword } = require('../validacionesRegistro');
 
 if (process.env.PUNTOAX_TEST_DB !== '1' || !process.env.PGDATABASE?.startsWith('puntoax_s4_test') ||
     !['127.0.0.1', 'localhost'].includes(process.env.PGHOST) ||
@@ -24,6 +25,7 @@ before(async () => {
   app.use(express.json());
   registrarRutasGoogle(app, {
     pool, crearSesionActiva, verificarPassword, verificar,
+    hashearPassword, validarPassword, autenticarToken, requerirRol,
     // El límite real ya se prueba en rutas públicas y suites de correo.
     limiteIp: async () => true,
     env: { GOOGLE_CLIENT_ID: clientId, NODE_ENV: 'production', GOOGLE_ALLOWED_ORIGINS: 'https://puntoax.online' },
@@ -105,6 +107,35 @@ test('nuevo paciente: JWT y sesión actuales, sin contraseña; perfil, citas y l
   await tradicional('/api/auth/cerrar-sesion', {}, token);
   assert.equal((await tradicional('/api/auth/perfil', null, segundo.body.token, 'GET')).status, 403);
   assert.equal((await acceso({ email, sub })).status, 200);
+});
+
+test('paciente Google establece contraseña con identidad reciente sin reemplazar su UUID ni Google sub', async t => {
+  const email = correo(), sub = idGoogle();
+  const alta = await acceso({ email, sub });
+  assert.equal(alta.status, 201);
+  const { usuario, token } = alta.body;
+  t.after(async () => {
+    await pool.query("DELETE FROM sesiones_activas WHERE rol='usuario' AND cuenta_id=$1", [usuario.id]);
+    await pool.query('DELETE FROM usuarios WHERE id_usuario=$1', [usuario.id]);
+  });
+  assert.equal(usuario.tiene_password, false);
+  const establecer = async (identidad = sub, sesion = token) => {
+    const d = await desafio();
+    return pedir('/establecer-password', { ...d,
+      passwordNueva: password, passwordConfirmacion: password,
+      credential: firmar({ email, sub: identidad, nonce: d.nonce }),
+    }, d.cookie, { Authorization: `Bearer ${sesion}` });
+  };
+  assert.equal((await establecer(idGoogle())).status, 403, 'otra identidad Google no habilita una contraseña');
+  assert.equal((await establecer()).status, 200);
+  const fila = (await pool.query('SELECT google_sub,password_hash FROM usuarios WHERE id_usuario=$1', [usuario.id])).rows[0];
+  assert.equal(fila.google_sub, sub);
+  assert.ok(await verificarPassword(password, fila.password_hash));
+  const login = await tradicional('/api/auth/login-usuario', { correo: email, password });
+  assert.equal(login.status, 200);
+  assert.equal(login.body.usuario.id, usuario.id);
+  assert.equal((await establecer(sub, login.body.token)).status, 409, 'no sobrescribir contraseña existente');
+  assert.equal((await pool.query('SELECT password_hash FROM usuarios WHERE id_usuario=$1', [usuario.id])).rows[0].password_hash, fila.password_hash);
 });
 
 test('vinculación explícita: exige contraseña original y conserva ID, hash, perfil y relaciones', async () => {

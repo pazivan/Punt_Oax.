@@ -40,7 +40,7 @@ test.beforeAll(async () => {
   paciente = await cuenta('usuario'); borrador = await cuenta('clinica'); centro = await cuenta('clinica'); admin = await cuenta('administrador')
   centroId = centro.id
   centro.cuenta.nombre = `Centro regresión ${randomUUID().slice(0, 8)}`
-  const datos = { tipo_institucion: 'privada', descripcion: 'Centro sintético sin atención real.', municipio_clave: '20067', telefono: '+529511234567', correo_contacto: 'sintetico@puntoax.online', direccion: 'Calle sintética 1', codigo_postal: '68000', latitud: 17.06, longitud: -96.72, servicios: [{ categoria: 'its', detalle: 'Detalle ITS de regresión' }, { categoria: 'ile', detalle: 'Detalle ILE de regresión' }], horarios: Array.from({ length: 7 }, (_, dia_semana) => ({ dia_semana, apertura: '08:00', cierre: '18:00' })) }
+  const datos = { tipo_institucion: 'privada', descripcion: 'Centro sintético sin atención real.', municipio_clave: '20067', telefono: '+529511234567', correo_contacto: 'sintetico@puntoax.online', direccion: 'Calle sintética 1', codigo_postal: '68000', latitud: 17.06, longitud: -96.72, servicios: [{ categoria: 'its', detalle: 'Detalle ITS de regresión', modalidad_atencion: 'gratuita' }, { categoria: 'ile', detalle: 'Detalle ILE de regresión', modalidad_atencion: 'de_pago' }], horarios: Array.from({ length: 7 }, (_, dia_semana) => ({ dia_semana, apertura: '08:00', cierre: '18:00' })) }
   for (const sesion of [borrador, centro]) expect((await llamada('/api/clinicas/mi-ficha', sesion, datos, 'PUT')).status).toBe(200)
   expect((await llamada('/api/clinicas/mi-ficha', centro, { nombre: centro.cuenta.nombre }, 'PUT')).status).toBe(200)
   expect((await llamada('/api/clinicas/mi-ficha', centro, {
@@ -145,7 +145,7 @@ test('H07: reserva y cancelación completas por navegador, sin inventar requisit
   expect((await respuesta).status()).toBe(201)
   const citaGuardada = (await (await respuesta).json()).cita
   await expect(page.getByRole('heading', { name: '¡Tu cita se pidió correctamente!', exact: true })).toBeVisible()
-  await expect(page.locator('.agendar-confirmed-banner')).toContainText(citaGuardada.id_cita)
+  await expect(page.locator('.agendar-referencia')).toHaveText(citaGuardada.codigo_referencia)
   await page.screenshot({ path: `${dir}/cita-sin-requisitos-inventados.png`, fullPage: true })
   await page.goto('/mis-citas')
   await page.getByRole('button', { name: /Ver detalles/ }).first().click()

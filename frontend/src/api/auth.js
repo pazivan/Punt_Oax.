@@ -371,6 +371,11 @@ export async function consultarClinicasCatalogo({ signal } = {}) {
   }
 
   const datos = await respuesta.json()
+  if (signal?.aborted || leerSesion()?.token !== token) {
+    const error = new Error('La sesión cambió mientras se consultaba el catálogo.')
+    error.codigo = 'SESION_CAMBIADA'
+    throw error
+  }
   registrarActividadLocal(Date.now())
   return Array.isArray(datos) ? datos : []
 }

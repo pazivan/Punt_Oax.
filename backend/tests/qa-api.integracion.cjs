@@ -103,8 +103,10 @@ test("API real: catálogo, fichas, filtros, citas, teléfono, permisos e IA", as
     assert.equal((await pool.query('SELECT telefono FROM clinicas WHERE id_clinica=$1', [clinica.id])).rows[0].telefono, telefonoPublicado);
     assert.equal((await api("/api/clinicas/mi-ficha/solicitud-actualizacion", clinica.token,
       { municipio_clave: "20999", motivo: "Cambio controlado de sede" })).status, 400);
+    assert.equal((await api("/api/clinicas/mi-ficha/solicitud-actualizacion", clinica.token,
+      { municipio_clave: "20001", motivo: "Municipio incompatible con el pin de Oaxaca" })).status, 400);
     const solicitud = await api("/api/clinicas/mi-ficha/solicitud-actualizacion", clinica.token,
-      { municipio_clave: "20001", motivo: "Cambio controlado de sede" });
+      { municipio_clave: "20001", latitud: 17.436, longitud: -96.608, codigo_postal: null, motivo: "Cambio controlado de sede" });
     assert.equal(solicitud.status, 201, JSON.stringify(solicitud.body));
     const almacenada = (await pool.query("SELECT datos_ficha FROM solicitudes_clinicas WHERE id_clinica=$1 ORDER BY fecha_solicitud DESC LIMIT 1", [clinica.id])).rows[0];
     assert.equal(almacenada.datos_ficha.datos_nuevos.municipio_clave, "20001");

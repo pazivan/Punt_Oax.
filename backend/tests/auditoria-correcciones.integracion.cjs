@@ -138,7 +138,7 @@ test("#144: la ficha rechaza nuevos nocturnos y la postulación conserva el hora
   const ficha = await guardar({
     tipo_institucion: "publica", telefono: "+529511234567", correo_contacto: "clinica@example.invalid",
     direccion: "Dirección sintética", latitud: 17.06, longitud: -96.72,
-    servicios: [{ categoria: "its", detalle: "Servicio sintético" }],
+    servicios: [{ categoria: "its", detalle: "Servicio sintético", modalidad_atencion: "gratuita" }],
   });
   assert.equal(ficha.statusCode, 200);
   assert.equal(ficha.body.clinica.descripcion, "Descripción sintética");
