@@ -23,6 +23,8 @@
  *   se conserva como null ("No especificado" en interfaz) sin inventar datos faltantes.
  */
 
+import { normalizarModalidadAtencion, resumirModalidadClinica } from '../utils/servicios.mjs';
+
 export const MODO_DEMOSTRACION_ACTIVO = true;
 
 export const CLINICAS_DEMO = [
@@ -915,6 +917,17 @@ export function normalizarYUnificarClinicas(lista = []) {
         : [];
 
     const horarioFinal = item.horario || null;
+    const serviciosDetalladosEntrada = Array.isArray(item.servicios_detallados)
+      ? item.servicios_detallados
+          .filter((s) => s && typeof s === 'object')
+          .map((s) => ({
+            ...s,
+            modalidad_atencion: normalizarModalidadAtencion(s.modalidad_atencion).valor,
+          }))
+      : [];
+    const modalidadDirecta = normalizarModalidadAtencion(item.modalidad_atencion).valor;
+    const modalidadInicial =
+      modalidadDirecta ?? resumirModalidadClinica(serviciosDetalladosEntrada);
 
     if (!mapaPorClave.has(claveUnica)) {
       mapaPorClave.set(claveUnica, {
@@ -938,7 +951,8 @@ export function normalizarYUnificarClinicas(lista = []) {
         links_relacionados: Array.isArray(item.links_relacionados) ? item.links_relacionados : [],
         horario: horarioFinal,
         horarios: Array.isArray(item.horarios) ? item.horarios : [],
-        servicios_detallados: Array.isArray(item.servicios_detallados) ? item.servicios_detallados : [],
+        servicios_detallados: serviciosDetalladosEntrada,
+        modalidad_atencion: modalidadInicial,
         ubicacion_confirmada: item.ubicacion_confirmada === true,
         acepta_citas: item.acepta_citas,
         modalidad_horario: item.modalidad_horario || inferirModalidadHorario(horarioFinal || ''),
@@ -955,6 +969,23 @@ export function normalizarYUnificarClinicas(lista = []) {
       const existente = mapaPorClave.get(claveUnica);
       existente.categorias = [...new Set([...existente.categorias, ...categoriasEntrada])];
       existente.servicios = [...new Set([...existente.servicios, ...serviciosEntrada])];
+      if (serviciosDetalladosEntrada.length > 0) {
+        const vistos = new Set(
+          existente.servicios_detallados.map((s) => s.id_clinica_servicio || `${s.categoria || ''}::${s.nombre || ''}`)
+        );
+        for (const s of serviciosDetalladosEntrada) {
+          const idSrv = s.id_clinica_servicio || `${s.categoria || ''}::${s.nombre || ''}`;
+          if (!vistos.has(idSrv)) {
+            vistos.add(idSrv);
+            existente.servicios_detallados.push(s);
+          }
+        }
+      }
+      existente.modalidad_atencion =
+        resumirModalidadClinica(existente.servicios_detallados) ??
+        existente.modalidad_atencion ??
+        modalidadDirecta ??
+        null;
       if (!existente.direccion && item.direccion) existente.direccion = item.direccion;
       if (!existente.telefono && item.telefono) existente.telefono = item.telefono;
       if (!existente.horario && item.horario) existente.horario = item.horario;

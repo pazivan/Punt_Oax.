@@ -311,8 +311,7 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
              DO UPDATE SET
                detalle_servicio = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.detalle_servicio ELSE NULL END,
                requisitos = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.requisitos ELSE NULL END,
-               costo = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.costo ELSE NULL END,
-               costo_texto = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.costo_texto ELSE NULL END,
+               modalidad_atencion = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.modalidad_atencion ELSE NULL END,
                requiere_cita = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.requiere_cita ELSE TRUE END,
                activo = TRUE`,
             [actual.id_clinica, idSrv]
@@ -324,8 +323,7 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
              SET activo = FALSE,
                  detalle_servicio = NULL,
                  requisitos = NULL,
-                 costo = NULL,
-                 costo_texto = NULL,
+                 modalidad_atencion = NULL,
                  requiere_cita = TRUE
              WHERE id_clinica = $1 AND NOT (id_servicio = ANY($2::uuid[]))`,
             [actual.id_clinica, idsActivos]
@@ -334,7 +332,7 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
       }
       if (Array.isArray(datosNuevos.servicios)) {
         for (const servicio of datosNuevos.servicios) {
-          const campos = ["detalle_servicio", "requisitos", "costo", "costo_texto", "requiere_cita"]
+          const campos = ["detalle_servicio", "requisitos", "modalidad_atencion", "requiere_cita"]
             .filter(c => Object.hasOwn(servicio.cambios || {}, c));
           if (!campos.length) continue;
           let idServicio = servicio.id_servicio;
@@ -567,7 +565,9 @@ async function consultarClinica(db, idClinica) {
   const [serviciosRes, horariosRes, documentosRes, solicitudRes] = await Promise.all([
     db.query(
       `SELECT s.id_servicio, s.nombre, s.categoria,
-              cs.detalle_servicio, cs.costo, cs.costo_texto, cs.requisitos, cs.requiere_cita
+              cs.detalle_servicio,
+              to_jsonb(cs)->>'modalidad_atencion' AS modalidad_atencion,
+              cs.requisitos, cs.requiere_cita
        FROM clinicas_servicios cs
        INNER JOIN servicios s ON s.id_servicio = cs.id_servicio
        WHERE cs.id_clinica = $1 AND cs.activo = TRUE AND s.activo = TRUE
@@ -604,7 +604,7 @@ async function consultarClinica(db, idClinica) {
       ...clinica,
       enlaces_informacion: Array.isArray(clinica.enlaces_informacion) ? clinica.enlaces_informacion : [],
     },
-    servicios: serviciosRes.rows.map((s) => ({ ...s, costo: s.costo === null ? null : Number(s.costo) })),
+    servicios: serviciosRes.rows,
     horarios: horariosRes.rows,
     documentos: documentosRes.rows,
     ultima_solicitud: solicitudRes.rows[0] || null,

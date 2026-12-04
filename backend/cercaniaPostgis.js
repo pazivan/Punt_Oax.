@@ -78,14 +78,6 @@ const CONSULTA_CENTROS_CERCANOS = `
         AND s.activo = TRUE
     ), '[]'::json) AS servicios,
     COALESCE((
-      SELECT string_agg(s.nombre, ', ' ORDER BY s.nombre)
-      FROM clinicas_servicios cs
-      JOIN servicios s ON s.id_servicio = cs.id_servicio
-      WHERE cs.id_clinica = c.id_clinica
-        AND cs.activo = TRUE
-        AND s.activo = TRUE
-    ), '') AS servicios_texto,
-    COALESCE((
       SELECT json_agg(json_build_object(
         'id_servicio', s.id_servicio,
         'id_clinica_servicio', cs.id_clinica_servicio,
@@ -93,8 +85,7 @@ const CONSULTA_CENTROS_CERCANOS = `
         'categoria', s.categoria,
         'detalle_servicio', cs.detalle_servicio,
         'requisitos', cs.requisitos,
-        'costo', cs.costo,
-        'costo_texto', cs.costo_texto,
+        'modalidad_atencion', to_jsonb(cs)->>'modalidad_atencion',
         'requiere_cita', cs.requiere_cita
       ) ORDER BY s.nombre)
       FROM clinicas_servicios cs
@@ -103,6 +94,14 @@ const CONSULTA_CENTROS_CERCANOS = `
         AND cs.activo = TRUE
         AND s.activo = TRUE
     ), '[]'::json) AS servicios_detallados,
+    COALESCE((
+      SELECT string_agg(s.nombre, ', ' ORDER BY s.nombre)
+      FROM clinicas_servicios cs
+      JOIN servicios s ON s.id_servicio = cs.id_servicio
+      WHERE cs.id_clinica = c.id_clinica
+        AND cs.activo = TRUE
+        AND s.activo = TRUE
+    ), '') AS servicios_texto,
     COALESCE((
       SELECT json_agg(json_build_object(
         'dia_semana', h.dia_semana,

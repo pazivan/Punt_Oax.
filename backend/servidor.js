@@ -34,6 +34,7 @@ const {
   rechazarActualizacionDirectaPerfilClinica,
 } = require("./perfilClinica");
 const { calcularCambiosRevisionServidor } = require("./comparacionFicha");
+const { construirCondicionesFiltroClinicas } = require("./filtrosClinicas");
 const {
   evaluarCoherenciaUbicacion,
   validarCoherenciaUbicacionServidor,
@@ -41,6 +42,7 @@ const {
 } = require("./ubicacion");
 const { municipios, fuenteMunicipios, resolverMunicipio, validarMunicipioEntrada } = require("../frontend/src/utils/municipios.mjs");
 const { errorNombre } = require("../frontend/src/utils/nombres.mjs");
+const { normalizarModalidadAtencion, resumirModalidadClinica } = require("../frontend/src/utils/servicios.mjs");
 const {
   consultarEstadoClinica,
   esEstadoOperativo,
@@ -158,6 +160,11 @@ function validarServicios(valor, { permitirVacio }) {
         return { error: "Los requisitos de cada servicio no pueden superar los 2000 caracteres." };
       }
       servicio.requisitos = requisitos;
+    }
+    if (Object.hasOwn(item, "modalidad_atencion")) {
+      const mod = normalizarModalidadAtencion(item.modalidad_atencion);
+      if (mod.error) return { error: mod.error };
+      servicio.modalidad_atencion = mod.valor;
     }
     categorias.add(item.categoria);
     servicios.push(servicio);
@@ -280,8 +287,13 @@ function evaluarFaltantes(clinica, servicios, horarios, documentos) {
     faltantes.push("Confirma la ubicación de la clínica en el mapa");
   }
   if (servicios.length === 0) faltantes.push("Al menos un área de atención (ITS o ILE)");
-  else if (servicios.some((servicio) => !servicio.detalle_servicio)) {
-    faltantes.push("La descripción de cada servicio seleccionado");
+  else {
+    if (servicios.some((servicio) => !servicio.detalle_servicio)) {
+      faltantes.push("La descripción de cada servicio seleccionado");
+    }
+    if (servicios.some((servicio) => !servicio.modalidad_atencion)) {
+      faltantes.push("La modalidad de atención de cada servicio seleccionado");
+    }
   }
   if (horarios.length === 0) faltantes.push("Al menos una franja horaria");
   if (documentos.length === 0) faltantes.push("Al menos un documento de respaldo");
@@ -315,8 +327,8 @@ async function cargarFicha(idClinica, db = pool) {
       [idClinica]
     );
   const serviciosResultado = await db.query(
-      `SELECT s.id_servicio, s.categoria, s.nombre, cs.detalle_servicio, cs.requisitos,
-              cs.costo, cs.costo_texto, cs.requiere_cita
+      `SELECT cs.id_clinica_servicio, s.id_servicio, s.categoria, s.nombre, cs.detalle_servicio, cs.requisitos,
+              to_jsonb(cs)->>'modalidad_atencion' AS modalidad_atencion, cs.requiere_cita
        FROM clinicas_servicios cs
        JOIN servicios s ON s.id_servicio = cs.id_servicio
        WHERE cs.id_clinica = $1 AND cs.activo = TRUE AND s.activo = TRUE
@@ -441,8 +453,8 @@ async function guardarServicios(client, idClinica, servicios) {
     ).id_servicio;
     idsSeleccionados.push(idServicio);
     await client.query(
-      `INSERT INTO clinicas_servicios (id_clinica, id_servicio, detalle_servicio, requisitos)
-       VALUES ($1, $2, $3, $4)
+      `INSERT INTO clinicas_servicios (id_clinica, id_servicio, detalle_servicio, requisitos, modalidad_atencion)
+       VALUES ($1, $2, $3, $4, $6)
        ON CONFLICT (id_clinica, id_servicio)
        DO UPDATE SET
          detalle_servicio = EXCLUDED.detalle_servicio,
@@ -451,11 +463,22 @@ async function guardarServicios(client, idClinica, servicios) {
            WHEN clinicas_servicios.activo THEN clinicas_servicios.requisitos
            ELSE NULL
          END,
-         costo = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.costo ELSE NULL END,
-         costo_texto = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.costo_texto ELSE NULL END,
+         modalidad_atencion = CASE
+           WHEN $7::boolean THEN EXCLUDED.modalidad_atencion
+           WHEN clinicas_servicios.activo THEN clinicas_servicios.modalidad_atencion
+           ELSE NULL
+         END,
          requiere_cita = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.requiere_cita ELSE TRUE END,
          activo = TRUE`,
-       [idClinica, idServicio, servicio.detalle, servicio.requisitos ?? null, Object.hasOwn(servicio, "requisitos")]
+      [
+        idClinica,
+        idServicio,
+        servicio.detalle,
+        servicio.requisitos ?? null,
+        Object.hasOwn(servicio, "requisitos"),
+        servicio.modalidad_atencion ?? null,
+        Object.hasOwn(servicio, "modalidad_atencion"),
+      ]
     );
   }
   if (idsSeleccionados.length) {
@@ -464,8 +487,7 @@ async function guardarServicios(client, idClinica, servicios) {
        SET activo = FALSE,
            detalle_servicio = NULL,
            requisitos = NULL,
-           costo = NULL,
-           costo_texto = NULL,
+           modalidad_atencion = NULL,
            requiere_cita = TRUE
        WHERE id_clinica = $1 AND NOT (id_servicio = ANY($2::uuid[]))`,
       [idClinica, idsSeleccionados]
@@ -476,8 +498,7 @@ async function guardarServicios(client, idClinica, servicios) {
        SET activo = FALSE,
            detalle_servicio = NULL,
            requisitos = NULL,
-           costo = NULL,
-           costo_texto = NULL,
+           modalidad_atencion = NULL,
            requiere_cita = TRUE
        WHERE id_clinica = $1`,
       [idClinica]
@@ -1211,84 +1232,11 @@ app.post(
 // Datos exclusivos del mapa y catálogo interactivo: requieren sesión válida y clínica aprobada.
 app.get("/api/clinicas", autenticarToken, requerirClinicaAprobada({ pool }), async (req, res) => {
   try {
-    const { nombre, municipio, municipio_clave, servicios } = req.query;
-
-    // Validar parámetros
-    if (Array.isArray(nombre) || Array.isArray(municipio) || Array.isArray(servicios) || Array.isArray(municipio_clave)) {
-      return res.status(400).json({
-        error: "Los parámetros nombre, municipio y servicios deben enviarse una sola vez.",
-      });
-    }
-
-    const condiciones = ["c.estado_publicacion = 'aprobada'"];
-    const valores = [];
-
-    // Filtro por nombre
-    if (typeof nombre === "string" && nombre.trim()) {
-      valores.push(`%${nombre.trim()}%`);
-      condiciones.push(`c.nombre ILIKE $${valores.length}`);
-    }
-
-    // Filtro por municipio
-    if (municipio_clave !== undefined || (typeof municipio === "string" && municipio.trim())) {
-      const entrada = { ...(municipio_clave !== undefined ? { municipio_clave } : {}), ...(municipio ? { municipio } : {}) };
-      const validado = validarMunicipioEntrada(entrada);
-      if (validado.error) return res.status(400).json({ error: validado.error });
-      valores.push(validado.municipio_clave);
-      condiciones.push(`c.municipio_clave = $${valores.length}`);
-    }
-
-    // Filtro por uno o varios servicios.
-    // ITS/ILE se comparan contra el nombre o la categoría canónica.
-    // Aborto es un alias de ILE y Ambos exige que la sede ofrezca las dos áreas.
-    if (typeof servicios === "string" && servicios.trim()) {
-      const listaServicios = servicios
-        .split(",")
-        .map((servicio) => servicio.trim().toLowerCase())
-        .filter(Boolean);
-
-      if (listaServicios.length === 0) {
-        return res.status(400).json({
-          error: "El parámetro servicios no contiene valores válidos.",
-        });
-      }
-
-      const solicitados = new Set();
-      let requiereAmbos = false;
-      for (const servicio of listaServicios) {
-        if (servicio === "ambos") requiereAmbos = true;
-        else if (servicio === "aborto" || servicio === "ile") solicitados.add("ile");
-        else solicitados.add(servicio);
-      }
-
-      const agregarCondicionServicio = (categorias) => {
-        valores.push(categorias);
-        condiciones.push(`
-          EXISTS (
-            SELECT 1
-            FROM clinicas_servicios cs
-            INNER JOIN servicios s
-              ON s.id_servicio = cs.id_servicio
-            WHERE cs.id_clinica = c.id_clinica
-              AND cs.activo = TRUE
-              AND s.activo = TRUE
-              AND EXISTS (
-                SELECT 1
-                FROM unnest($${valores.length}::text[]) AS buscado
-                WHERE LOWER(TRIM(COALESCE(s.categoria, ''))) = buscado
-                   OR LOWER(s.nombre) LIKE '%' || buscado || '%'
-              )
-          )
-        `);
-      };
-
-      if (requiereAmbos) {
-        agregarCondicionServicio(["its"]);
-        agregarCondicionServicio(["ile"]);
-      } else if (solicitados.size > 0) {
-        agregarCondicionServicio([...solicitados]);
-      }
-    }
+    // Filtros combinables: nombre, municipio, servicios, modalidad_atencion, tipo_institucion y horario.
+    // La modalidad se evalúa dentro del mismo servicio solicitado para no mezclar ITS con ILE.
+    const filtros = construirCondicionesFiltroClinicas(req.query);
+    if (filtros.error) return res.status(400).json({ error: filtros.error });
+    const { condiciones, valores } = filtros;
 
     const consulta = `
       SELECT
@@ -1347,7 +1295,7 @@ app.get("/api/clinicas", autenticarToken, requerirClinicaAprobada({ pool }), asy
             'id_servicio', s.id_servicio, 'id_clinica_servicio', cs.id_clinica_servicio,
             'nombre', s.nombre, 'categoria', s.categoria,
             'detalle_servicio', cs.detalle_servicio, 'requisitos', cs.requisitos,
-            'costo', cs.costo, 'costo_texto', cs.costo_texto, 'requiere_cita', cs.requiere_cita
+            'modalidad_atencion', to_jsonb(cs)->>'modalidad_atencion', 'requiere_cita', cs.requiere_cita
           ) ORDER BY s.nombre)
           FROM clinicas_servicios cs JOIN servicios s ON s.id_servicio = cs.id_servicio
           WHERE cs.id_clinica = c.id_clinica AND cs.activo = TRUE AND s.activo = TRUE
@@ -1406,7 +1354,14 @@ app.get("/api/clinicas", autenticarToken, requerirClinicaAprobada({ pool }), asy
 
     const resultado = await pool.query(consulta, valores);
 
-    return res.json(resultado.rows.map(fichaPublica));
+    return res.json(
+      resultado.rows.map((fila) =>
+        fichaPublica({
+          ...fila,
+          modalidad_atencion: resumirModalidadClinica(fila.servicios_detallados),
+        })
+      )
+    );
   } catch (error) {
     console.error("Error al consultar clínicas:", error.message);
 
@@ -1470,7 +1425,8 @@ app.get("/api/clinicas/:id", autenticarToken, requerirClinicaAprobada({ pool }),
       pool.query(`
         SELECT cs.id_clinica_servicio, s.id_servicio, s.nombre, s.descripcion, s.categoria,
           to_jsonb(cs)->>'detalle_servicio' AS detalle_servicio,
-          cs.costo, cs.costo_texto, cs.requisitos, cs.requiere_cita
+          to_jsonb(cs)->>'modalidad_atencion' AS modalidad_atencion,
+          cs.requisitos, cs.requiere_cita
         FROM clinicas_servicios cs JOIN servicios s ON s.id_servicio = cs.id_servicio
         WHERE cs.id_clinica = $1 AND cs.activo = TRUE AND s.activo = TRUE
         ORDER BY s.nombre
@@ -1484,12 +1440,15 @@ app.get("/api/clinicas/:id", autenticarToken, requerirClinicaAprobada({ pool }),
         ORDER BY dia_semana, hora_apertura
       `, [id]),
     ]);
-    return res.json(fichaPublica({
-      ...resultado.rows[0],
-      servicios: servicios.rows,
-      servicios_detallados: servicios.rows,
-      horarios: horarios.rows,
-    }));
+    return res.json(
+      fichaPublica({
+        ...resultado.rows[0],
+        servicios: servicios.rows,
+        servicios_detallados: servicios.rows,
+        modalidad_atencion: resumirModalidadClinica(servicios.rows),
+        horarios: horarios.rows,
+      })
+    );
   } catch (error) {
     console.error("Error al consultar ficha de clínica:", error.message);
     return res.status(500).json({ error: "No se pudo obtener la ficha del centro" });

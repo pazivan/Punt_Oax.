@@ -13,6 +13,7 @@ export default function ListadoClinicas({
   contenedorRef = null,
   clinicaSeleccionadaId = null,
   favoritosIds = [],
+  filtroServicio = 'todos',
   onAlternarFavorito,
   onSeleccionarClinica,
   onVerDetallesClinica,
@@ -52,6 +53,7 @@ export default function ListadoClinicas({
           <div key={clinica.id_clinica} role="listitem" className="mapa-listado-item">
             <TarjetaClinica
               clinica={clinica}
+              filtroServicio={filtroServicio}
               seleccionada={clinicaSeleccionadaId === clinica.id_clinica}
               esFavorita={favoritosIds.includes(clinica.id_clinica)}
               onAlternarFavorito={onAlternarFavorito}

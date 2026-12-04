@@ -1,6 +1,7 @@
 import { validarEmail, validarTelefono, MENSAJE_TELEFONO } from './validaciones.js'
 import { resolverMunicipio } from './municipios.mjs'
 import { evaluarCoherenciaUbicacion } from './coherenciaUbicacion.mjs'
+import { normalizarModalidadAtencion } from './servicios.mjs'
 
 /**
  * Validación de la ficha institucional.
@@ -27,8 +28,10 @@ export const CAMPOS_ORDEN = [
   'ubicacion',
   'servicios',
   'servicio_its',
+  'modalidad_its',
   'requisitos_its',
   'servicio_ile',
+  'modalidad_ile',
   'requisitos_ile',
   'horarios',
   'documentos',
@@ -49,6 +52,8 @@ const IDS_CAMPO = {
   servicios: 'ficha-servicio-its',
   servicio_its: 'ficha-detalle-its',
   servicio_ile: 'ficha-detalle-ile',
+  modalidad_its: 'ficha-modalidad-its',
+  modalidad_ile: 'ficha-modalidad-ile',
   requisitos_its: 'ficha-requisitos-its',
   requisitos_ile: 'ficha-requisitos-ile',
   horarios: 'ficha-dia-0',
@@ -187,8 +192,13 @@ function validarFormatos(form) {
     }
   }
   for (const [categoria, servicio] of Object.entries(form.servicios || {})) {
-    if (servicio.seleccionado && servicio.requisitos?.trim().length > 2000) {
+    if (!servicio.seleccionado) continue
+    if (servicio.requisitos?.trim().length > 2000) {
       errores[`requisitos_${categoria}`] = 'Los requisitos no pueden superar los 2000 caracteres.'
+    }
+    if (servicio.modalidad_atencion) {
+      const mod = normalizarModalidadAtencion(servicio.modalidad_atencion)
+      if (mod.error) errores[`modalidad_${categoria}`] = mod.error
     }
   }
 
@@ -220,6 +230,9 @@ export function validarFichaCompleta(form, documentos = [], ubicacion = form.ubi
     for (const [categoria, valor] of seleccionados) {
       if (!valor.detalle.trim()) {
         errores[`servicio_${categoria}`] = 'Describe los servicios de esta área.'
+      }
+      if (!normalizarModalidadAtencion(valor.modalidad_atencion).valor) {
+        errores[`modalidad_${categoria}`] = 'Selecciona la modalidad de atención (gratuita, de pago o mixta).'
       }
     }
   }
@@ -264,9 +277,11 @@ export function listarPendientes(form, documentos = [], ubicacion = form.ubicaci
   for (const campo of Object.keys(errores)) {
     const etiqueta = campo.startsWith('servicio_')
       ? 'Descripción de cada servicio seleccionado'
-      : campo.startsWith('horario:')
-        ? 'Franjas horarias completas y sin cruces'
-        : ETIQUETAS_PENDIENTES[campo] || errores[campo]
+      : campo.startsWith('modalidad_')
+        ? 'Modalidad de atención de cada servicio seleccionado'
+        : campo.startsWith('horario:')
+          ? 'Franjas horarias completas y sin cruces'
+          : ETIQUETAS_PENDIENTES[campo] || errores[campo]
     if (vistos.has(etiqueta)) continue
     vistos.add(etiqueta)
     pendientes.push(etiqueta)
@@ -287,7 +302,10 @@ export function construirPayloadFicha(form) {
     servicios: Object.entries(form.servicios || {})
       .filter(([, valor]) => valor.seleccionado)
       .map(([categoria, valor]) => ({
-        categoria, detalle: valor.detalle.trim(), requisitos: valor.requisitos?.trim() || null,
+        categoria,
+        detalle: valor.detalle.trim(),
+        requisitos: valor.requisitos?.trim() || null,
+        modalidad_atencion: normalizarModalidadAtencion(valor.modalidad_atencion).valor,
       })),
     horarios: (form.horarios || []).map((horario) => ({
       dia_semana: horario.dia_semana,

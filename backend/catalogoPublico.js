@@ -3,6 +3,8 @@
 // Contrato #163: los requisitos se publican únicamente dentro de cada servicio
 // individual activo, nunca combinados en un campo general de la clínica.
 
+const { normalizarModalidadAtencion } = require("../frontend/src/utils/servicios.mjs");
+
 function normalizarServicioPublico(servicio) {
   if (!servicio || typeof servicio !== 'object') return servicio;
   const requisitosLimpios =
@@ -13,26 +15,18 @@ function normalizarServicioPublico(servicio) {
     typeof servicio.detalle_servicio === 'string' && servicio.detalle_servicio.trim()
       ? servicio.detalle_servicio.trim()
       : null;
-  const costoTextoLimpio =
-    typeof servicio.costo_texto === 'string' && servicio.costo_texto.trim()
-      ? servicio.costo_texto.trim()
-      : null;
-  const tieneCosto =
-    servicio.costo !== null &&
-    servicio.costo !== undefined &&
-    String(servicio.costo).trim() !== '' &&
-    Number.isFinite(Number(servicio.costo));
+  const { valor: modalidadNormalizada } = normalizarModalidadAtencion(servicio.modalidad_atencion);
+  const { costo: _costo, costo_texto: _costoTexto, ...resto } = servicio;
 
   return {
-    ...servicio,
+    ...resto,
     id_clinica_servicio: servicio.id_clinica_servicio ?? null,
     id_servicio: servicio.id_servicio ?? null,
     nombre: servicio.nombre ?? '',
     categoria: servicio.categoria ?? null,
     detalle_servicio: detalleLimpio,
     requisitos: requisitosLimpios,
-    costo: tieneCosto ? Number(servicio.costo) : null,
-    costo_texto: costoTextoLimpio,
+    modalidad_atencion: modalidadNormalizada,
     requiere_cita: Boolean(servicio.requiere_cita ?? true),
   };
 }

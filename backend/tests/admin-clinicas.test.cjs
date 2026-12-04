@@ -304,8 +304,7 @@ test("#161: resolverSolicitud usa desactivación lógica limpiando textos obsole
   assert.ok(desactivarRetirado);
   assert.match(desactivarRetirado.sql, /detalle_servicio = NULL/);
   assert.match(desactivarRetirado.sql, /requisitos = NULL/);
-  assert.match(desactivarRetirado.sql, /costo = NULL/);
-  assert.match(desactivarRetirado.sql, /costo_texto = NULL/);
+  assert.match(desactivarRetirado.sql, /modalidad_atencion = NULL/);
 
   sqlEjecutados.length = 0;
   const rechazada = await resolverSolicitud(pool, "33333333-3333-4333-8333-333333333333", {

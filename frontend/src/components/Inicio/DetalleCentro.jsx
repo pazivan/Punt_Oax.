@@ -17,6 +17,7 @@ import '../../styles/Inicio.css';
 import { normalizarUrlExterna, urlEnTexto } from '../../utils/enlaces.js';
 import { horarioCentro, ubicacionConfirmada } from '../../utils/centros.js';
 import { formatearDistanciaKm } from '../../utils/cercania.js';
+import { ETIQUETAS_MODALIDAD, ETIQUETAS_TIPO_INSTITUCION, resumirModalidadClinica } from '../../utils/servicios.mjs';
 import ServicioCentro from './ServicioCentro.jsx';
 
 /**
@@ -147,11 +148,24 @@ export default function DetalleCentro({
           <div className="detalle-content-grid">
             {/* Left Column: General Info & Center Details */}
             <section className="detalle-left-card" aria-label="Información general y datos del centro">
-              {/* Categoría del centro */}
+              {/* Categoría, clasificación institucional (independiente) y modalidad de atención */}
               <div className="detalle-category-tag-wrap" style={{ display: 'flex', flexDirection: 'row', flexWrap: 'wrap', gap: '8px' }}>
                 <span className="detalle-category-pill">
                   {clinica.etiqueta_categoria || 'ATENCIÓN EN SALUD'}
                 </span>
+                {clinica.tipo_institucion && ETIQUETAS_TIPO_INSTITUCION[clinica.tipo_institucion] && (
+                  <span className="detalle-category-pill">
+                    {ETIQUETAS_TIPO_INSTITUCION[clinica.tipo_institucion]}
+                  </span>
+                )}
+                {(() => {
+                  const mod = clinica.modalidad_atencion || resumirModalidadClinica(detalles);
+                  return mod && ETIQUETAS_MODALIDAD[mod] ? (
+                    <span className="detalle-category-pill">
+                      {`Atención ${ETIQUETAS_MODALIDAD[mod].toLowerCase()}`}
+                    </span>
+                  ) : null;
+                })()}
               </div>
 
               {/* Servicios registrados en la columna "Servicios" del archivo */}

@@ -1,5 +1,6 @@
 const { evaluarCoherenciaUbicacion, validarCoordenadas } = require("./ubicacion");
 const { validarMunicipioEntrada } = require("../frontend/src/utils/municipios.mjs");
+const { ETIQUETAS_MODALIDAD } = require("../frontend/src/utils/servicios.mjs");
 const { REGLAS_CLINICA, REGLAS_SERVICIO } = require("./datosClinica");
 const { validarEnlacesInformacion } = require("./enlacesInformacion");
 const { esUuid } = require("./validacionesCitas");
@@ -223,7 +224,7 @@ function calcularCambiosRevisionServidor(fichaActual, body) {
       const vistos = new Set();
       const anteriores = [], nuevos = [];
       const etiquetas = { detalle_servicio: "Detalle del servicio", requisitos: "Requisitos para acudir",
-        costo: "Costo", costo_texto: "Condiciones de cobro / gratuidad", requiere_cita: "Requiere cita previa" };
+        modalidad_atencion: "Modalidad de atención", requiere_cita: "Requiere cita previa" };
       for (const item of body.servicios) {
         if (!item || typeof item !== "object" || Array.isArray(item) ||
             typeof item.categoria !== "string" || !Object.hasOwn(ETIQUETAS_AREA, item.categoria) || vistos.has(item.categoria)) {
@@ -243,7 +244,7 @@ function calcularCambiosRevisionServidor(fichaActual, body) {
         }
         const cambiosAnteriores = {};
         const cambiosNuevos = actual ? {} : {
-          detalle_servicio: null, requisitos: null, costo: null, costo_texto: null, requiere_cita: true,
+          detalle_servicio: null, requisitos: null, modalidad_atencion: null, requiere_cita: true,
         };
         for (const campo of Object.keys(item)) {
           if (["categoria", "id_servicio"].includes(campo)) continue;
@@ -258,8 +259,11 @@ function calcularCambiosRevisionServidor(fichaActual, body) {
           const valorBase = actual?.[campo] ?? (campo === "requiere_cita" ? true : null);
           const base = regla(valorBase);
           const anterior = base.error ? valorBase : base.valor;
+          const mostrarServicio = campo === "modalidad_atencion"
+            ? (v) => ETIQUETAS_MODALIDAD[v] || "No registrada"
+            : undefined;
           if (registrar(`${campo}_${item.categoria}`, `${etiquetas[campo]} · ${ETIQUETAS_AREA[item.categoria]}`,
-            anterior, validado.valor)) {
+            anterior, validado.valor, mostrarServicio)) {
             cambiosAnteriores[campo] = anterior;
             cambiosNuevos[campo] = validado.valor;
           }

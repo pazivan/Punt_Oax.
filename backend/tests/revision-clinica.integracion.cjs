@@ -67,8 +67,8 @@ async function centro() {
     'anterior@example.invalid','https://example.org','20067','Dirección aprobada','68000',
     ST_SetSRID(ST_MakePoint(-96.7236,17.0654),4326)::geography) RETURNING id_clinica`)).rows[0].id_clinica;
   clinicas.push(id);
-  await pool.query(`INSERT INTO clinicas_servicios(id_clinica,id_servicio,detalle_servicio,requisitos,costo,costo_texto)
-    SELECT $1,id_servicio,'Detalle aprobado','Requisitos aprobados',150,'Cuota aprobada'
+  await pool.query(`INSERT INTO clinicas_servicios(id_clinica,id_servicio,detalle_servicio,requisitos,modalidad_atencion)
+    SELECT $1,id_servicio,'Detalle aprobado','Requisitos aprobados','de_pago'
     FROM servicios WHERE nombre IN ('Detección de ITS','Interrupción Legal del Embarazo (ILE)') AND activo`, [id]);
   await pool.query(`INSERT INTO horarios_atencion(id_clinica,dia_semana,hora_apertura,hora_cierre)
     SELECT $1,d,'08:00'::time,'12:00'::time FROM generate_series(0,6) d`, [id]);
@@ -96,8 +96,7 @@ test('cada propiedad sensible se conserva pendiente y se aplica solo al aprobar'
     ['ubicacion_maps_url', { ubicacion_maps_url: 'https://maps.google.com/?q=17.07,-96.72' }, f => f.clinica.ubicacion_maps_url?.includes('17.07')],
     ['detalle_servicio', { servicios: [{ categoria: 'its', detalle_servicio: 'Detalle revisado' }] }, f => its(f).detalle_servicio === 'Detalle revisado'],
     ['requisitos', { servicios: [{ categoria: 'its', requisitos: 'Requisitos\nrevisados' }] }, f => its(f).requisitos === 'Requisitos\nrevisados'],
-    ['costo', { servicios: [{ categoria: 'its', costo: 0 }] }, f => Number(its(f).costo) === 0],
-    ['costo_texto', { servicios: [{ categoria: 'its', costo_texto: 'Gratuito' }] }, f => its(f).costo_texto === 'Gratuito'],
+    ['modalidad_atencion', { servicios: [{ categoria: 'its', modalidad_atencion: 'gratuita' }] }, f => its(f).modalidad_atencion === 'gratuita'],
     ['requiere_cita', { servicios: [{ categoria: 'its', requiere_cita: false }] }, f => its(f).requiere_cita === false],
     ['enlaces_informacion', { enlaces_informacion: [{ titulo: 'Fuente revisada', url: 'https://example.org/guia' }] },
       f => f.clinica.enlaces_informacion?.[0]?.titulo === 'Fuente revisada'],
@@ -122,7 +121,7 @@ test('cada propiedad sensible se conserva pendiente y se aplica solo al aprobar'
 test('rechazar conserva toda la publicación y permite corregir y volver a solicitar', async () => {
   const c = await centro(), anterior = await ficha(c);
   const r = await solicitar(c, { telefono: '+529511234568',
-    servicios: [{ categoria: 'its', requisitos: null, costo: 0 }] });
+    servicios: [{ categoria: 'its', requisitos: null, modalidad_atencion: 'gratuita' }] });
   assert.equal(r.status, 201);
   assert.equal((await resolver(r.body.solicitud.id_solicitud, 'rechazar')).status, 200);
   const actual = await ficha(c);
@@ -134,7 +133,7 @@ test('rechazar conserva toda la publicación y permite corregir y volver a solic
 test('vaciar campos opcionales se revisa y el snapshot no cambia al resolver', async () => {
   const c = await centro(), anterior = await ficha(c);
   const r = await solicitar(c, { correo_contacto: null, sitio_web: '', descripcion: '',
-    servicios: [{ categoria: 'its', requisitos: '', costo: null, costo_texto: null }] });
+    servicios: [{ categoria: 'its', requisitos: '', modalidad_atencion: null }] });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   const id = r.body.solicitud.id_solicitud;
   const leerSnapshot = async () => (await pool.query('SELECT datos_ficha FROM solicitudes_clinicas WHERE id_solicitud=$1', [id])).rows[0].datos_ficha;
@@ -144,7 +143,7 @@ test('vaciar campos opcionales se revisa y el snapshot no cambia al resolver', a
   assert.equal((await resolver(id)).status, 200);
   const actual = await ficha(c);
   for (const campo of ['correo_contacto', 'sitio_web', 'descripcion']) assert.equal(actual.clinica[campo], null);
-  for (const campo of ['requisitos', 'costo', 'costo_texto']) assert.equal(its(actual)[campo], null);
+  for (const campo of ['requisitos', 'modalidad_atencion']) assert.equal(its(actual)[campo], null);
   assert.equal(its(actual).detalle_servicio, its(anterior).detalle_servicio);
   assert.equal(actual.clinica.telefono, anterior.clinica.telefono);
   assert.deepEqual(await leerSnapshot(), snapshot);
@@ -154,8 +153,8 @@ test('las rutas antiguas, otros roles y solicitudes manipuladas no publican dato
   const c = await centro(), f = await ficha(c), sid = its(f).id_servicio;
   for (const cambios of [{ telefono: '+529511234568' }, { correo_contacto: 'nuevo@example.invalid' },
     { descripcion: 'Sin revisión' }, { sitio_web: 'https://example.org/nuevo' },
-    ...['detalle_servicio', 'requisitos', 'costo_texto'].map(k => ({ servicios: [{ id_servicio: sid, [k]: 'Nuevo' }] })),
-    { servicios: [{ id_servicio: sid, costo: 0 }] }, { servicios: [{ id_servicio: sid, requiere_cita: false }] }]) {
+    ...['detalle_servicio', 'requisitos'].map(k => ({ servicios: [{ id_servicio: sid, [k]: 'Nuevo' }] })),
+    { servicios: [{ id_servicio: sid, modalidad_atencion: 'gratuita' }] }, { servicios: [{ id_servicio: sid, requiere_cita: false }] }]) {
     const r = await api(c, `${raiz}/datos-publicados`, cambios, 'PATCH');
     assert.equal(r.status, 409);
     assert.equal(r.body.codigo, 'REQUIERE_REVISION');
@@ -163,7 +162,7 @@ test('las rutas antiguas, otros roles y solicitudes manipuladas no publican dato
   assert.equal((await api(c, raiz, { descripcion: 'Sin revisión' }, 'PUT')).status, 409);
   assert.equal((await api(c, `${raiz}/enlaces`, { enlaces: [] }, 'PUT')).status, 409);
   for (const cambios of [{ estado_publicacion: 'aprobada' }, { servicios: [{ categoria: 'its', id_servicio: randomUUID(), requisitos: 'Ajeno' }] },
-    { servicios: [{ categoria: 'its', costo: -1 }] }, { servicios: [{ categoria: 'its', requiere_cita: 'sí' }] },
+    { servicios: [{ categoria: 'its', modalidad_atencion: 'invalida' }] }, { servicios: [{ categoria: 'its', costo: 100 }] }, { servicios: [{ categoria: 'its', requiere_cita: 'sí' }] },
     { servicios: [{ categoria: 'its', requisitos: 'A'.repeat(2001) }] },
     { documentos_ids: [randomUUID()] }, { enlaces_informacion: [{ titulo: 'X', url: 'javascript:alert(1)' }] },
     { nombre: '\0' }, { motivo: 'Motivo\0inválido', descripcion: 'X' },
@@ -295,13 +294,13 @@ test('alta y retiro de áreas esperan dictamen; el alta incluye los nuevos datos
   await pool.query(`DELETE FROM clinicas_servicios cs USING servicios s WHERE cs.id_servicio=s.id_servicio
     AND cs.id_clinica=$1 AND s.categoria='ILE'`, [c.id]);
   const r = await solicitar(c, { areas_servicio: ['its', 'ile'],
-    servicios: [{ categoria: 'ile', detalle_servicio: 'Nuevo servicio revisado', requisitos: 'Requisitos nuevos', costo: 0, requiere_cita: false }] });
+    servicios: [{ categoria: 'ile', detalle_servicio: 'Nuevo servicio revisado', requisitos: 'Requisitos nuevos', modalidad_atencion: 'gratuita', requiere_cita: false }] });
   assert.equal(r.status, 201, JSON.stringify(r.body));
   assert.equal((await ficha(c)).servicios.length, 1);
   assert.equal((await resolver(r.body.solicitud.id_solicitud)).status, 200);
   const ile = (await ficha(c)).servicios.find(s => s.categoria === 'ILE');
   assert.equal(ile.requisitos, 'Requisitos nuevos');
-  assert.equal(Number(ile.costo), 0);
+  assert.equal(ile.modalidad_atencion, 'gratuita');
   assert.equal(ile.requiere_cita, false);
   const quitar = await solicitar(c, { areas_servicio: ['ile'] });
   assert.equal((await ficha(c)).servicios.length, 2);

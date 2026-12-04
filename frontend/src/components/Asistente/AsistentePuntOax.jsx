@@ -41,7 +41,7 @@ const MENSAJE_BIENVENIDA = {
   id: 'bienvenida',
   emisor: 'ia',
   texto:
-    '¡Hola! Soy el asistente virtual de PuntOax. Puedo ayudarte a consultar centros aprobados en Oaxaca, sus servicios (ITS e ILE), horarios, costos, requisitos, disponibilidad de citas y centros cercanos.',
+    '¡Hola! Soy el asistente virtual de PuntOax. Puedo ayudarte a consultar centros aprobados en Oaxaca, sus servicios (ITS e ILE), horarios, modalidad de atención (gratuita, de pago o mixta), requisitos, disponibilidad de citas y centros cercanos.',
   fuentes: [],
   citas: [],
 }

@@ -30,7 +30,7 @@ function Servicio({ servicio }) {
     {servicio.descripcion && <p>{servicio.descripcion}</p>}
     <dl>
       <Campo titulo="Requisitos">{textoPendiente(servicio.requisitos, 'Sin requisitos documentados; consulta directamente')}</Campo>
-      <Campo titulo="Costo">{servicio.costo == null ? 'Por confirmar' : Number(servicio.costo) === 0 ? 'Gratuito' : `$${Number(servicio.costo).toLocaleString('es-MX', { minimumFractionDigits: 2 })} MXN`}</Campo>
+      <Campo titulo="Modalidad de atención">{({ gratuita: 'Gratuita', de_pago: 'De pago', mixta: 'Mixta' })[servicio.modalidad_atencion] || 'Por confirmar'}</Campo>
       <Campo titulo="Cita">{servicio.requiere_cita ? 'Requiere cita según registro' : 'No requiere cita según registro'}</Campo>
     </dl>
   </article>
