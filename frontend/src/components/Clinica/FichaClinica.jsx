@@ -303,7 +303,7 @@ export default function FichaClinica({ sesion, onSalir }) {
                 ? 'Revisa las observaciones de la revisión administrativa y vuelve a enviar tu postulación.'
                 : 'La clínica ya no puede modificarse desde este flujo en su estado actual.'}
           </p>
-          <button type="button" className="ficha-btn-secondary" onClick={onSalir}>Cerrar sesión</button>
+          <button type="button" className="ficha-btn-primary" onClick={onSalir}>Cerrar sesión</button>
         </main>
       </div>
     )
