@@ -252,3 +252,67 @@ test("resolverSolicitud rechaza snapshot con nombre vacio antes de actualizar cl
   assert.equal(res.status, 400);
   assert.equal(consultas.some((sql) => /UPDATE clinicas/.test(sql)), false);
 });
+
+test("#161: resolverSolicitud usa desactivación lógica limpiando textos obsoletos y conserva servicios activos y rechazo", async () => {
+  const sqlEjecutados = [];
+  const client = {
+    async query(sql, params = []) {
+      sqlEjecutados.push({ sql, params });
+      if (/FOR UPDATE OF sc, c/.test(sql)) {
+        return {
+          rows: [{
+            estado: "pendiente",
+            id_clinica: "44444444-4444-4444-8444-444444444444",
+            tipo_solicitud: "actualizacion_informacion",
+            estado_clinica: "aprobada",
+            datos_ficha: {
+              tipo_solicitud: "actualizacion_informacion",
+              datos_nuevos: {
+                areas_servicio: ["its"],
+              },
+            },
+          }],
+        };
+      }
+      if (/UPDATE solicitudes_clinicas/.test(sql)) {
+        return { rows: [{ id_solicitud: "33333333-3333-4333-8333-333333333333", estado: params[0] }] };
+      }
+      if (/UPDATE clinicas\s+SET/.test(sql)) {
+        return { rows: [{ id_clinica: "44444444-4444-4444-8444-444444444444", nombre: "Centro", estado_publicacion: "aprobada" }] };
+      }
+      if (/SELECT id_servicio, nombre FROM servicios/.test(sql)) {
+        return { rows: [{ id_servicio: "11111111-1111-4111-8111-111111111111", nombre: "Detección de ITS" }] };
+      }
+      if (/SELECT id_clinica, nombre, estado_publicacion\s+FROM clinicas/.test(sql)) {
+        return { rows: [{ id_clinica: "44444444-4444-4444-8444-444444444444", nombre: "Centro", estado_publicacion: "aprobada" }] };
+      }
+      return { rows: [] };
+    },
+    release() {},
+  };
+  const pool = { connect: async () => client };
+
+  const aprobada = await resolverSolicitud(pool, "33333333-3333-4333-8333-333333333333", { decision: "aprobar" });
+  assert.equal(aprobada.status, 200);
+  assert.equal(sqlEjecutados.some((q) => /DELETE FROM (clinicas_servicios|citas|espacios_disponibles)/i.test(q.sql)), false);
+
+  const upsertActivo = sqlEjecutados.find((q) => /INSERT INTO clinicas_servicios/.test(q.sql));
+  assert.ok(upsertActivo);
+  assert.match(upsertActivo.sql, /CASE WHEN clinicas_servicios\.activo THEN clinicas_servicios\.requisitos ELSE NULL END/);
+
+  const desactivarRetirado = sqlEjecutados.find((q) => /SET activo = FALSE/i.test(q.sql));
+  assert.ok(desactivarRetirado);
+  assert.match(desactivarRetirado.sql, /detalle_servicio = NULL/);
+  assert.match(desactivarRetirado.sql, /requisitos = NULL/);
+  assert.match(desactivarRetirado.sql, /costo = NULL/);
+  assert.match(desactivarRetirado.sql, /costo_texto = NULL/);
+
+  sqlEjecutados.length = 0;
+  const rechazada = await resolverSolicitud(pool, "33333333-3333-4333-8333-333333333333", {
+    decision: "rechazar",
+    observaciones: "Adjunta respaldo vigente para retirar el servicio.",
+  });
+  assert.equal(rechazada.status, 200);
+  assert.equal(sqlEjecutados.some((q) => /clinicas_servicios/.test(q.sql)), false);
+  assert.equal(sqlEjecutados.some((q) => /UPDATE clinicas/.test(q.sql)), false);
+});

@@ -28,8 +28,7 @@ import ServicioCentro from './ServicioCentro.jsx';
  * - Teléfono
  * - Horario
  * - Correo electrónico
- * - Servicios
- * - Requisitos
+ * - Servicios (con detalle, requisitos y costo individuales por cada servicio activo)
  * - Fuente
  * - Ubicacion maps
  * - Links relacionados
@@ -290,16 +289,6 @@ export default function DetalleCentro({
                   )}
                 </div>
               </div>
-
-              {/* Requisitos (columna Requisitos del archivo CSV) */}
-              {(!detalles.length || clinica.requisitos) && (
-                <div className="detalle-before-visit">
-                  <h3 className="detalle-before-visit-title">Requisitos generales</h3>
-                  <p className="detalle-before-visit-text">
-                    {clinica.requisitos || 'No especificados'}
-                  </p>
-                </div>
-              )}
             </section>
 
             {/* Right Column: Location Map & Appointment Scheduling */}

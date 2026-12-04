@@ -24,3 +24,27 @@ export function areasDesdeServicios(lista = []) {
   }
   return areas
 }
+
+/**
+ * Alterna la selección de un área de atención conservando en memoria sus datos
+ * editados (detalle, requisitos, costos y cita) por si el usuario vuelve a
+ * marcarla antes de guardar. Al guardar o solicitar revisión, únicamente las
+ * áreas con seleccionado === true se incluyen en la carga enviada.
+ */
+export function alternarSeleccionServicio(serviciosActuales, categoria) {
+  const actual = serviciosActuales?.[categoria] || {
+    seleccionado: false,
+    detalle: '',
+    requisitos: '',
+    costo: '',
+    costo_texto: '',
+    requiere_cita: true,
+  }
+  return {
+    ...serviciosActuales,
+    [categoria]: {
+      ...actual,
+      seleccionado: !actual.seleccionado,
+    },
+  }
+}

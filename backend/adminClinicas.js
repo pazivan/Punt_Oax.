@@ -308,13 +308,25 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
             `INSERT INTO clinicas_servicios (id_clinica, id_servicio, activo)
              VALUES ($1, $2, TRUE)
              ON CONFLICT (id_clinica, id_servicio)
-             DO UPDATE SET activo = TRUE`,
+             DO UPDATE SET
+               detalle_servicio = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.detalle_servicio ELSE NULL END,
+               requisitos = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.requisitos ELSE NULL END,
+               costo = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.costo ELSE NULL END,
+               costo_texto = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.costo_texto ELSE NULL END,
+               requiere_cita = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.requiere_cita ELSE TRUE END,
+               activo = TRUE`,
             [actual.id_clinica, idSrv]
           );
         }
         if (idsActivos.length > 0) {
           await db.query(
-            `UPDATE clinicas_servicios SET activo = FALSE
+            `UPDATE clinicas_servicios
+             SET activo = FALSE,
+                 detalle_servicio = NULL,
+                 requisitos = NULL,
+                 costo = NULL,
+                 costo_texto = NULL,
+                 requiere_cita = TRUE
              WHERE id_clinica = $1 AND NOT (id_servicio = ANY($2::uuid[]))`,
             [actual.id_clinica, idsActivos]
           );

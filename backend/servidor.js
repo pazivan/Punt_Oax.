@@ -444,20 +444,44 @@ async function guardarServicios(client, idClinica, servicios) {
       `INSERT INTO clinicas_servicios (id_clinica, id_servicio, detalle_servicio, requisitos)
        VALUES ($1, $2, $3, $4)
        ON CONFLICT (id_clinica, id_servicio)
-       DO UPDATE SET detalle_servicio = EXCLUDED.detalle_servicio, activo = TRUE,
-         requisitos = CASE WHEN $5::boolean THEN EXCLUDED.requisitos ELSE clinicas_servicios.requisitos END`,
+       DO UPDATE SET
+         detalle_servicio = EXCLUDED.detalle_servicio,
+         requisitos = CASE
+           WHEN $5::boolean THEN EXCLUDED.requisitos
+           WHEN clinicas_servicios.activo THEN clinicas_servicios.requisitos
+           ELSE NULL
+         END,
+         costo = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.costo ELSE NULL END,
+         costo_texto = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.costo_texto ELSE NULL END,
+         requiere_cita = CASE WHEN clinicas_servicios.activo THEN clinicas_servicios.requiere_cita ELSE TRUE END,
+         activo = TRUE`,
        [idClinica, idServicio, servicio.detalle, servicio.requisitos ?? null, Object.hasOwn(servicio, "requisitos")]
     );
   }
   if (idsSeleccionados.length) {
     await client.query(
       `UPDATE clinicas_servicios
-       SET activo = FALSE
+       SET activo = FALSE,
+           detalle_servicio = NULL,
+           requisitos = NULL,
+           costo = NULL,
+           costo_texto = NULL,
+           requiere_cita = TRUE
        WHERE id_clinica = $1 AND NOT (id_servicio = ANY($2::uuid[]))`,
       [idClinica, idsSeleccionados]
     );
   } else {
-    await client.query("UPDATE clinicas_servicios SET activo = FALSE WHERE id_clinica = $1", [idClinica]);
+    await client.query(
+      `UPDATE clinicas_servicios
+       SET activo = FALSE,
+           detalle_servicio = NULL,
+           requisitos = NULL,
+           costo = NULL,
+           costo_texto = NULL,
+           requiere_cita = TRUE
+       WHERE id_clinica = $1`,
+      [idClinica]
+    );
   }
 }
 
@@ -1352,12 +1376,6 @@ app.get("/api/clinicas", autenticarToken, requerirClinicaAprobada({ pool }), asy
           JOIN servicios s ON s.id_servicio = cs.id_servicio
           WHERE cs.id_clinica = c.id_clinica AND cs.activo = TRUE AND s.activo = TRUE
         ), '') AS servicios_texto,
-        COALESCE((
-          SELECT string_agg(DISTINCT BTRIM(cs.requisitos), '; ')
-          FROM clinicas_servicios cs
-          WHERE cs.id_clinica = c.id_clinica AND cs.activo = TRUE
-            AND cs.requisitos IS NOT NULL AND BTRIM(cs.requisitos) <> ''
-        ), '') AS requisitos,
         CASE
           WHEN EXISTS (
             SELECT 1 FROM horarios_atencion h
@@ -1440,12 +1458,6 @@ app.get("/api/clinicas/:id", autenticarToken, requerirClinicaAprobada({ pool }),
               SELECT 1 FROM citas ci WHERE ci.id_espacio = ed.id_espacio AND ci.estado <> 'cancelada'
             )
         ) AS acepta_citas,
-        COALESCE((
-          SELECT string_agg(DISTINCT BTRIM(cs.requisitos), '; ')
-          FROM clinicas_servicios cs
-          WHERE cs.id_clinica = c.id_clinica AND cs.activo = TRUE
-            AND cs.requisitos IS NOT NULL AND BTRIM(cs.requisitos) <> ''
-        ), '') AS requisitos,
         ST_Y(c.ubicacion_geo::geometry) AS latitud,
         ST_X(c.ubicacion_geo::geometry) AS longitud
       FROM clinicas c
@@ -1456,9 +1468,9 @@ app.get("/api/clinicas/:id", autenticarToken, requerirClinicaAprobada({ pool }),
     }
     const [servicios, horarios] = await Promise.all([
       pool.query(`
-        SELECT cs.id_clinica_servicio, s.nombre, s.descripcion, s.categoria,
+        SELECT cs.id_clinica_servicio, s.id_servicio, s.nombre, s.descripcion, s.categoria,
           to_jsonb(cs)->>'detalle_servicio' AS detalle_servicio,
-          cs.costo, cs.requisitos, cs.requiere_cita
+          cs.costo, cs.costo_texto, cs.requisitos, cs.requiere_cita
         FROM clinicas_servicios cs JOIN servicios s ON s.id_servicio = cs.id_servicio
         WHERE cs.id_clinica = $1 AND cs.activo = TRUE AND s.activo = TRUE
         ORDER BY s.nombre
@@ -1472,7 +1484,12 @@ app.get("/api/clinicas/:id", autenticarToken, requerirClinicaAprobada({ pool }),
         ORDER BY dia_semana, hora_apertura
       `, [id]),
     ]);
-    return res.json(fichaPublica({ ...resultado.rows[0], servicios: servicios.rows, horarios: horarios.rows }));
+    return res.json(fichaPublica({
+      ...resultado.rows[0],
+      servicios: servicios.rows,
+      servicios_detallados: servicios.rows,
+      horarios: horarios.rows,
+    }));
   } catch (error) {
     console.error("Error al consultar ficha de clínica:", error.message);
     return res.status(500).json({ error: "No se pudo obtener la ficha del centro" });
