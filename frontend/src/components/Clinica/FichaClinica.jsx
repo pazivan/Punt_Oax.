@@ -30,6 +30,7 @@ import {
   validarFichaCompleta,
   validarFormatoFicha,
 } from '../../utils/validacionFicha'
+import { evaluarCoherenciaUbicacion } from '../../utils/coherenciaUbicacion.mjs'
 import { describirErrorConsulta } from '../../utils/erroresConsulta.js'
 import './FichaClinica.css'
 import EncabezadoClinica from './EncabezadoClinica.jsx'
@@ -437,12 +438,35 @@ export default function FichaClinica({ sesion, onSalir }) {
     setError('')
   }
 
+  const verificacionUbicacion = useMemo(
+    () =>
+      evaluarCoherenciaUbicacion({
+        municipio: form.municipio,
+        municipio_clave: form.municipio_clave,
+        codigo_postal: form.codigo_postal,
+        direccion: form.direccion,
+        latitud: form.ubicacion?.latitud,
+        longitud: form.ubicacion?.longitud,
+        ubicacion_confirmada: Boolean(form.ubicacion?.confirmada),
+      }),
+    [form.municipio, form.municipio_clave, form.codigo_postal, form.direccion, form.ubicacion]
+  )
+
   const confirmarUbicacion = ({ latitud, longitud }) => {
     const coordenadas = validarCoordenadas(latitud, longitud)
     if (coordenadas.error) {
       setErrores((actual) => ({ ...actual, ubicacion: coordenadas.error }))
       return
     }
+    const coherencia = evaluarCoherenciaUbicacion({
+      municipio: form.municipio,
+      municipio_clave: form.municipio_clave,
+      codigo_postal: form.codigo_postal,
+      direccion: form.direccion,
+      latitud: coordenadas.latitud,
+      longitud: coordenadas.longitud,
+      ubicacion_confirmada: true,
+    })
     setForm((actual) => ({
       ...actual,
       ubicacion: {
@@ -451,6 +475,11 @@ export default function FichaClinica({ sesion, onSalir }) {
         confirmada: true,
       },
     }))
+    if (coherencia.errores.ubicacion) {
+      setErrores((actual) => ({ ...actual, ubicacion: coherencia.errores.ubicacion }))
+      setMensaje('')
+      return
+    }
     limpiarError('ubicacion')
     setMensaje('Ubicación confirmada. Guarda el borrador para conservarla.')
   }
@@ -867,6 +896,7 @@ export default function FichaClinica({ sesion, onSalir }) {
                     longitud={form.ubicacion?.longitud}
                     confirmada={form.ubicacion?.confirmada === true}
                     error={errores.ubicacion || ''}
+                    verificacion={verificacionUbicacion}
                     deshabilitado={guardando || postulando}
                     onConfirmar={confirmarUbicacion}
                     onCorregir={corregirUbicacion}

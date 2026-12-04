@@ -1,0 +1,506 @@
+{
+  "fuente": "Marco Geoestadístico INEGI (entidad 20 Oaxaca) y Catálogo Nacional de Códigos Postales SEPOMEX",
+  "estado": {
+    "cve_ent": "20",
+    "nombre": "Oaxaca",
+    "cp_min": 68000,
+    "cp_max": 71999,
+    "bbox": {
+      "lat_min": 15.58,
+      "lat_max": 18.70,
+      "lng_min": -98.60,
+      "lng_max": -93.82
+    },
+    "poligono_aproximado": [
+      [-98.58, 16.22],
+      [-98.55, 16.55],
+      [-98.35, 17.55],
+      [-98.18, 18.08],
+      [-97.70, 18.32],
+      [-97.30, 18.42],
+      [-96.75, 18.52],
+      [-96.35, 18.68],
+      [-95.85, 18.40],
+      [-95.25, 17.75],
+      [-94.68, 17.35],
+      [-93.84, 17.18],
+      [-93.86, 16.20],
+      [-94.10, 15.95],
+      [-95.15, 16.05],
+      [-96.15, 15.62],
+      [-97.10, 15.72],
+      [-98.05, 15.98],
+      [-98.58, 16.22]
+    ]
+  },
+  "municipios": {
+    "20067": {
+      "nombre": "Oaxaca de Juárez",
+      "lat": 17.0689,
+      "lng": -96.7236,
+      "radio_km": 18,
+      "radio_nucleo_km": 2.2,
+      "cp_rangos": [[68000, 68299], [71250, 71259]],
+      "cp_exclusivos": [[68000, 68099]]
+    },
+    "20079": {
+      "nombre": "Salina Cruz",
+      "lat": 16.1825,
+      "lng": -95.1958,
+      "radio_km": 24,
+      "radio_nucleo_km": 5,
+      "cp_rangos": [[70600, 70699]],
+      "cp_exclusivos": [[70600, 70699]]
+    },
+    "20043": {
+      "nombre": "Heroica Ciudad de Juchitán de Zaragoza",
+      "lat": 16.4361,
+      "lng": -95.0198,
+      "radio_km": 32,
+      "radio_nucleo_km": 5,
+      "cp_rangos": [[70000, 70109]],
+      "cp_exclusivos": [[70000, 70099]]
+    },
+    "20184": {
+      "nombre": "San Juan Bautista Tuxtepec",
+      "lat": 18.0858,
+      "lng": -96.1244,
+      "radio_km": 35,
+      "radio_nucleo_km": 5,
+      "cp_rangos": [[68300, 68399], [68460, 68469]],
+      "cp_exclusivos": [[68300, 68389]]
+    },
+    "20039": {
+      "nombre": "Heroica Ciudad de Huajuapan de León",
+      "lat": 17.8075,
+      "lng": -97.7764,
+      "radio_km": 28,
+      "radio_nucleo_km": 4.5,
+      "cp_rangos": [[69000, 69049]],
+      "cp_exclusivos": [[69000, 69019]]
+    },
+    "20385": {
+      "nombre": "Santa Cruz Xoxocotlán",
+      "lat": 17.0260,
+      "lng": -96.7495,
+      "radio_km": 16,
+      "radio_nucleo_km": 2.0,
+      "cp_rangos": [[71230, 71249], [68130, 68169]],
+      "cp_exclusivos": [[71230, 71239]]
+    },
+    "20390": {
+      "nombre": "Santa Lucía del Camino",
+      "lat": 17.0630,
+      "lng": -96.6960,
+      "radio_km": 12,
+      "radio_nucleo_km": 1.5,
+      "cp_rangos": [[71220, 71229], [68050, 68109]],
+      "cp_exclusivos": [[71220, 71229]]
+    },
+    "20157": {
+      "nombre": "San Jacinto Amilpas",
+      "lat": 17.1025,
+      "lng": -96.7620,
+      "radio_km": 12,
+      "radio_nucleo_km": 1.5,
+      "cp_rangos": [[68285, 68289], [68260, 68279]],
+      "cp_exclusivos": []
+    },
+    "20107": {
+      "nombre": "San Antonio de la Cal",
+      "lat": 17.0285,
+      "lng": -96.6980,
+      "radio_km": 12,
+      "radio_nucleo_km": 1.5,
+      "cp_rangos": [[71236, 71249], [68140, 68169]],
+      "cp_exclusivos": []
+    },
+    "20087": {
+      "nombre": "San Agustín Yatareni",
+      "lat": 17.0660,
+      "lng": -96.6740,
+      "radio_km": 12,
+      "radio_nucleo_km": 1.2,
+      "cp_rangos": [[68290, 68299], [71220, 71229]],
+      "cp_exclusivos": []
+    },
+    "20091": {
+      "nombre": "San Andrés Huayápam",
+      "lat": 17.1010,
+      "lng": -96.6660,
+      "radio_km": 14,
+      "radio_nucleo_km": 1.5,
+      "cp_rangos": [[68287, 68299]],
+      "cp_exclusivos": []
+    },
+    "20350": {
+      "nombre": "San Sebastián Tutla",
+      "lat": 17.0580,
+      "lng": -96.6730,
+      "radio_km": 12,
+      "radio_nucleo_km": 1.5,
+      "cp_rangos": [[71320, 71329], [71220, 71229]],
+      "cp_exclusivos": []
+    },
+    "20375": {
+      "nombre": "Santa Cruz Amilpas",
+      "lat": 17.0585,
+      "lng": -96.6835,
+      "radio_km": 10,
+      "radio_nucleo_km": 1.2,
+      "cp_rangos": [[71226, 71229], [71220, 71229]],
+      "cp_exclusivos": []
+    },
+    "20174": {
+      "nombre": "Ánimas Trujano",
+      "lat": 16.9880,
+      "lng": -96.7160,
+      "radio_km": 12,
+      "radio_nucleo_km": 1.5,
+      "cp_rangos": [[71244, 71259]],
+      "cp_exclusivos": []
+    },
+    "20399": {
+      "nombre": "Santa María Atzompa",
+      "lat": 17.0990,
+      "lng": -96.7790,
+      "radio_km": 14,
+      "radio_nucleo_km": 1.8,
+      "cp_rangos": [[71220, 71229], [68260, 68289], [71215, 71225]],
+      "cp_exclusivos": []
+    },
+    "20023": {
+      "nombre": "Cuilápam de Guerrero",
+      "lat": 16.9925,
+      "lng": -96.7790,
+      "radio_km": 16,
+      "radio_nucleo_km": 2.0,
+      "cp_rangos": [[71240, 71249], [71400, 71409]],
+      "cp_exclusivos": []
+    },
+    "20409": {
+      "nombre": "Santa María del Tule",
+      "lat": 17.0465,
+      "lng": -96.6360,
+      "radio_km": 12,
+      "radio_nucleo_km": 1.5,
+      "cp_rangos": [[68297, 68299], [70400, 70409]],
+      "cp_exclusivos": []
+    },
+    "20227": {
+      "nombre": "San Lorenzo Cacaotepec",
+      "lat": 17.1275,
+      "lng": -96.8015,
+      "radio_km": 14,
+      "radio_nucleo_km": 1.8,
+      "cp_rangos": [[68263, 68269]],
+      "cp_exclusivos": []
+    },
+    "20293": {
+      "nombre": "San Pablo Etla",
+      "lat": 17.1440,
+      "lng": -96.7570,
+      "radio_km": 16,
+      "radio_nucleo_km": 1.8,
+      "cp_rangos": [[68258, 68269], [68200, 68259]],
+      "cp_exclusivos": []
+    },
+    "20338": {
+      "nombre": "Villa de Etla",
+      "lat": 17.2060,
+      "lng": -96.7985,
+      "radio_km": 15,
+      "radio_nucleo_km": 2.0,
+      "cp_rangos": [[68200, 68219]],
+      "cp_exclusivos": []
+    },
+    "20553": {
+      "nombre": "Tlalixtac de Cabrera",
+      "lat": 17.0610,
+      "lng": -96.6504,
+      "radio_km": 16,
+      "radio_nucleo_km": 2.0,
+      "cp_rangos": [[68270, 68279]],
+      "cp_exclusivos": [[68270, 68273]]
+    },
+    "20115": {
+      "nombre": "San Bartolo Coyotepec",
+      "lat": 16.9560,
+      "lng": -96.7065,
+      "radio_km": 15,
+      "radio_nucleo_km": 2.0,
+      "cp_rangos": [[71256, 71259], [71250, 71299]],
+      "cp_exclusivos": [[71256, 71256]]
+    },
+    "20565": {
+      "nombre": "Villa de Zaachila",
+      "lat": 16.9505,
+      "lng": -96.7495,
+      "radio_km": 18,
+      "radio_nucleo_km": 2.2,
+      "cp_rangos": [[71250, 71319]],
+      "cp_exclusivos": [[71310, 71315]]
+    },
+    "20551": {
+      "nombre": "Tlacolula de Matamoros",
+      "lat": 16.9545,
+      "lng": -96.4760,
+      "radio_km": 25,
+      "radio_nucleo_km": 3.0,
+      "cp_rangos": [[70400, 70429]],
+      "cp_exclusivos": [[70400, 70409]]
+    },
+    "20570": {
+      "nombre": "Zimatlán de Álvarez",
+      "lat": 16.8705,
+      "lng": -96.7845,
+      "radio_km": 28,
+      "radio_nucleo_km": 3.0,
+      "cp_rangos": [[71200, 71219]],
+      "cp_exclusivos": [[71200, 71205]]
+    },
+    "20068": {
+      "nombre": "Ocotlán de Morelos",
+      "lat": 16.7915,
+      "lng": -96.6745,
+      "radio_km": 22,
+      "radio_nucleo_km": 3.0,
+      "cp_rangos": [[71510, 71529]],
+      "cp_exclusivos": [[71510, 71516]]
+    },
+    "20028": {
+      "nombre": "Heroica Ciudad de Ejutla de Crespo",
+      "lat": 16.5635,
+      "lng": -96.7310,
+      "radio_km": 28,
+      "radio_nucleo_km": 3.0,
+      "cp_rangos": [[71500, 71509]],
+      "cp_exclusivos": [[71500, 71507]]
+    },
+    "20059": {
+      "nombre": "Heroica Ciudad de Miahuatlán de Porfirio Díaz",
+      "lat": 16.3265,
+      "lng": -96.5955,
+      "radio_km": 30,
+      "radio_nucleo_km": 4.0,
+      "cp_rangos": [[70800, 70829]],
+      "cp_exclusivos": [[70800, 70809]]
+    },
+    "20397": {
+      "nombre": "Heroica Ciudad de Tlaxiaco",
+      "lat": 17.2685,
+      "lng": -97.6805,
+      "radio_km": 30,
+      "radio_nucleo_km": 4.0,
+      "cp_rangos": [[69800, 69839]],
+      "cp_exclusivos": [[69800, 69809]]
+    },
+    "20006": {
+      "nombre": "Asunción Nochixtlán",
+      "lat": 17.4575,
+      "lng": -97.2260,
+      "radio_km": 28,
+      "radio_nucleo_km": 3.5,
+      "cp_rangos": [[69600, 69629]],
+      "cp_exclusivos": [[69600, 69605]]
+    },
+    "20277": {
+      "nombre": "Villa Sola de Vega",
+      "lat": 16.5160,
+      "lng": -96.9775,
+      "radio_km": 38,
+      "radio_nucleo_km": 3.0,
+      "cp_rangos": [[71400, 71429]],
+      "cp_exclusivos": [[71400, 71415]]
+    },
+    "20482": {
+      "nombre": "Santiago Pinotepa Nacional",
+      "lat": 16.3415,
+      "lng": -98.0535,
+      "radio_km": 36,
+      "radio_nucleo_km": 4.5,
+      "cp_rangos": [[71600, 71649]],
+      "cp_exclusivos": [[71600, 71609]]
+    },
+    "20334": {
+      "nombre": "Villa de Tututepec",
+      "lat": 16.1290,
+      "lng": -97.6095,
+      "radio_km": 42,
+      "radio_nucleo_km": 3.5,
+      "cp_rangos": [[71800, 71839], [71980, 71989]],
+      "cp_exclusivos": [[71800, 71809]]
+    },
+    "20318": {
+      "nombre": "San Pedro Mixtepec",
+      "lat": 15.8720,
+      "lng": -97.0770,
+      "radio_km": 32,
+      "radio_nucleo_km": 3.5,
+      "cp_rangos": [[71980, 71989]],
+      "cp_exclusivos": []
+    },
+    "20401": {
+      "nombre": "Santa María Colotepec",
+      "lat": 15.8440,
+      "lng": -96.9420,
+      "radio_km": 32,
+      "radio_nucleo_km": 3.0,
+      "cp_rangos": [[70934, 70939], [71980, 71999]],
+      "cp_exclusivos": []
+    },
+    "20324": {
+      "nombre": "San Pedro Pochutla",
+      "lat": 15.7455,
+      "lng": -96.4665,
+      "radio_km": 30,
+      "radio_nucleo_km": 3.5,
+      "cp_rangos": [[70900, 70929]],
+      "cp_exclusivos": [[70900, 70909]]
+    },
+    "20413": {
+      "nombre": "Santa María Huatulco",
+      "lat": 15.8340,
+      "lng": -96.3220,
+      "radio_km": 35,
+      "radio_nucleo_km": 4.0,
+      "cp_rangos": [[70980, 70999]],
+      "cp_exclusivos": [[70980, 70989]]
+    },
+    "20515": {
+      "nombre": "Santo Domingo Tehuantepec",
+      "lat": 16.3245,
+      "lng": -95.2410,
+      "radio_km": 36,
+      "radio_nucleo_km": 4.0,
+      "cp_rangos": [[70760, 70799]],
+      "cp_exclusivos": [[70760, 70769]]
+    },
+    "20014": {
+      "nombre": "Ciudad Ixtepec",
+      "lat": 16.5615,
+      "lng": -95.0965,
+      "radio_km": 22,
+      "radio_nucleo_km": 3.5,
+      "cp_rangos": [[70110, 70119]],
+      "cp_exclusivos": [[70110, 70115]]
+    },
+    "20030": {
+      "nombre": "El Espinal",
+      "lat": 16.4865,
+      "lng": -95.0430,
+      "radio_km": 15,
+      "radio_nucleo_km": 2.0,
+      "cp_rangos": [[70120, 70129]],
+      "cp_exclusivos": [[70120, 70125]]
+    },
+    "20005": {
+      "nombre": "Asunción Ixtaltepec",
+      "lat": 16.5035,
+      "lng": -95.0610,
+      "radio_km": 28,
+      "radio_nucleo_km": 2.5,
+      "cp_rangos": [[70140, 70159]],
+      "cp_exclusivos": [[70140, 70145]]
+    },
+    "20124": {
+      "nombre": "Heroica Villa de San Blas Atempa",
+      "lat": 16.3270,
+      "lng": -95.2245,
+      "radio_km": 22,
+      "radio_nucleo_km": 2.0,
+      "cp_rangos": [[70780, 70799], [70760, 70799]],
+      "cp_exclusivos": []
+    },
+    "20557": {
+      "nombre": "Unión Hidalgo",
+      "lat": 16.4745,
+      "lng": -94.8310,
+      "radio_km": 20,
+      "radio_nucleo_km": 3.0,
+      "cp_rangos": [[70150, 70169]],
+      "cp_exclusivos": [[70160, 70165]]
+    },
+    "20327": {
+      "nombre": "San Pedro Tapanatepec",
+      "lat": 16.3708,
+      "lng": -94.1914,
+      "radio_km": 34,
+      "radio_nucleo_km": 3.5,
+      "cp_rangos": [[70180, 70199]],
+      "cp_exclusivos": [[70180, 70185]]
+    },
+    "20057": {
+      "nombre": "Matías Romero Avendaño",
+      "lat": 16.8790,
+      "lng": -95.0395,
+      "radio_km": 40,
+      "radio_nucleo_km": 4.0,
+      "cp_rangos": [[70300, 70359]],
+      "cp_exclusivos": [[70300, 70309]]
+    },
+    "20044": {
+      "nombre": "Loma Bonita",
+      "lat": 18.1085,
+      "lng": -95.8790,
+      "radio_km": 28,
+      "radio_nucleo_km": 3.5,
+      "cp_rangos": [[68400, 68429]],
+      "cp_exclusivos": [[68400, 68409]]
+    },
+    "20002": {
+      "nombre": "Acatlán de Pérez Figueroa",
+      "lat": 18.5385,
+      "lng": -96.6055,
+      "radio_km": 32,
+      "radio_nucleo_km": 3.5,
+      "cp_rangos": [[68410, 68459]],
+      "cp_exclusivos": [[68420, 68429]]
+    },
+    "20041": {
+      "nombre": "Huautla de Jiménez",
+      "lat": 18.1310,
+      "lng": -96.8430,
+      "radio_km": 22,
+      "radio_nucleo_km": 3.0,
+      "cp_rangos": [[68500, 68539]],
+      "cp_exclusivos": [[68500, 68506]]
+    },
+    "20545": {
+      "nombre": "Teotitlán de Flores Magón",
+      "lat": 18.1325,
+      "lng": -97.0725,
+      "radio_km": 22,
+      "radio_nucleo_km": 3.0,
+      "cp_rangos": [[68540, 68559]],
+      "cp_exclusivos": [[68540, 68545]]
+    },
+    "20042": {
+      "nombre": "Ixtlán de Juárez",
+      "lat": 17.3310,
+      "lng": -96.4870,
+      "radio_km": 32,
+      "radio_nucleo_km": 3.0,
+      "cp_rangos": [[68725, 68749]],
+      "cp_exclusivos": [[68725, 68729]]
+    },
+    "20073": {
+      "nombre": "Putla Villa de Guerrero",
+      "lat": 17.0265,
+      "lng": -97.9290,
+      "radio_km": 32,
+      "radio_nucleo_km": 3.5,
+      "cp_rangos": [[71000, 71049]],
+      "cp_exclusivos": [[71000, 71009]]
+    },
+    "20031": {
+      "nombre": "Tamazulápam del Espíritu Santo",
+      "lat": 17.0560,
+      "lng": -96.0645,
+      "radio_km": 24,
+      "radio_nucleo_km": 2.5,
+      "cp_rangos": [[70280, 70299]],
+      "cp_exclusivos": []
+    }
+  }
+}

@@ -40,6 +40,7 @@ import { DIAS, coordenadas } from '../../utils/centros.js'
 import { ZONA_HORARIA, filtrarCitas } from '../../utils/citasClinica'
 import { compararFichaConFormulario } from '../../utils/comparacionFicha'
 import { validarCoordenadas, validarHorarios } from '../../utils/validacionFicha'
+import { evaluarCoherenciaUbicacion } from '../../utils/coherenciaUbicacion.mjs'
 import { validarEmail, validarTelefono } from '../../utils/validaciones'
 import { describirErrorConsulta } from '../../utils/erroresConsulta.js'
 import '../../styles/Inicio.css'
@@ -407,12 +408,35 @@ export default function PanelClinica({ sesion, onSalir }) {
     setMensaje('')
   }
 
+  const verificacionUbicacion = useMemo(
+    () =>
+      evaluarCoherenciaUbicacion({
+        municipio: form.municipio,
+        municipio_clave: form.municipio_clave,
+        codigo_postal: form.codigo_postal,
+        direccion: form.direccion,
+        latitud: form.ubicacion?.latitud,
+        longitud: form.ubicacion?.longitud,
+        ubicacion_confirmada: Boolean(form.ubicacion?.confirmada),
+      }),
+    [form.municipio, form.municipio_clave, form.codigo_postal, form.direccion, form.ubicacion]
+  )
+
   const confirmarUbicacion = ({ latitud, longitud }) => {
     const coords = validarCoordenadas(latitud, longitud)
     if (coords.error) {
       setErrorUbicacion(coords.error)
       return
     }
+    const coherencia = evaluarCoherenciaUbicacion({
+      municipio: form.municipio,
+      municipio_clave: form.municipio_clave,
+      codigo_postal: form.codigo_postal,
+      direccion: form.direccion,
+      latitud: coords.latitud,
+      longitud: coords.longitud,
+      ubicacion_confirmada: true,
+    })
     setForm((actual) => ({
       ...actual,
       ubicacion: {
@@ -421,7 +445,7 @@ export default function PanelClinica({ sesion, onSalir }) {
         confirmada: true,
       },
     }))
-    setErrorUbicacion('')
+    setErrorUbicacion(coherencia.errores.ubicacion || '')
     setMensaje('')
   }
 
@@ -454,6 +478,20 @@ export default function PanelClinica({ sesion, onSalir }) {
     }
     if (form.codigo_postal.trim() && !/^\d{5}$/.test(form.codigo_postal.trim())) {
       setError('El código postal debe tener 5 dígitos.')
+      return
+    }
+    const coherencia = evaluarCoherenciaUbicacion({
+      municipio: form.municipio,
+      municipio_clave: form.municipio_clave,
+      codigo_postal: form.codigo_postal,
+      direccion: form.direccion,
+      latitud: form.ubicacion?.latitud,
+      longitud: form.ubicacion?.longitud,
+      ubicacion_confirmada: Boolean(form.ubicacion?.confirmada),
+    })
+    if (!coherencia.coherente) {
+      if (coherencia.errores.ubicacion) setErrorUbicacion(coherencia.errores.ubicacion)
+      setError(Object.values(coherencia.errores)[0])
       return
     }
     const areasSeleccionadasIds = Object.entries(form.servicios)
@@ -1254,6 +1292,7 @@ export default function PanelClinica({ sesion, onSalir }) {
                       longitud={form.ubicacion?.longitud}
                       confirmada={form.ubicacion?.confirmada === true}
                       error={errorUbicacion}
+                      verificacion={verificacionUbicacion}
                       deshabilitado={guardando || enviandoSolicitud || haySolicitudPendiente}
                       onConfirmar={confirmarUbicacion}
                       onCorregir={corregirUbicacion}

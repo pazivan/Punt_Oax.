@@ -663,6 +663,26 @@
   font-variant-numeric: tabular-nums;
 }
 
+.ficha-mapa-aviso {
+  margin: 10px 0 0;
+  padding: 9px 12px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+
+.ficha-mapa-aviso.is-completo {
+  background: #E8F4EE;
+  border: 1px solid #B7DEC9;
+  color: #124A35;
+}
+
+.ficha-mapa-aviso.is-parcial {
+  background: #FDF7E8;
+  border: 1px solid #EBD39A;
+  color: #6B4D10;
+}
+
 .ficha-mapa-acciones {
   display: flex;
   align-items: center;
