@@ -61,7 +61,16 @@ app.use(cors());
 app.use(express.json());
 app.get("/api/municipios", (_req, res) => res.json({ ...fuenteMunicipios, municipios }));
 const { enviarDesafio, proveedor: proveedorCorreo, limiteIp: limiteCorreo } = registrarRutasCorreo(app, { pool, hashearPassword, validarPassword });
-registrarRutasGoogle(app, { pool, crearSesionActiva, verificarPassword, limiteIp: limiteCorreo });
+registrarRutasGoogle(app, {
+  pool,
+  crearSesionActiva,
+  verificarPassword,
+  hashearPassword,
+  validarPassword,
+  autenticarToken,
+  requerirRol,
+  limiteIp: limiteCorreo,
+});
 // Registrar las rutas estáticas de la agenda antes de /api/clinicas/:id.
 registrarRutasAgendaClinica(app, { pool, autenticarToken, requerirRol });
 // Centros cercanos (Sprint 8 · #94 y #95). Debe ir antes de /api/clinicas/:id.
@@ -1591,7 +1600,7 @@ app.post("/api/auth/login-usuario", async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      "SELECT id_usuario, correo, password_hash, nombre, apellidos, telefono, correo_verificado_en, version_sesion, activo FROM usuarios WHERE correo = LOWER(TRIM($1))",
+      "SELECT id_usuario, correo, password_hash, nombre, apellidos, telefono, correo_verificado_en, version_sesion, activo, (google_sub IS NOT NULL) AS tiene_google FROM usuarios WHERE correo = LOWER(TRIM($1))",
       [correo]
     );
 
@@ -1628,6 +1637,8 @@ app.post("/api/auth/login-usuario", async (req, res) => {
         correo: usuario.correo,
         telefono: usuario.telefono || null,
         rol: "usuario",
+        tiene_password: true,
+        tiene_google: Boolean(usuario.tiene_google),
       },
     });
   } catch (error) {
@@ -1784,6 +1795,13 @@ app.patch("/api/auth/cambiar-password", autenticarToken, async (req, res) => {
       [req.usuario.id]
     );
     if (!rows[0]) return res.status(403).json({ error: "Sesión inválida." });
+
+    if (!rows[0].password_hash) {
+      return res.status(409).json({
+        codigo: "SIN_PASSWORD_LOCAL",
+        error: "Tu cuenta inició con Google y aún no tiene contraseña local. Usa Establecer contraseña en Mi perfil.",
+      });
+    }
 
     if (!await verificarPassword(passwordActual, rows[0].password_hash)) {
       return res.status(401).json({ error: "La contraseña actual no es correcta." });

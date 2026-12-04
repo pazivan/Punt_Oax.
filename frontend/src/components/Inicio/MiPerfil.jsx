@@ -22,11 +22,14 @@ import {
   actualizarPerfilUsuario,
   consultarCitasUsuario,
   consultarMiFicha,
+  consultarPerfil,
   consultarPerfilClinica,
+  establecerPasswordGoogle,
+  marcarPasswordEstablecidaLocal,
 } from '../../api/auth.js';
+import { ReautenticarGoogle } from '../Auth/GoogleAuth.jsx';
 import {
-  PASSWORD_MAX_BYTES,
-  PASSWORD_MIN,
+  PASSWORD_REQUISITOS,
   validarPassword,
   validarTelefono,
   normalizarTelefono,
@@ -94,6 +97,38 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
   const [guardandoPassword, setGuardandoPassword] = useState(false);
   const [mensajePassword, setMensajePassword] = useState('');
   const [errorPassword, setErrorPassword] = useState('');
+  const [passwordEstablecida, setPasswordEstablecida] = useState(false);
+  const [credencialesRemotas, setCredencialesRemotas] = useState(null);
+  const [mostrarWidgetGoogle, setMostrarWidgetGoogle] = useState(false);
+  const [reauthGoogle, setReauthGoogle] = useState(null);
+
+  const tieneGoogleCuenta =
+    credencialesRemotas?.tiene_google ??
+    perfil?.tiene_google ??
+    sesion?.cuenta?.tiene_google ??
+    false;
+  const tienePasswordCuenta =
+    passwordEstablecida ||
+    (credencialesRemotas?.tiene_password ??
+      perfil?.tiene_password ??
+      sesion?.cuenta?.tiene_password ??
+      true);
+
+  const esGoogleSinPassword =
+    !esClinica &&
+    (perfil?.rol === 'usuario' || sesion?.tipo === 'usuario') &&
+    tieneGoogleCuenta === true &&
+    tienePasswordCuenta === false;
+
+  useEffect(() => {
+    if (!reauthGoogle?.credential) return undefined;
+    const temporizador = setTimeout(() => {
+      setReauthGoogle(null);
+      setMostrarWidgetGoogle(false);
+      setErrorPassword('La verificación reciente con Google expiró por tiempo. Vuelve a confirmar tu identidad.');
+    }, 270000);
+    return () => clearTimeout(temporizador);
+  }, [reauthGoogle]);
 
   // Resumen de citas del usuario (y perfil/ficha verificados si es clínica)
   const [citas, setCitas] = useState([]);
@@ -140,6 +175,16 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
         activo = false;
       };
     }
+
+    consultarPerfil({ segundoPlano: true })
+      .then((datos) => {
+        if (!activo || !datos?.usuarioAutenticado) return;
+        setCredencialesRemotas({
+          tiene_google: datos.usuarioAutenticado.tiene_google,
+          tiene_password: datos.usuarioAutenticado.tiene_password,
+        });
+      })
+      .catch(() => {});
 
     consultarCitasUsuario()
       .then((res) => {
@@ -193,9 +238,7 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
       correoCuenta ||
       'Mi perfil');
 
-  const cumpleMinimoNueva = passwordNueva.length >= PASSWORD_MIN;
-  const cumpleMaximoBytes =
-    new TextEncoder().encode(passwordNueva).length <= PASSWORD_MAX_BYTES;
+  const cumplePoliticaNueva = validarPassword(passwordNueva);
   const esDiferenteActual =
     Boolean(passwordNueva) && passwordNueva !== passwordActual;
   const coincideConfirmacion =
@@ -283,19 +326,17 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
     setMensajePassword('');
     setErrorPassword('');
 
-    if (!passwordActual) {
+    if (!esGoogleSinPassword && !passwordActual) {
       setErrorPassword('Ingresa tu contraseña actual para continuar.');
       return;
     }
 
     if (!validarPassword(passwordNueva)) {
-      setErrorPassword(
-        `La nueva contraseña debe tener al menos ${PASSWORD_MIN} caracteres y no exceder ${PASSWORD_MAX_BYTES} bytes.`
-      );
+      setErrorPassword(PASSWORD_REQUISITOS);
       return;
     }
 
-    if (passwordNueva === passwordActual) {
+    if (!esGoogleSinPassword && passwordNueva === passwordActual) {
       setErrorPassword(
         'La nueva contraseña debe ser diferente a tu contraseña actual.'
       );
@@ -307,8 +348,34 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
       return;
     }
 
+    if (esGoogleSinPassword && !reauthGoogle?.credential) {
+      setErrorPassword('Verifica tu identidad con Google antes de establecer tu contraseña.');
+      return;
+    }
+
     setGuardandoPassword(true);
     try {
+      if (esGoogleSinPassword) {
+        const datos = await establecerPasswordGoogle({
+          ...reauthGoogle,
+          passwordNueva,
+          passwordConfirmacion,
+        });
+        marcarPasswordEstablecidaLocal();
+        setPasswordEstablecida(true);
+        setCredencialesRemotas((prev) => ({ ...(prev || {}), tiene_password: true, tiene_google: true }));
+        setReauthGoogle(null);
+        setMostrarWidgetGoogle(false);
+        setPasswordActual('');
+        setPasswordNueva('');
+        setPasswordConfirmacion('');
+        setMensajePassword(
+          datos?.mensaje ||
+            'Contraseña establecida correctamente. Ya puedes iniciar sesión con tu correo y contraseña o con Google.'
+        );
+        return;
+      }
+
       const token = sesion?.token;
       const respuesta = await fetch('/api/auth/cambiar-password', {
         method: 'PATCH',
@@ -335,8 +402,16 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
             'No se pudo actualizar la contraseña. Verifica tu contraseña actual.'
         );
       }
-    } catch {
-      setErrorPassword('No se pudo conectar con el servidor. Inténtalo de nuevo.');
+    } catch (err) {
+      if (esGoogleSinPassword) {
+        if (!['PASSWORD_REQUERIDO', 'PASSWORD_INVALIDO', 'PASSWORD_NO_COINCIDE'].includes(err?.codigo)) {
+          setReauthGoogle(null);
+          setMostrarWidgetGoogle(false);
+        }
+        setErrorPassword(err?.message || 'No se pudo establecer la contraseña.');
+      } else {
+        setErrorPassword('No se pudo conectar con el servidor. Inténtalo de nuevo.');
+      }
     } finally {
       setGuardandoPassword(false);
     }
@@ -810,10 +885,12 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                   </div>
                   <div>
                     <h2 id="perfil-password-heading" className="perfil-card-title">
-                      Cambiar contraseña
+                      {esGoogleSinPassword ? 'Establecer contraseña' : 'Cambiar contraseña'}
                     </h2>
                     <p className="perfil-card-desc">
-                      Actualiza tu contraseña periódicamente para mantener segura tu cuenta.
+                      {esGoogleSinPassword
+                        ? 'Tu cuenta se creó con Google. Establece una contraseña para iniciar sesión también con tu correo, conservando tus citas y datos.'
+                        : 'Actualiza tu contraseña periódicamente para mantener segura tu cuenta.'}
                     </p>
                   </div>
                 </div>
@@ -835,43 +912,85 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                 )}
 
                 <form className="perfil-form" onSubmit={manejarCambioPassword} noValidate>
-                  <div className="agendar-field-group">
-                    <label htmlFor="perfil-pass-actual" className="agendar-label">
-                      Contraseña actual <span className="agendar-required">*</span>
-                    </label>
-                    <div className="perfil-password-wrap">
-                      <input
-                        id="perfil-pass-actual"
-                        type={mostrarActual ? 'text' : 'password'}
-                        className="agendar-input perfil-password-input"
-                        placeholder="Ingresa tu contraseña actual"
-                        autoComplete="current-password"
-                        value={passwordActual}
-                        onChange={(e) => {
-                          setPasswordActual(e.target.value);
-                          if (errorPassword) setErrorPassword('');
-                          if (mensajePassword) setMensajePassword('');
-                        }}
-                        required
-                      />
-                      <button
-                        type="button"
-                        className="perfil-password-toggle"
-                        onClick={() => setMostrarActual((v) => !v)}
-                        aria-label={
-                          mostrarActual
-                            ? 'Ocultar contraseña actual'
-                            : 'Mostrar contraseña actual'
-                        }
-                      >
-                        {mostrarActual ? (
-                          <EyeOff size={16} color="#414845" />
-                        ) : (
-                          <Eye size={16} color="#414845" />
-                        )}
-                      </button>
+                  {esGoogleSinPassword ? (
+                    <div className="agendar-field-group">
+                      <span className="agendar-label">
+                        Verificación reciente con Google <span className="agendar-required">*</span>
+                      </span>
+                      {reauthGoogle?.credential ? (
+                        <div className="agendar-Step-success-banner" role="status">
+                          <CheckCircle2 size={18} color="#001D14" aria-hidden="true" />
+                          <div className="agendar-step-success-texts">
+                            <span className="agendar-step-success-meta">
+                              Identidad con Google verificada. Ya puedes guardar tu contraseña.
+                            </span>
+                          </div>
+                        </div>
+                      ) : mostrarWidgetGoogle ? (
+                        <ReautenticarGoogle
+                          correo={correoCuenta}
+                          disabled={guardandoPassword}
+                          onVerificado={(datosReauth) => {
+                            setReauthGoogle(datosReauth);
+                            setErrorPassword('');
+                          }}
+                          onError={(msg) => setErrorPassword(msg)}
+                        />
+                      ) : (
+                        <div>
+                          <button
+                            type="button"
+                            className="panel-clinica-back-shortcut"
+                            disabled={guardandoPassword}
+                            onClick={() => {
+                              setErrorPassword('');
+                              setMostrarWidgetGoogle(true);
+                            }}
+                          >
+                            <span>Verificar identidad con Google</span>
+                          </button>
+                        </div>
+                      )}
                     </div>
-                  </div>
+                  ) : (
+                    <div className="agendar-field-group">
+                      <label htmlFor="perfil-pass-actual" className="agendar-label">
+                        Contraseña actual <span className="agendar-required">*</span>
+                      </label>
+                      <div className="perfil-password-wrap">
+                        <input
+                          id="perfil-pass-actual"
+                          type={mostrarActual ? 'text' : 'password'}
+                          className="agendar-input perfil-password-input"
+                          placeholder="Ingresa tu contraseña actual"
+                          autoComplete="current-password"
+                          value={passwordActual}
+                          onChange={(e) => {
+                            setPasswordActual(e.target.value);
+                            if (errorPassword) setErrorPassword('');
+                            if (mensajePassword) setMensajePassword('');
+                          }}
+                          required
+                        />
+                        <button
+                          type="button"
+                          className="perfil-password-toggle"
+                          onClick={() => setMostrarActual((v) => !v)}
+                          aria-label={
+                            mostrarActual
+                              ? 'Ocultar contraseña actual'
+                              : 'Mostrar contraseña actual'
+                          }
+                        >
+                          {mostrarActual ? (
+                            <EyeOff size={16} color="#414845" />
+                          ) : (
+                            <Eye size={16} color="#414845" />
+                          )}
+                        </button>
+                      </div>
+                    </div>
+                  )}
 
                   <div className="agendar-form-row">
                     <div className="agendar-field-group">
@@ -952,14 +1071,16 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                   </div>
 
                   <ul className="perfil-password-rules" aria-label="Requisitos de la contraseña">
-                    <li className={cumpleMinimoNueva && cumpleMaximoBytes ? 'is-valid' : ''}>
+                    <li className={cumplePoliticaNueva ? 'is-valid' : ''}>
                       <CheckCircle2 size={14} aria-hidden="true" />
-                      <span>Mínimo {PASSWORD_MIN} caracteres (máximo {PASSWORD_MAX_BYTES} bytes).</span>
+                      <span>{PASSWORD_REQUISITOS}</span>
                     </li>
-                    <li className={esDiferenteActual ? 'is-valid' : ''}>
-                      <CheckCircle2 size={14} aria-hidden="true" />
-                      <span>Debe ser distinta a tu contraseña actual.</span>
-                    </li>
+                    {!esGoogleSinPassword && (
+                      <li className={esDiferenteActual ? 'is-valid' : ''}>
+                        <CheckCircle2 size={14} aria-hidden="true" />
+                        <span>Debe ser distinta a tu contraseña actual.</span>
+                      </li>
+                    )}
                     <li className={coincideConfirmacion ? 'is-valid' : ''}>
                       <CheckCircle2 size={14} aria-hidden="true" />
                       <span>La confirmación coincide con la nueva contraseña.</span>
@@ -970,10 +1091,14 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                     <button
                       type="submit"
                       className="agendar-submit-btn"
-                      disabled={guardandoPassword}
+                      disabled={guardandoPassword || (esGoogleSinPassword && !reauthGoogle?.credential)}
                     >
                       <span className="agendar-submit-text">
-                        {guardandoPassword ? 'Actualizando…' : 'Actualizar contraseña'}
+                        {guardandoPassword
+                          ? 'Guardando…'
+                          : esGoogleSinPassword
+                            ? 'Establecer contraseña'
+                            : 'Actualizar contraseña'}
                       </span>
                     </button>
                   </div>

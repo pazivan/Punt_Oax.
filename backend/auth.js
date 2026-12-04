@@ -199,7 +199,7 @@ async function verificarTokenEnBD(token, { esActividadUsuario = true, db = pool,
       ? ""
       : usuarioDecodificado.rol === "clinica"
         ? ", correo_verificado_en, estado_publicacion"
-        : ", correo_verificado_en, activo";
+        : ", correo_verificado_en, activo, (password_hash IS NOT NULL) AS tiene_password, (google_sub IS NOT NULL) AS tiene_google";
 
   const { rows } = await db.query(
     `SELECT version_sesion${columnasExtra} FROM ${tipo[0]} WHERE ${tipo[1]}=$1`,
@@ -313,7 +313,13 @@ async function verificarTokenEnBD(token, { esActividadUsuario = true, db = pool,
 
   const usuarioResultado = usuarioDecodificado.rol === "clinica"
     ? { ...usuarioDecodificado, estado_publicacion: rows[0].estado_publicacion }
-    : usuarioDecodificado;
+    : usuarioDecodificado.rol === "usuario" && rows[0].tiene_password !== undefined
+      ? {
+          ...usuarioDecodificado,
+          tiene_password: Boolean(rows[0].tiene_password),
+          tiene_google: Boolean(rows[0].tiene_google),
+        }
+      : usuarioDecodificado;
 
   return { usuario: usuarioResultado, sesionPolitica };
 }
