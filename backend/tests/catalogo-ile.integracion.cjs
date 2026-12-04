@@ -5,6 +5,7 @@ const { randomUUID } = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const { Pool } = require('pg');
+const { spawnSync } = require('node:child_process');
 const { leerRegistros, procesarImportacion } = require('../scripts/importar-filtracion');
 
 if (process.env.PUNTOAX_TEST_DB !== '1' || process.env.PGHOST !== '127.0.0.1' ||
@@ -18,10 +19,24 @@ test('importación real dos veces: reutiliza ID/CLUES, conserva ITS, horarios, c
     await admin.query(`CREATE DATABASE ${nombre}`);
     db = new Pool({ database: nombre });
     const dir = path.join(__dirname, '../../db/migrations');
-    for (const archivo of fs.readdirSync(dir).filter((f) => f.endsWith('.up.sql') && !f.startsWith('002')).sort()) {
-      await db.query(fs.readFileSync(path.join(dir, archivo), 'utf8'));
-    }
-    const registros = leerRegistros(fs.readFileSync(path.join(__dirname, '../data/aborto-coordenadas.csv'), 'utf8'));
+    const migracion = spawnSync(process.execPath, [path.resolve(dir, '../../backend/scripts/migrador.js'), 'up'], {
+      encoding: 'utf8', env: { ...process.env, PGDATABASE: nombre, PUNTOAX_INSTALACION: 'oficial', ALLOW_DEMO_SEEDS: '0' },
+    });
+    assert.equal(migracion.status, 0, migracion.stdout + migracion.stderr);
+    assert.equal((await db.query('SELECT decision FROM schema_migrations_decisiones WHERE version=$1', ['017'])).rows[0].decision, 'no_aplicable');
+    // Misma cobertura de parser/identidad/importación, sin insertar centros reales.
+    const registros = leerRegistros(fs.readFileSync(path.join(__dirname, '../data/aborto-coordenadas.csv'), 'utf8')).map((r, i) => ({
+      __cabeceras: r.__cabeceras, __linea: r.__linea,
+      id_origen: i === 14 ? '34' : i === 16 ? '' : String(100 + i),
+      fila_fuente: i + 2, categoria: 'ILE', servicios: 'Aborto seguro (ILE)',
+      nombre: `Centro sintético ILE ${String(i + 1).padStart(2, '0')}`, clues: `ZZZZZ${String(i + 1).padStart(6, '0')}`,
+      municipio: 'Oaxaca de Juárez', localidad: 'Localidad sintética',
+      direccion: `Calle sintética ${i + 1}`, direccion_identidad: `Calle sintética ${i + 1}`,
+      telefono: '', correo_contacto: '', ubicacion_maps_url: '',
+      latitud: String(17.06 + i / 10000), longitud: String(-96.72 - i / 10000),
+      seleccionado: 'si', verificacion_datos: 'verificado', situacion_ubicacion: 'fija',
+      tipo_institucion: 'publica', fuente_origen: 'Catálogo sintético de integración',
+    }));
     // Una sede antigua identificada por ID decimal; otra por CLUES sin ID de hoja.
     const demetrio = registros[14], benito = registros[16];
     const { rows: [existente] } = await db.query(`INSERT INTO clinicas
@@ -46,6 +61,7 @@ test('importación real dos veces: reutiliza ID/CLUES, conserva ITS, horarios, c
       antes[tabla] = (await db.query(`SELECT * FROM ${tabla}`)).rows;
     }
     const simulacion = await procesarImportacion(registros, db, { catalogoIle: true });
+    assert.deepEqual(simulacion.omitidos, []);
     assert.equal(simulacion.resumen.nuevos, 15);
     assert.equal((await db.query('SELECT * FROM clinicas')).rowCount, 2);
     const primera = await procesarImportacion(registros, db, { aplicar: true, catalogoIle: true });

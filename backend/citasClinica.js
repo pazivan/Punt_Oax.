@@ -2,6 +2,8 @@
  * Agenda institucional. El identificador de clínica procede exclusivamente
  * de la sesión JWT validada en el controlador; nunca de un parámetro cliente.
  */
+const { finCitaSql, revisionAtencionSql } = require('./estadosAtencion');
+
 async function listarCitasClinica(db, idClinica) {
   const { rows } = await db.query(`
     SELECT
@@ -9,9 +11,11 @@ async function listarCitasClinica(db, idClinica) {
       ci.estado,
       ci.fecha_reserva,
       ed.fecha_hora_inicio,
+      ${finCitaSql('ed.fecha_hora_inicio')} AS fecha_hora_fin,
+      ${revisionAtencionSql('ci.id_cita')} AS revision_estado,
       s.nombre AS nombre_servicio,
-      u.nombre AS paciente_nombre,
-      u.apellidos AS paciente_apellidos,
+      COALESCE(ci.paciente_nombre, u.nombre) AS paciente_nombre,
+      COALESCE(ci.paciente_apellidos, u.apellidos) AS paciente_apellidos,
       u.telefono AS paciente_telefono,
       cl.nombre AS nombre_clinica,
       cl.municipio AS municipio_clinica

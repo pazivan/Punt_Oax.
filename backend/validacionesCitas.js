@@ -212,12 +212,12 @@ function validarEnHorarioAtencion(fechaHora, horariosAtencion, zonaHoraria = "UT
  * 6. Valida las transiciones de estado permitidas según rol y temporalidad de la cita.
  *
  * Reglas de transición (Acuerdo Iván #55):
- *  - Solo se puede cambiar una cita si su estado actual es 'confirmada'.
  *  - Rol usuario: Solo puede cambiar a 'cancelada', y solo si es_futura = true.
  *  - Rol clinica:
- *     - 'cancelada': solo si es_futura = true.
- *     - 'completada' / 'no_asistio': solo si es_futura = false (la cita ya ocurrió).
- *  - No se permiten transiciones desde 'cancelada', 'completada' o 'no_asistio'.
+ *     - 'cancelada': solo desde confirmada y si todavía no empieza.
+ *     - 'completada' / 'no_asistio': solo cuando termina la hora completa.
+ *     - Corrección entre clasificaciones: requiere confirmación explícita.
+ *  - Nunca se sale de cancelada ni se restaura una reserva.
  *
  * @param {Object} params
  * @param {'usuario' | 'clinica'} params.rol
@@ -226,7 +226,7 @@ function validarEnHorarioAtencion(fechaHora, horariosAtencion, zonaHoraria = "UT
  * @param {boolean} params.esFutura
  * @returns {{ valida: boolean, status?: number, motivo?: string }}
  */
-function validarTransicionEstadoCita({ rol, estadoActual, nuevoEstado, esFutura }) {
+function validarTransicionEstadoCita({ rol, estadoActual, nuevoEstado, esFutura, esConcluida = false, confirmarCorreccion = false }) {
   if (!ESTADOS_VALIDOS.has(nuevoEstado)) {
     return {
       valida: false,
@@ -271,7 +271,7 @@ function validarTransicionEstadoCita({ rol, estadoActual, nuevoEstado, esFutura 
       };
     }
 
-    if (estadoActual !== "confirmada") {
+    if (estadoActual === "cancelada" || !ESTADOS_VALIDOS.has(estadoActual)) {
       return {
         valida: false,
         status: 409,
@@ -279,7 +279,7 @@ function validarTransicionEstadoCita({ rol, estadoActual, nuevoEstado, esFutura 
       };
     }
 
-    if (nuevoEstado === "cancelada" && !esFutura) {
+    if (nuevoEstado === "cancelada" && (estadoActual !== "confirmada" || !esFutura)) {
       return {
         valida: false,
         status: 409,
@@ -287,14 +287,17 @@ function validarTransicionEstadoCita({ rol, estadoActual, nuevoEstado, esFutura 
       };
     }
 
-    if (nuevoEstado !== "cancelada" && esFutura) {
+    if (nuevoEstado !== "cancelada" && !esConcluida) {
       return {
         valida: false,
         status: 409,
-        motivo: "Solo puedes marcar completada o no asistió después de la hora de la cita.",
+        motivo: "Solo puedes clasificar la atención después de concluir la hora completa de la cita.",
       };
     }
 
+    if (estadoActual !== "confirmada" && (estadoActual === nuevoEstado || !confirmarCorreccion)) {
+      return { valida: false, status: 409, motivo: "Confirma la corrección de la clasificación anterior." };
+    }
     return { valida: true };
   }
 

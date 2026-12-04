@@ -109,7 +109,8 @@ async function listarCitasAdmin(db, { estado, id_clinica, q, page, limit } = {})
               ed.fecha_hora_inicio,
               s.nombre AS nombre_servicio,
               cl.id_clinica, cl.nombre AS nombre_clinica, cl.municipio AS municipio_clinica,
-              u.id_usuario, u.nombre AS paciente_nombre, u.apellidos AS paciente_apellidos, u.correo AS paciente_correo
+               u.id_usuario, COALESCE(ci.paciente_nombre, u.nombre) AS paciente_nombre,
+               COALESCE(ci.paciente_apellidos, u.apellidos) AS paciente_apellidos, u.correo AS paciente_correo
        FROM citas ci
        INNER JOIN espacios_disponibles ed ON ed.id_espacio = ci.id_espacio
        INNER JOIN clinicas_servicios cs ON cs.id_clinica_servicio = ed.id_clinica_servicio

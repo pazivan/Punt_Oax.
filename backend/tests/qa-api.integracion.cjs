@@ -96,9 +96,11 @@ test("API real: catálogo, fichas, filtros, citas, teléfono, permisos e IA", as
     assert.equal((await api("/api/citas", clinica.token, { id_espacio: espacio, telefono: "9511234567" })).status, 403);
     assert.equal((await api(`/api/citas/${idCita}/cancelar`, usuario.token, {}, "PATCH")).status, 200);
     assert.equal((await api(`/api/citas/${idCita}`, usuario.token)).body.cita.estado, "cancelada");
+    const telefonoPublicado = (await pool.query('SELECT telefono FROM clinicas WHERE id_clinica=$1', [clinica.id])).rows[0].telefono;
     const contacto = await api("/api/clinicas/mi-ficha/datos-publicados", clinica.token, { telefono: "81 1122 3344" }, "PATCH");
-    assert.equal(contacto.status, 200);
-    assert.equal(contacto.body.clinica.telefono, "+528111223344");
+    assert.equal(contacto.status, 409, 'los datos publicados requieren revisión administrativa');
+    assert.equal(contacto.body.codigo, 'REQUIERE_REVISION');
+    assert.equal((await pool.query('SELECT telefono FROM clinicas WHERE id_clinica=$1', [clinica.id])).rows[0].telefono, telefonoPublicado);
     assert.equal((await api("/api/clinicas/mi-ficha/solicitud-actualizacion", clinica.token,
       { municipio_clave: "20999", motivo: "Cambio controlado de sede" })).status, 400);
     const solicitud = await api("/api/clinicas/mi-ficha/solicitud-actualizacion", clinica.token,

@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test'
+import { test, expect } from './fixturesAgenda.mjs'
 
 const horario = 'Lunes a viernes de 08:00 a 15:00 horas'
 const idCita = 'c62e1cd3-6d5e-438b-a292-d9678f2737e8'
@@ -32,17 +32,18 @@ async function preparar(page) {
     }))
     localStorage.setItem('puntoax-sesion-compartida', '1')
   })
-  await page.route('**/api/**', async route => {
+  await page.route(url => url.pathname.startsWith('/api/'), async route => {
     const { pathname } = new URL(route.request().url())
     const json = (datos, status = 200) => route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(datos) })
     if (pathname === '/api/auth/perfil') return json({ usuarioAutenticado: { id: 'paciente-prueba', rol: 'usuario' } })
     if (pathname === '/api/auth/actividad') return json({})
+    if (pathname === '/api/notificaciones/pendientes') return json({ pendientes: 0 })
     if (pathname === '/api/clinicas') return json([centro])
     if (pathname.endsWith('/espacios')) {
       const fecha = new Date()
       fecha.setUTCDate(fecha.getUTCDate() + 5)
       fecha.setUTCHours(16, 0, 0, 0)
-      return json({ espacios: [{
+      return json({ clinica: centro, espacios: [{
         id_espacio: '33333333-3333-4333-8333-333333333333',
         id_clinica_servicio: centro.servicios_detallados[0].id_clinica_servicio,
         nombre_servicio: centro.servicios[0], categoria: 'ILE',
@@ -51,8 +52,11 @@ async function preparar(page) {
     }
     if (pathname === '/api/citas') {
       return json(route.request().method() === 'POST'
-        ? { mensaje: 'Cita agendada.', cita: { id_cita: idCita, estado: 'confirmada' } }
-        : [])
+        ? { mensaje: 'Cita agendada.', cita: { id_cita: idCita, estado: 'confirmada',
+          nombre_clinica: centro.nombre, direccion_clinica: centro.direccion,
+          nombre_servicio: centro.servicios[0], paciente_nombre: 'Paciente', paciente_apellidos: 'Prueba',
+          requisitos: centro.servicios_detallados[0].requisitos } }
+        : { citas: [] })
     }
     throw new Error(`Petición no prevista en la prueba: ${pathname}`)
   })
@@ -82,27 +86,24 @@ for (const width of [1280, 390]) {
     await page.screenshot({ path: test.info().outputPath(`ficha-${width}.png`), fullPage: true })
   })
 
-  test(`la confirmación abrevia el folio y permite consultar el UUID completo (${width})`, async ({ page }) => {
+  test(`la confirmación muestra el UUID persistente como referencia sin inventar un folio corto (${width})`, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
     await preparar(page)
     await page.goto('/agendar-cita')
     await page.getByRole('button', { name: 'Centro o unidad de salud', exact: true }).click()
     await page.getByRole('option', { name: centro.nombre, exact: true }).click()
     await page.getByRole('button', { name: 'Elegir fecha y hora', exact: true }).click()
+    await page.getByRole('button', { name: /Servicio solicitado en/ }).click()
+    await page.getByRole('option', { name: /Interrupción Legal/ }).click()
     await page.getByRole('radiogroup', { name: 'Horarios disponibles', exact: true }).getByRole('radio').first().click()
     await page.getByRole('button', { name: 'Revisar y confirmar', exact: true }).click()
     await page.getByRole('button', { name: 'Confirmar cita', exact: true }).click()
     const peticion = page.waitForRequest(r => new URL(r.url()).pathname === '/api/citas' && r.method() === 'POST')
     await page.getByRole('button', { name: 'Sí, confirmar cita', exact: true }).click()
     expect((await peticion).postDataJSON().id_espacio).toBe('33333333-3333-4333-8333-333333333333')
-    await expect(page.locator('.agendar-folio > p')).toHaveText('Folio abreviado: C62E1CD3')
+    await expect(page.locator('.agendar-folio > p')).toHaveText(`Referencia de la cita: ${idCita}`)
     await expect(page.locator('.agendar-form-title')).not.toContainText(idCita)
-    const identificador = page.locator('.agendar-folio-completo code')
-    await expect(identificador).not.toBeVisible()
-    await page.getByText('Ver identificador completo', { exact: true }).focus()
-    await page.keyboard.press('Enter')
-    await expect(identificador).toBeVisible()
-    await expect(identificador).toHaveText(idCita)
+    await expect(page.locator('.agendar-referencia')).toBeVisible()
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: test.info().outputPath(`folio-${width}.png`), fullPage: true })
   })
