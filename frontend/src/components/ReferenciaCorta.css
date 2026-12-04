@@ -1,0 +1,64 @@
+.ref-corta {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 4px;
+  max-width: 100%;
+}
+
+.ref-corta-fila,
+.ref-corta-uuid-fila {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.ref-corta-codigo {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border-radius: 6px;
+  background: #edf4f0;
+  border: 1px solid #cdded5;
+  color: #103328;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.84em;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+
+.ref-corta--compacta .ref-corta-codigo {
+  padding: 1px 6px;
+  font-size: 0.78em;
+}
+
+.ref-corta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  border: 1px solid #d0dcd6;
+  background: #ffffff;
+  color: #1d4a3a;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.ref-corta-btn:hover {
+  background: #eef5f1;
+}
+
+.ref-corta-btn--sutil {
+  color: #4f6058;
+  padding: 1px 6px;
+  font-size: 10.5px;
+}
+
+.ref-corta-uuid {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  color: #5b6862;
+  word-break: break-all;
+}

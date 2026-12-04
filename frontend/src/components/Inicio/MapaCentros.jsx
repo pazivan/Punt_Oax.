@@ -222,7 +222,12 @@ export default function MapaCentros({
   const [centrarTrigger, setCentrarTrigger] = useState(0);
   const clinicaPorParam =
     centroParamId && Array.isArray(clinicas)
-      ? clinicas.find((c) => String(c.id_clinica) === String(centroParamId)) || null
+      ? clinicas.find(
+          (c) =>
+            String(c.id_clinica) === String(centroParamId) ||
+            (typeof c.codigo_referencia === 'string' &&
+              c.codigo_referencia.toUpperCase() === String(centroParamId).trim().toUpperCase())
+        ) || null
       : null;
   const detalleActivo = clinicaPorParam;
 
@@ -269,6 +274,10 @@ export default function MapaCentros({
       const enNombre = normalizarMunicipio(c.nombre).includes(busqueda);
       const enMunicipio = normalizarMunicipio(c.municipio).includes(busqueda);
       const enDireccion = normalizarMunicipio(c.direccion).includes(busqueda);
+      const terminoCrudo = terminoBusqueda.trim().toLowerCase();
+      const enReferencia =
+        (typeof c.codigo_referencia === 'string' && c.codigo_referencia.toLowerCase().includes(terminoCrudo)) ||
+        (typeof c.id_clinica === 'string' && c.id_clinica.toLowerCase().includes(terminoCrudo));
       const enServiciosTexto = (c.servicios_texto || '').toLowerCase().includes(busqueda);
       const enServicios =
         Array.isArray(c.servicios) &&
@@ -278,6 +287,7 @@ export default function MapaCentros({
         enNombre ||
         enMunicipio ||
         enDireccion ||
+        enReferencia ||
         enServiciosTexto ||
         enServicios
       );

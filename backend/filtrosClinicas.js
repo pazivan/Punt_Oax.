@@ -34,7 +34,9 @@ function construirCondicionesFiltroClinicas(query = {}) {
 
   if (typeof nombre === "string" && nombre.trim()) {
     valores.push(`%${nombre.trim()}%`);
-    condiciones.push(`c.nombre ILIKE $${valores.length}`);
+    condiciones.push(
+      `(c.nombre ILIKE $${valores.length} OR COALESCE(to_jsonb(c)->>'codigo_referencia', '') ILIKE $${valores.length} OR c.id_clinica::text ILIKE $${valores.length})`
+    );
   }
 
   if (municipio_clave !== undefined || (typeof municipio === "string" && municipio.trim())) {

@@ -32,7 +32,9 @@ export default function TarjetaCita({ cita, vista = 'clinica', onVerDetalles, on
             </span>
           )}
         </div>
-        <span className="citas-folio" title={cita.id_cita}>ID: {folioCita(cita)}…</span>
+        <span className="citas-folio" title={cita.id_cita}>
+          {cita?.codigo_referencia ? `Ref: ${cita.codigo_referencia}` : `ID: ${folioCita(cita)}…`}
+        </span>
       </div>
       <h2 className="citas-tarjeta-titulo">{titulo}</h2>
       <p className="citas-tarjeta-servicio">{cita.nombre_servicio || 'Servicio no especificado'}</p>

@@ -19,6 +19,7 @@ const CONSULTA_CENTROS_CERCANOS = `
   )
   SELECT
     c.id_clinica,
+    c.codigo_referencia,
     c.nombre,
     c.descripcion,
     c.tipo_institucion,

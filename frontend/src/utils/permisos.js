@@ -107,7 +107,7 @@ export function obtenerDestinoPostLogin(destinoSolicitado, perfil, sesion) {
   const rol = perfil?.rol || sesion?.tipo
   if (!rol) return porDefecto
 
-  if (pathname === '/mapa' || pathname === '/directorio' || /^\/centro\/[0-9a-f-]{36}$/i.test(pathname)) {
+  if (pathname === '/mapa' || pathname === '/directorio' || /^\/centro\/([0-9a-f-]{36}|CLN-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6})$/i.test(pathname)) {
     if (rol === ROLES.CLINICA && !esClinicaAprobada(perfil, sesion)) return porDefecto
     if (rol === ROLES.ADMINISTRADOR) return '/admin/mapa'
     return limpia

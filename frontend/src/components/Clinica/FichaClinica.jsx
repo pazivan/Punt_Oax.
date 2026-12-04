@@ -39,6 +39,7 @@ import SelectorUbicacionMapa from './SelectorUbicacionMapa.jsx'
 import EditorHorarios from './EditorHorarios.jsx'
 import RequisitosServicio from './RequisitosServicio.jsx'
 import HistorialSolicitudesClinica from './HistorialSolicitudesClinica.jsx'
+import ReferenciaCorta from '../ReferenciaCorta.jsx'
 import { alternarSeleccionServicio, areasDesdeServicios, MODALIDADES_ATENCION } from '../../utils/servicios.mjs'
 
 const AREAS = [
@@ -250,6 +251,26 @@ export default function FichaClinica({ sesion, onSalir }) {
             No necesitas enviarla de nuevo.
           </p>
           <dl className="ficha-pending-details">
+            <div>
+              <dt>Referencia de postulación</dt>
+              <dd>
+                <ReferenciaCorta
+                  codigo={ficha.postulacion?.codigo_referencia}
+                  uuid={ficha.postulacion?.id_solicitud}
+                  compacto
+                />
+              </dd>
+            </div>
+            <div>
+              <dt>Referencia de clínica</dt>
+              <dd>
+                <ReferenciaCorta
+                  codigo={ficha.clinica?.codigo_referencia}
+                  uuid={ficha.clinica?.id_clinica}
+                  compacto
+                />
+              </dd>
+            </div>
             <div>
               <dt>Estado</dt>
               <dd>Pendiente de revisión</dd>
@@ -680,6 +701,9 @@ export default function FichaClinica({ sesion, onSalir }) {
           <div className="ficha-hero-badge">
             <Building2 size={18} aria-hidden="true" />
             <span>{ficha.clinica?.correo_acceso}</span>
+            {ficha.clinica?.codigo_referencia && (
+              <ReferenciaCorta codigo={ficha.clinica.codigo_referencia} compacto />
+            )}
           </div>
         </section>
 
