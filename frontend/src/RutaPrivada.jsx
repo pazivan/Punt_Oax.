@@ -1,6 +1,6 @@
 import { Navigate, useLocation } from 'react-router-dom'
 import { CargandoSesion, ErrorSesionTemporal } from './components/EstadoSesion.jsx'
-import { obtenerDestinoPorRol } from './utils/permisos.js'
+import { obtenerDestinoPorRol, esClinicaAprobada } from './utils/permisos.js'
 
 export function RutaPrivada({
   sesion,
@@ -47,6 +47,10 @@ export function RutaPrivada({
     const destino = obtenerDestinoPorRol(perfil, sesion)
     const destinoSeguro = destino && destino !== pathname ? destino : '/conocenos'
     return <Navigate to={destinoSeguro} replace />
+  }
+  // Contrato de #158: durante la postulación solo recuperar Mi postulación.
+  if (perfil.rol === 'clinica' && !esClinicaAprobada(perfil, sesion) && pathname !== '/mi-clinica') {
+    return <Navigate to="/mi-clinica" replace />
   }
 
   return children

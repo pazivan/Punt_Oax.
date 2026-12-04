@@ -299,6 +299,133 @@
   list-style: none;
 }
 
+.agenda-calendario {
+  scroll-margin-top: 100px;
+}
+
+.agenda-calendario-barra {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr) 44px auto;
+  gap: 10px;
+  align-items: end;
+}
+
+.agenda-calendario-barra .agenda-btn {
+  min-height: 44px;
+  padding: 10px;
+}
+
+.agenda-calendario-leyenda {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  font-size: 13px;
+  color: #4d5f56;
+}
+
+.agenda-calendario-leyenda li,
+.agenda-calendario-indicadores {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.agenda-punto {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  flex: 0 0 8px;
+  border-radius: 50%;
+  background: #d7dfda;
+}
+
+.agenda-punto.is-disponible { background: #218257; }
+.agenda-punto.is-reservado { background: #416dac; }
+.agenda-punto.is-bloqueado { background: #b54c42; }
+.agenda-punto.is-vacio { background: transparent; border: 1px solid #85938a; }
+
+.agenda-calendario-mes {
+  table-layout: fixed;
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 4px;
+}
+
+.agenda-calendario-mes th {
+  padding-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #65756a;
+}
+
+.agenda-calendario-mes td { padding: 0; vertical-align: top; }
+
+.agenda-calendario-dia {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 74px;
+  padding: 12px 2px;
+  border: 1px solid #e5ece7;
+  border-radius: 10px;
+  background: #f9fbf9;
+  color: #173b2a;
+  font-family: inherit;
+  font-size: 16px;
+  cursor: pointer;
+  touch-action: manipulation;
+}
+
+.agenda-calendario-dia:hover:not(:disabled) { background: #eaf4ee; border-color: #81ac94; }
+.agenda-calendario-dia.is-pasado { color: #778278; background: #f5f6f5; }
+.agenda-calendario-dia[aria-current="date"] > span:first-child { font-weight: 800; text-decoration: underline; text-underline-offset: 4px; }
+.agenda-calendario-dia.is-elegido { background: #103328; border-color: #103328; color: #fff; }
+.agenda-calendario-dia.is-elegido .agenda-punto { outline: 1px solid #c4d9cd; }
+.agenda-calendario-dia:disabled { cursor: wait; opacity: .6; }
+.agenda-calendario-dia:focus-visible { outline: 3px solid #76ac8b; outline-offset: 2px; }
+
+.agenda-calendario-detalle {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  border-top: 1px solid #e4ece6;
+  padding-top: 22px;
+  min-width: 0;
+}
+
+.agenda-calendario-detalle h3 { margin: 0; font-size: 20px; color: #173b2a; }
+.agenda-calendario-acciones,
+.agenda-calendario-seleccion { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.agenda-calendario-seleccion { padding: 12px; border-radius: 10px; background: #f2f7f3; }
+.agenda-calendario-seleccion > span { width: 100%; font-size: 13px; color: #4d5f56; }
+.agenda-calendario-cupo { display: flex; align-items: center; gap: 12px; min-width: 0; }
+.agenda-calendario-cupo > span { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.agenda-calendario-cupo input { width: 20px; height: 20px; flex: 0 0 20px; accent-color: #103328; }
+.agenda-calendario-cupo small { color: #65756a; font-size: 12px; }
+.agenda-tipo-franja { color: #65756a; font-size: 12px; }
+.agenda-tipo-franja.is-complementario { color: #715298; font-weight: 600; }
+.agenda-aviso-bloqueo { padding: 10px 12px; border-radius: 8px; color: #90453e; background: #fff3ef; }
+#agenda-generacion { scroll-margin-top: 100px; }
+
+@media (max-width: 680px) {
+  .agenda-calendario-mes { border-spacing: 2px 4px; }
+  .agenda-calendario-dia { min-height: 64px; border-radius: 7px; padding: 10px 0; }
+  .agenda-calendario-barra { gap: 6px; grid-template-columns: 44px minmax(0, 1fr) 44px; }
+  .agenda-calendario-barra > .agenda-btn:last-child { grid-column: 1 / -1; }
+  .agenda-calendario-indicadores { gap: 3px; }
+  .agenda-calendario-indicadores .agenda-punto { width: 6px; height: 6px; flex-basis: 6px; }
+  .agenda-calendario-acciones,
+  .agenda-calendario-seleccion { flex-direction: column; align-items: stretch; }
+  .agenda-calendario-acciones .agenda-btn,
+  .agenda-calendario-seleccion .agenda-btn { width: 100%; white-space: normal; }
+}
+
 .agenda-generacion-campos {
   display: flex;
   flex-direction: column;

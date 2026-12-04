@@ -152,6 +152,7 @@ test("solicitarCita rechaza con 409 si el turno ya fue tomado o cae fuera de hor
   // Caso 1: Espacio ya ocupado
   let clienteOcupado = {
     async query(sql) {
+      if (/AS es_futuro/.test(sql)) return { rows: [{ es_futuro: true }] };
       if (/FOR UPDATE OF ed/.test(sql)) {
         return {
           rows: [{
@@ -177,6 +178,7 @@ test("solicitarCita rechaza con 409 si el turno ya fue tomado o cae fuera de hor
   // Caso 2: El usuario ya tiene otra cita en esa misma franja
   let clienteChoque = {
     async query(sql) {
+      if (/AS es_futuro/.test(sql)) return { rows: [{ es_futuro: true }] };
       if (/FOR UPDATE OF ed/.test(sql)) {
         return {
           rows: [{
@@ -309,7 +311,7 @@ test("validarTransicionEstadoCita respeta la matriz temporal y de roles", () => 
 
   // Clínica: Puede completar citas pasadas
   assert.equal(
-    validarTransicionEstadoCita({ rol: "clinica", estadoActual: "confirmada", nuevoEstado: "completada", esFutura: false }).valida,
+    validarTransicionEstadoCita({ rol: "clinica", estadoActual: "confirmada", nuevoEstado: "completada", esFutura: false, esConcluida: true }).valida,
     true
   );
 
@@ -322,7 +324,7 @@ test("validarTransicionEstadoCita respeta la matriz temporal y de roles", () => 
   });
   assert.equal(clinicaCompletaFutura.valida, false);
   assert.equal(clinicaCompletaFutura.status, 409);
-  assert.match(clinicaCompletaFutura.motivo, /después de la hora de la cita/);
+  assert.match(clinicaCompletaFutura.motivo, /después de concluir la hora completa/);
 
   // Clínica cancelando cita futura -> OK
   assert.equal(

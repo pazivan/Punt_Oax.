@@ -30,6 +30,24 @@ export const ETIQUETAS_ESTADO = {
   no_asistio: 'No asistió',
 }
 
+export function finDeCita(cita) {
+  if (!cita.fecha_hora_inicio) return NaN
+  if (cita.fecha_hora_fin) return new Date(cita.fecha_hora_fin).getTime()
+  return new Date(cita.fecha_hora_inicio).getTime() + 60 * 60 * 1000
+}
+
+export function accionesAtencion(cita, ahora = Date.now()) {
+  const inicio = new Date(cita.fecha_hora_inicio).getTime()
+  const fin = finDeCita(cita)
+  const concluida = Number.isFinite(inicio) && Number.isFinite(fin) && fin > inicio && fin <= ahora
+  return {
+    cancelar: cita.estado === 'confirmada' && Number.isFinite(inicio) && inicio > ahora,
+    clasificar: cita.estado === 'confirmada' && concluida,
+    corregirA: !concluida ? null : cita.estado === 'completada'
+      ? 'no_asistio' : cita.estado === 'no_asistio' ? 'completada' : null,
+  }
+}
+
 export function esProxima(cita, ahora = Date.now()) {
   const fecha = new Date(cita.fecha_hora_inicio).getTime()
   return cita.estado === 'confirmada' && Number.isFinite(fecha) && fecha >= ahora
@@ -118,4 +136,3 @@ export function calcularTiempoRestanteCita(fechaHoraInicio, ahora = Date.now()) 
       : `Faltan ${diasCompletos} días para acudir a tu cita.`,
   }
 }
-
