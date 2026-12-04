@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { confirmarGeneracionCupos, previsualizarCuposClinica } from '../../api/auth.js'
 import { DIAS } from '../../utils/centros.js'
-import { diasConAtencion } from '../../utils/periodosAgenda.js'
+import { diasConAtencion, intervaloDesde, validarIntervalo, validarTramosTemporales } from '../../utils/periodosAgenda.js'
 
 const fechaLegible = fecha => new Date(`${fecha}T12:00:00Z`).toLocaleDateString('es-MX', { timeZone: 'UTC' })
 const MOTIVOS = {
@@ -9,37 +9,44 @@ const MOTIVOS = {
   existentes: 'Cupos ya existentes', solapados: 'Se superponen con otro cupo',
 }
 
-export default function GenerarCuposPeriodo({ agenda, deshabilitado, onTrabajando, onGenerados }) {
+export default function GenerarCuposPeriodo({ agenda, periodoInicial, deshabilitado, onTrabajando, onGenerados }) {
   const diasDisponibles = diasConAtencion(agenda.horarios)
   const [servicio, setServicio] = useState(agenda.servicios[0]?.id_clinica_servicio || '')
-  const [actualizadas, setActualizadas] = useState({})
-  const [dias, setDias] = useState(diasDisponibles)
+  const [tipo, setTipo] = useState(periodoInicial?.tipo || 'habitual')
+  const [tramos, setTramos] = useState([{ apertura: '09:00', cierre: '13:00' }])
+  const [desde, setDesde] = useState((periodoInicial || agenda.periodo_predeterminado).desde)
+  const [hasta, setHasta] = useState((periodoInicial || agenda.periodo_predeterminado).hasta)
+  const [dias, setDias] = useState(periodoInicial?.tipo === 'complementario' ? [0, 1, 2, 3, 4, 5, 6] : diasDisponibles)
   const [vista, setVista] = useState(null)
   const [error, setError] = useState('')
   const [mensaje, setMensaje] = useState('')
   const [trabajando, setTrabajando] = useState(false)
+  const [pagina, setPagina] = useState(0)
   const enviando = useRef(false)
   const servicioActual = agenda.servicios.find(s => s.id_clinica_servicio === servicio)
-  const quincena = actualizadas[servicio] || servicioActual?.generacion_quincenal
-  const desde = quincena?.desde
-  const hasta = quincena?.hasta
-  const parametros = { id_clinica_servicio: servicio, desde, hasta, dias_semana: dias }
+  const parametros = { id_clinica_servicio: servicio, desde, hasta, dias_semana: dias, tipo,
+    ...(tipo === 'complementario' ? { tramos } : {}) }
   const bloqueado = deshabilitado || trabajando
-  const disponible = Boolean(quincena?.puede_generar)
   const nombreServicio = servicioActual?.nombre
 
   function cambiar(accion) {
     accion()
     setVista(null)
+    setPagina(0)
     setError('')
     setMensaje('')
   }
 
   async function consultar(confirmar = false) {
-    if (enviando.current || bloqueado || !disponible) return
-    if (!desde || !dias.length || !servicio || hasta > agenda.limite || desde < agenda.hoy) {
-      setError('Selecciona un servicio, al menos un día y un periodo completo dentro de las fechas permitidas.')
+    if (enviando.current || bloqueado) return
+    const errorFechas = validarIntervalo(desde, hasta, agenda.hoy)
+    if (errorFechas || !dias.length || !servicio) {
+      setError(errorFechas || 'Selecciona un servicio y al menos un día de atención.')
       return
+    }
+    if (tipo === 'complementario') {
+      const fallo = validarTramosTemporales(tramos)
+      if (fallo) { setError(fallo); return }
     }
     if (confirmar && !vista) return
     enviando.current = true
@@ -50,19 +57,16 @@ export default function GenerarCuposPeriodo({ agenda, deshabilitado, onTrabajand
     try {
       if (confirmar) {
         const resultado = await confirmarGeneracionCupos({ ...parametros, huella: vista.huella })
-        setActualizadas(actual => ({ ...actual, [servicio]: resultado.generacion_quincenal }))
         setVista(null)
         setMensaje(resultado.mensaje)
         try { await onGenerados() }
         catch { setError('Los cupos se generaron, pero no se pudo refrescar la agenda. Recarga la página.') }
       } else {
         setVista(await previsualizarCuposClinica(parametros))
+        setPagina(0)
       }
     } catch (fallo) {
       setVista(null)
-      if (fallo.generacion_quincenal) {
-        setActualizadas(actual => ({ ...actual, [servicio]: fallo.generacion_quincenal }))
-      }
       setError(fallo.message || 'No se pudo preparar la generación de cupos.')
     } finally {
       enviando.current = false
@@ -72,47 +76,86 @@ export default function GenerarCuposPeriodo({ agenda, deshabilitado, onTrabajand
   }
 
   return (
-    <section className="agenda-card" aria-label="Generar cupos quincenales">
+    <section id="agenda-generacion" className="agenda-card" aria-label="Generar cupos por intervalo">
       <div className="agenda-card-titulo">
-        <h2>Generar cupos quincenales</h2>
-        <p>Usaremos el horario semanal que guardaste en tu ficha para una quincena de 15 días. Cada servicio tiene su propio bloqueo quincenal.</p>
+        <h2>Generar cupos por intervalo</h2>
+        <p>El intervalo inicial comprende los próximos 15 días. Puedes cambiar ambas fechas o elegir el mismo día para generar una sola jornada.</p>
       </div>
-      {!diasDisponibles.length && (
-        <p className="agenda-ayuda">Guarda primero un horario semanal de atención para generar cupos.</p>
+      {!diasDisponibles.length && tipo === 'habitual' && (
+        <p className="agenda-ayuda">Guarda un horario de atención que no cruce la medianoche para generar cupos.</p>
       )}
-      <form className="agenda-form" onSubmit={e => { e.preventDefault(); consultar() }}>
-        <fieldset className="agenda-generacion-campos" disabled={bloqueado || !diasDisponibles.length}>
-          <legend className="agenda-ayuda">1. Elige el servicio y los días de atención</legend>
+      <form className="agenda-form" noValidate onSubmit={e => { e.preventDefault(); consultar() }}>
+        <fieldset className="agenda-generacion-campos" disabled={bloqueado}>
+          <legend className="agenda-ayuda">1. Elige el servicio, las fechas y los días de atención</legend>
           <div className="agenda-periodo-fila">
             <label className="agenda-campo"><span>Servicio para generar cupos</span>
               <select value={servicio} onChange={e => cambiar(() => setServicio(e.target.value))} required>
                 {agenda.servicios.map(s => <option key={s.id_clinica_servicio} value={s.id_clinica_servicio}>{s.nombre}</option>)}
               </select>
             </label>
-            {desde && <div className="agenda-campo">
-              <span>Quincena de 15 días</span>
-              <strong>{fechaLegible(desde)} al {fechaLegible(hasta)}</strong>
-            </div>}
+            <label className="agenda-campo"><span>Tipo de disponibilidad</span>
+              <select value={tipo} onChange={e => cambiar(() => {
+                setTipo(e.target.value)
+                setDias(e.target.value === 'complementario' ? [0, 1, 2, 3, 4, 5, 6] : diasDisponibles)
+              })}>
+                <option value="habitual">Horario habitual</option>
+                <option value="complementario">Complementaria temporal</option>
+              </select>
+            </label>
           </div>
-          {quincena?.ultima_hasta && <p className="agenda-ayuda">
-            Cupos publicados hasta el {fechaLegible(quincena.ultima_hasta)}.
+          {tipo === 'complementario' && <>
+            <p className="agenda-ayuda">Estos horarios se autorizan únicamente para las fechas elegidas. No cambian el horario habitual ni la ficha de la clínica.</p>
+            {tramos.map((tramo, indice) => (
+              <div key={indice} className="agenda-periodo-fila">
+                <label className="agenda-campo"><span>Apertura temporal {indice + 1}</span>
+                  <input type="time" value={tramo.apertura} required onChange={e => cambiar(() =>
+                    setTramos(actual => actual.map((t, i) => i === indice ? { ...t, apertura: e.target.value } : t)))} />
+                </label>
+                <label className="agenda-campo"><span>Cierre temporal {indice + 1}</span>
+                  <input type="time" value={tramo.cierre} required onChange={e => cambiar(() =>
+                    setTramos(actual => actual.map((t, i) => i === indice ? { ...t, cierre: e.target.value } : t)))} />
+                </label>
+                {tramos.length > 1 && <button type="button" className="agenda-btn agenda-btn--ghost"
+                  onClick={() => cambiar(() => setTramos(actual => actual.filter((_, i) => i !== indice)))}>
+                  Quitar tramo temporal {indice + 1}
+                </button>}
+              </div>
+            ))}
+            <button type="button" className="agenda-btn agenda-btn--ghost" disabled={tramos.length >= 14}
+              onClick={() => cambiar(() => setTramos(actual => [...actual, { apertura: '18:00', cierre: '20:00' }]))}>
+              Agregar tramo temporal
+            </button>
+          </>}
+          <div className="agenda-periodo-fila">
+            <label className="agenda-campo"><span>Fecha inicial</span>
+              <input type="date" value={desde} min={agenda.hoy} max="9999-12-31" required
+                onChange={e => cambiar(() => setDesde(e.target.value))} />
+            </label>
+            <label className="agenda-campo"><span>Fecha final</span>
+              <input type="date" value={hasta} min={desde || agenda.hoy} max="9999-12-31" required
+                onChange={e => cambiar(() => setHasta(e.target.value))} />
+            </label>
+          </div>
+          <button className="agenda-btn agenda-btn--ghost" type="button" onClick={() => cambiar(() => {
+            const intervalo = intervaloDesde(agenda.hoy)
+            setDesde(intervalo.desde)
+            setHasta(intervalo.hasta)
+          })}>Usar próximos 15 días</button>
+          {servicioActual?.ultima_generacion_hasta && <p className="agenda-ayuda">
+            Último intervalo publicado hasta el {fechaLegible(servicioActual.ultima_generacion_hasta)}. Puedes ampliarlo o completar otros días sin duplicar cupos.
           </p>}
-          {!disponible && quincena && <div className="agenda-quincena-bloqueada" role="status">
-            La siguiente quincena estará disponible el {fechaLegible(quincena.disponible_desde)}, un día antes de que empiece. No es posible publicar más periodos por adelantado.
-          </div>}
-          {disponible && <p className="agenda-ayuda">Las fechas se calculan automáticamente. Al confirmar, no podrás generar otra quincena de este servicio hasta el {fechaLegible(hasta)}.</p>}
           <div className="agenda-dias-oferta" role="group" aria-label="Días para ofrecer cupos">
             {[1, 2, 3, 4, 5, 6, 0].map(dia => (
               <label key={dia} className={`agenda-dia-oferta ${dias.includes(dia) ? 'is-selected' : ''}`}>
-                <input type="checkbox" checked={dias.includes(dia)} disabled={!disponible || !diasDisponibles.includes(dia)}
+                <input type="checkbox" checked={dias.includes(dia)} disabled={tipo === 'habitual' && !diasDisponibles.includes(dia)}
                   onChange={e => cambiar(() => setDias(actual => e.target.checked ? [...actual, dia] : actual.filter(d => d !== dia)))} />
                 {DIAS[dia]}
               </label>
             ))}
           </div>
-          <p className="agenda-ayuda">Los días se refieren a la fecha de inicio de cada cupo. Se respetan las pausas, turnos nocturnos y jornadas de 24 horas. Solo se crean horas completas; no se generan citas automáticamente.</p>
-          <button className="agenda-btn agenda-btn--ghost" type="submit" disabled={!disponible || !servicio || !dias.length}>
-            {trabajando ? 'Procesando…' : disponible ? 'Ver vista previa' : 'Generación quincenal bloqueada'}
+          <p className="agenda-ayuda">Se generan cupos de una hora sin alterar reservas ni bloqueos. Los turnos nocturnos registrados no generan cupos nuevos y los tramos temporales no pueden cruzar la medianoche.</p>
+          <button className="agenda-btn agenda-btn--ghost" type="submit" disabled={!servicio || !dias.length}>
+            {trabajando ? 'Procesando…' : 'Ver vista previa'}
           </button>
         </fieldset>
       </form>
@@ -121,14 +164,28 @@ export default function GenerarCuposPeriodo({ agenda, deshabilitado, onTrabajand
       {vista && (
         <div className="agenda-vista-previa" aria-label="Vista previa de cupos">
           <h3>2. Revisa antes de publicar</h3>
-          <p><strong>{vista.resumen.cupos_a_crear} cupos nuevos de una hora</strong> para {nombreServicio}, del {fechaLegible(vista.resumen.desde)} al {fechaLegible(vista.resumen.hasta)}.</p>
+          <p><strong>{vista.resumen.cupos_a_crear} cupos nuevos de una hora</strong> para {nombreServicio}, del {fechaLegible(vista.resumen.desde)} al {fechaLegible(vista.resumen.hasta)}. Disponibilidad {tipo === 'complementario' ? 'complementaria temporal' : 'habitual'}.</p>
           {vista.resumen.dias.length > 0 && (
             <ul className="agenda-preview-dias">
-              {vista.resumen.dias.map(dia => <li key={dia.fecha}>
+              {vista.resumen.dias.slice(pagina * 15, (pagina + 1) * 15).map(dia => <li key={dia.fecha}>
                 <strong>{fechaLegible(dia.fecha)}</strong>
                 <span>{dia.cupos} cupos · inicios de {dia.primera_hora} a {dia.ultima_hora}</span>
               </li>)}
             </ul>
+          )}
+          {vista.resumen.dias_truncados && (
+            <p role="status">El total incluye las {vista.resumen.dias_total} jornadas.
+              Se muestran las primeras {vista.resumen.dias.length}; después de publicar puedes consultar todas en el calendario.</p>
+          )}
+          {vista.resumen.dias.length > 15 && (
+            <nav className="agenda-acciones" aria-label="Días de la vista previa">
+              <button type="button" className="agenda-btn agenda-btn--ghost" disabled={pagina === 0}
+                onClick={() => setPagina(pagina - 1)}>Días anteriores</button>
+              <span>Página {pagina + 1} de {Math.ceil(vista.resumen.dias.length / 15)}</span>
+              <button type="button" className="agenda-btn agenda-btn--ghost"
+                disabled={(pagina + 1) * 15 >= vista.resumen.dias.length}
+                onClick={() => setPagina(pagina + 1)}>Días siguientes</button>
+            </nav>
           )}
           {Object.entries(vista.resumen.omitidos).some(([, total]) => total > 0) && (
             <dl className="agenda-datos">
@@ -138,17 +195,13 @@ export default function GenerarCuposPeriodo({ agenda, deshabilitado, onTrabajand
             </dl>
           )}
           {!vista.resumen.cupos_a_crear && <p>No hay cupos nuevos para este periodo y selección de días.</p>}
-          <p className="agenda-ayuda">Al confirmar se bloqueará toda la quincena de este servicio, aunque selecciones pocos días. Se conservan los cupos deshabilitados y las citas reservadas. Si cambian los horarios o cupos, tendrás que revisar otra vista previa.</p>
+          <p className="agenda-ayuda">Los intervalos extensos se procesan por lotes. Solo se añaden cupos nuevos: se conservan los deshabilitados y las citas reservadas. Si cambia la disponibilidad, tendrás que revisar otra vista previa.</p>
           <button type="button" className="agenda-btn agenda-btn--primario"
-            disabled={bloqueado || !disponible || !vista.resumen.cupos_a_crear} onClick={() => consultar(true)}>
+            disabled={bloqueado || !vista.resumen.cupos_a_crear} onClick={() => consultar(true)}>
             Generar {vista.resumen.cupos_a_crear} cupos
           </button>
         </div>
       )}
-      {!disponible && quincena && <button className="agenda-btn agenda-btn--ghost" type="button"
-        disabled={bloqueado} onClick={() => onGenerados().catch(() => setError('No se pudo actualizar la disponibilidad. Recarga la página.'))}>
-        Actualizar disponibilidad
-      </button>}
     </section>
   )
 }

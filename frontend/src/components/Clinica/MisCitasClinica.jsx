@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import {
   AlertCircle,
@@ -19,7 +19,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react'
-import { actualizarEstadoCitaClinica, consultarCitasClinica } from '../../api/auth.js'
+import { actualizarEstadoCitaClinica, consultarCitasClinica, consultarHistorialAtencion } from '../../api/auth.js'
 import TarjetaCita from '../Citas/TarjetaCita.jsx'
 import {
   ETIQUETAS_ESTADO,
@@ -30,6 +30,8 @@ import {
   folioCita,
   formatearFechaCita,
   nombrePaciente,
+  accionesAtencion,
+  finDeCita,
 } from '../../utils/citasClinica.js'
 import '../Citas/Citas.css'
 import EncabezadoClinica from './EncabezadoClinica.jsx'
@@ -112,8 +114,8 @@ function formatearFechaLargaDia(claveFecha) {
 }
 
 function DetalleCita({
-  cita,
-  ahora,
+  cita: citaInicial,
+  ahora: ahoraInicial,
   actualizando,
   error,
   iniciarEnCancelacion = false,
@@ -121,6 +123,31 @@ function DetalleCita({
   onCambiarEstado,
 }) {
   const [confirmandoCancelacion, setConfirmandoCancelacion] = useState(iniciarEnCancelacion)
+  const [correccion, setCorreccion] = useState(null)
+  const [lectura, setLectura] = useState(null)
+  const [cargandoHistorial, setCargandoHistorial] = useState(true)
+  const [errorHistorial, setErrorHistorial] = useState('')
+  const [recargaHistorial, setRecargaHistorial] = useState(0)
+  const [instante, setInstante] = useState(Date.now)
+  const idCita = citaInicial.id_cita
+  useEffect(() => {
+    let vigente = true
+    consultarHistorialAtencion(idCita).then(datos => {
+      if (!vigente) return
+      setLectura({ ...datos, recibido: Date.now() })
+      setErrorHistorial('')
+    }).catch(fallo => { if (vigente) setErrorHistorial(fallo.message || 'No se pudo consultar el historial.') })
+      .finally(() => { if (vigente) setCargandoHistorial(false) })
+    return () => { vigente = false }
+  }, [idCita, recargaHistorial])
+  useEffect(() => {
+    const reloj = setInterval(() => setInstante(Date.now()), 1000)
+    return () => clearInterval(reloj)
+  }, [])
+  const cita = { ...citaInicial, ...lectura?.cita }
+  const ahora = lectura
+    ? Date.parse(lectura.cita.reloj_servidor) + Math.max(0, instante - lectura.recibido)
+    : ahoraInicial
 
   useEffect(() => {
     function cerrarConEscape(evento) {
@@ -131,8 +158,10 @@ function DetalleCita({
   }, [onCerrar])
 
   const esFutura = new Date(cita.fecha_hora_inicio).getTime() > ahora
-  const puedeCancelar = cita.estado === 'confirmada' && esFutura
-  const puedeCerrarAtencion = cita.estado === 'confirmada' && !esFutura
+  const acciones = accionesAtencion(cita, ahora)
+  const puedeCancelar = acciones.cancelar
+  const puedeCerrarAtencion = acciones.clasificar
+  const bloqueado = actualizando || cargandoHistorial || Boolean(errorHistorial)
   const tiempoRestante = esProxima(cita, ahora)
     ? calcularTiempoRestanteCita(cita.fecha_hora_inicio, ahora)
     : null
@@ -155,6 +184,7 @@ function DetalleCita({
           className="citas-modal-cerrar"
           onClick={onCerrar}
           aria-label="Cerrar detalles de la cita"
+          disabled={actualizando}
         >
           <X size={19} />
         </button>
@@ -192,6 +222,10 @@ function DetalleCita({
             <dd>{obtenerHoraMexico(cita.fecha_hora_inicio)} h (Hora local de Oaxaca)</dd>
           </div>
           <div>
+            <dt>Finalización de la atención</dt>
+            <dd>{formatearFechaCita(finDeCita(cita))} (hora de Oaxaca)</dd>
+          </div>
+          <div>
             <dt>Servicio solicitado</dt>
             <dd>{cita.nombre_servicio || 'No especificado'}</dd>
           </div>
@@ -208,6 +242,25 @@ function DetalleCita({
             <dd>{formatearFechaCita(cita.fecha_reserva)}</dd>
           </div>
         </dl>
+        <section className="citas-historial-atencion" aria-label="Historial de atención">
+          <h3>Historial de atención</h3>
+          {cargandoHistorial && <p role="status">Consultando historial…</p>}
+          {errorHistorial && <p role="alert">{errorHistorial}</p>}
+          {!cargandoHistorial && !errorHistorial && !lectura?.historial.length &&
+            <p>No hay registros de atención anteriores. Las clasificaciones previas a este registro no se reconstruyen.</p>}
+          {lectura?.historial.length > 0 && <ol>
+            {lectura.historial.map(cambio => <li key={cambio.revision_estado}>
+              <strong>{ETIQUETAS_ESTADO[cambio.estado_anterior]} → {ETIQUETAS_ESTADO[cambio.estado_nuevo]}</strong>
+              <time dateTime={cambio.realizado_en}>{formatearFechaCita(cambio.realizado_en)}</time>
+              <small>Cuenta responsable: {cambio.cuenta_responsable}</small>
+            </li>)}
+          </ol>}
+          <button type="button" className="citas-boton citas-boton--secundario"
+            disabled={actualizando || cargandoHistorial || Boolean(correccion) || confirmandoCancelacion}
+            onClick={() => { setCargandoHistorial(true); setRecargaHistorial(valor => valor + 1) }}>
+            Actualizar detalles
+          </button>
+        </section>
 
         {error && (
           <p className="citas-alerta citas-alerta--error" role="alert">
@@ -216,14 +269,30 @@ function DetalleCita({
         )}
 
         <p className="citas-modal-nota">
-          {cita.estado !== 'confirmada'
-            ? 'Esta cita se encuentra en el historial de estados finalizados o cancelados.'
+          {cita.estado === 'cancelada'
+            ? 'Esta cita está cancelada y no puede reclasificarse.'
+            : cita.estado !== 'confirmada'
+              ? 'Puedes corregir una clasificación accidental. La corrección conservará el registro anterior.'
             : esFutura
               ? 'Puedes cancelar esta cita si el centro no podrá atender en ese horario. Al cancelarla, el paciente será notificado y el espacio se liberará.'
-              : 'La hora de la cita ya inició: puedes marcarla como completada o registrar que el paciente no asistió.'}
+               : puedeCerrarAtencion
+                 ? 'La hora completa ya concluyó: registra el resultado real de la atención.'
+                 : 'La cita está en curso. Solo podrás clasificarla cuando concluya la hora completa de atención.'}
         </p>
 
-        {confirmandoCancelacion ? (
+        {correccion ? (
+          <div className="citas-confirmacion-caja" role="alertdialog" aria-label="Confirmar corrección de atención">
+            <p><strong>¿Cambiar de {ETIQUETAS_ESTADO[cita.estado]} a {ETIQUETAS_ESTADO[correccion]}?</strong>
+              <span>Se conservará el estado anterior y se registrarán la fecha y tu cuenta responsable. No se creará otra reserva ni se reactivará el cupo.</span>
+            </p>
+            <div className="citas-modal-acciones">
+              <button type="button" className="citas-boton citas-boton--oscuro" disabled={bloqueado}
+                onClick={() => onCambiarEstado(correccion, true, cita)}>Sí, corregir clasificación</button>
+              <button type="button" className="citas-boton citas-boton--secundario" disabled={actualizando}
+                onClick={() => setCorreccion(null)}>Conservar clasificación</button>
+            </div>
+          </div>
+        ) : confirmandoCancelacion ? (
           <div className="citas-confirmacion-caja" role="alertdialog" aria-label="Confirmar cancelación">
             <p>
               <strong>¿Confirmas cancelar la cita de {nombrePaciente(cita)}?</strong>
@@ -234,7 +303,7 @@ function DetalleCita({
                 type="button"
                 className="citas-boton citas-boton--peligro"
                 onClick={() => onCambiarEstado('cancelada')}
-                disabled={actualizando}
+                disabled={bloqueado}
               >
                 {actualizando ? 'Cancelando…' : 'Sí, cancelar cita'}
               </button>
@@ -242,7 +311,7 @@ function DetalleCita({
                 type="button"
                 className="citas-boton citas-boton--secundario"
                 onClick={() => setConfirmandoCancelacion(false)}
-                disabled={actualizando}
+                disabled={bloqueado}
               >
                 No, conservar cita
               </button>
@@ -255,7 +324,7 @@ function DetalleCita({
                 type="button"
                 className="citas-boton citas-boton--peligro"
                 onClick={() => setConfirmandoCancelacion(true)}
-                disabled={actualizando}
+                disabled={bloqueado}
               >
                 <XCircle size={15} aria-hidden="true" />
                 Cancelar cita
@@ -266,20 +335,26 @@ function DetalleCita({
                 <button
                   type="button"
                   className="citas-boton citas-boton--oscuro"
-                  onClick={() => onCambiarEstado('completada')}
-                  disabled={actualizando}
+                  onClick={() => onCambiarEstado('completada', false, cita)}
+                  disabled={bloqueado}
                 >
                   {actualizando ? 'Guardando…' : 'Marcar completada'}
                 </button>
                 <button
                   type="button"
                   className="citas-boton citas-boton--peligro"
-                  onClick={() => onCambiarEstado('no_asistio')}
-                  disabled={actualizando}
+                  onClick={() => onCambiarEstado('no_asistio', false, cita)}
+                  disabled={bloqueado}
                 >
                   Registrar no asistió
                 </button>
               </>
+            )}
+            {acciones.corregirA && (
+              <button type="button" className="citas-boton citas-boton--oscuro" disabled={bloqueado}
+                onClick={() => setCorreccion(acciones.corregirA)}>
+                Corregir a {ETIQUETAS_ESTADO[acciones.corregirA]}
+              </button>
             )}
             <button
               type="button"
@@ -313,6 +388,7 @@ export default function MisCitasClinica({ sesion, onSalir }) {
   const [actualizando, setActualizando] = useState(false)
   const [errorAccion, setErrorAccion] = useState('')
   const [mensaje, setMensaje] = useState('')
+  const enviando = useRef(false)
   const [searchParams, setSearchParams] = useSearchParams()
   const [soloHorasOcupadas, setSoloHorasOcupadas] = useState(false)
   const vistaActiva =
@@ -583,15 +659,17 @@ export default function MisCitasClinica({ sesion, onSalir }) {
     setSeleccionada(cita)
   }
 
-  async function cambiarEstadoCita(nuevoEstado, citaObjetivo = seleccionada) {
-    if (!citaObjetivo) return
+  async function cambiarEstadoCita(nuevoEstado, citaObjetivo = seleccionada, confirmarCorreccion = false) {
+    if (!citaObjetivo || enviando.current) return
+    enviando.current = true
     setActualizando(true)
     setErrorAccion('')
 
     try {
       const respuesta = await actualizarEstadoCitaClinica(
         citaObjetivo.id_cita,
-        nuevoEstado
+        nuevoEstado,
+        { revision_esperada: citaObjetivo.revision_estado, confirmar_correccion: confirmarCorreccion }
       )
       setMensaje(respuesta.mensaje || 'Estado de la cita actualizado.')
       setSeleccionada(null)
@@ -602,6 +680,7 @@ export default function MisCitasClinica({ sesion, onSalir }) {
         fallo.message || 'No se pudo actualizar el estado de la cita.'
       )
     } finally {
+      enviando.current = false
       setActualizando(false)
     }
   }
@@ -1204,12 +1283,13 @@ export default function MisCitasClinica({ sesion, onSalir }) {
           error={errorAccion}
           iniciarEnCancelacion={cancelarAlAbrir}
           onCerrar={() => {
+            if (actualizando) return
             setSeleccionada(null)
             setCancelarAlAbrir(false)
             setErrorAccion('')
           }}
-          onCambiarEstado={(nuevoEstado) =>
-            cambiarEstadoCita(nuevoEstado, seleccionada)
+          onCambiarEstado={(nuevoEstado, confirmar = false, actual = seleccionada) =>
+            cambiarEstadoCita(nuevoEstado, actual, confirmar)
           }
         />
       )}

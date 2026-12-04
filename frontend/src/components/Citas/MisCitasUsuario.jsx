@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import {
   AlertCircle, ArrowRight, CalendarDays, ExternalLink, MapPin,
   RefreshCw, ShieldCheck, X,
 } from 'lucide-react'
-import { cancelarCitaUsuario, consultarCitasUsuario } from '../../api/auth.js'
+import { cancelarCitaUsuario, consultarCitasUsuario, consultarCitaUsuario, invalidarCacheCitas, leerSesion } from '../../api/auth.js'
+import { useDialogFocus } from '../../utils/useDialogFocus.js'
+import { bloquearScrollFondo, establecerCapaActiva } from '../../utils/uiOverlays.js'
 import TarjetaCita from './TarjetaCita.jsx'
 import EncabezadoUsuario from '../Inicio/EncabezadoUsuario.jsx'
 import PiePagina from '../Inicio/PiePagina.jsx'
@@ -13,6 +15,7 @@ import {
 } from '../../utils/citasClinica.js'
 import { enlaceComoLlegar, ubicacionConfirmada } from '../../utils/centros.js'
 import { normalizarUrlExterna } from '../../utils/enlaces.js'
+import { resumenCita } from '../../utils/resumenCita.js'
 import '../../styles/Inicio.css'
 import './Citas.css'
 
@@ -28,6 +31,10 @@ function esCancelable(cita, ahora = Date.now()) {
 }
 
 function DetalleCita({ cita, ahora, cancelando, error, onCerrar, onCancelar }) {
+  const dialogoRef = useRef(null)
+  useDialogFocus(dialogoRef, true, onCerrar, cancelando)
+  useEffect(() => bloquearScrollFondo(), [])
+  const resumen = resumenCita(cita)
   const puedeCancelar = esCancelable(cita, ahora)
   const centroParaMapa = {
     latitud: cita.latitud_clinica,
@@ -43,7 +50,7 @@ function DetalleCita({ cita, ahora, cancelando, error, onCerrar, onCancelar }) {
     <div className="citas-modal-fondo" onMouseDown={(evento) => {
       if (evento.target === evento.currentTarget) onCerrar()
     }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="mis-citas-detalle-titulo" className="citas-modal">
+      <section ref={dialogoRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="mis-citas-detalle-titulo" className="citas-modal">
         <button type="button" className="citas-modal-cerrar" onClick={onCerrar} aria-label="Cerrar detalles de la cita"><X size={19} /></button>
         <span className="citas-etiqueta">DETALLE DE TU CITA</span>
         <h2 id="mis-citas-detalle-titulo">{cita.nombre_clinica || 'Clínica sin nombre'}</h2>
@@ -52,6 +59,7 @@ function DetalleCita({ cita, ahora, cancelando, error, onCerrar, onCancelar }) {
         </span>
         <dl className="citas-modal-datos">
           <div><dt>Identificador de la cita</dt><dd className="citas-folio-largo">{cita.id_cita}</dd></div>
+          <div><dt>Persona que recibirá la atención</dt><dd>{resumen.nombre}</dd></div>
           <div><dt>Fecha y hora</dt><dd>{formatearFechaCita(cita.fecha_hora_inicio)}</dd></div>
           <div><dt>Servicio</dt><dd>{cita.nombre_servicio || 'No especificado'}</dd></div>
           <div><dt>Clínica</dt><dd>{cita.nombre_clinica || 'No especificada'}</dd></div>
@@ -59,6 +67,7 @@ function DetalleCita({ cita, ahora, cancelando, error, onCerrar, onCancelar }) {
           <div><dt>Municipio</dt><dd>{cita.municipio_clinica || 'No especificado'}</dd></div>
           <div><dt>Teléfono de la clínica</dt><dd>{cita.telefono_clinica || 'No registrado'}</dd></div>
           <div><dt>Fecha de reserva</dt><dd>{formatearFechaCita(cita.fecha_reserva)}</dd></div>
+          <div><dt>Requisitos del servicio</dt><dd style={{ whiteSpace: 'pre-wrap' }}>{resumen.requisitos}</dd></div>
         </dl>
         {!urlComoLlegar && (
           <p className="citas-modal-nota" role="status">
@@ -68,7 +77,7 @@ function DetalleCita({ cita, ahora, cancelando, error, onCerrar, onCancelar }) {
         {error && <p className="citas-alerta citas-alerta--error" role="alert">{error}</p>}
         <p className="citas-modal-nota">
           {puedeCancelar
-            ? 'Puedes cancelar esta cita. Al hacerlo, el horario quedará disponible para otra persona.'
+            ? 'Puedes cancelar esta cita. La disponibilidad posterior seguirá respetando bloqueos y restricciones de la clínica.'
             : 'Solo puedes cancelar citas confirmadas que todavía no han comenzado.'}
         </p>
         <div className="citas-modal-acciones">
@@ -96,17 +105,22 @@ function DetalleCita({ cita, ahora, cancelando, error, onCerrar, onCancelar }) {
 }
 
 function ConfirmarCancelacion({ cita, cancelando, error, onVolver, onConfirmar }) {
+  const dialogoRef = useRef(null)
+  useDialogFocus(dialogoRef, true, onVolver, cancelando)
+  useEffect(() => bloquearScrollFondo(), [])
   return (
     <div className="citas-modal-fondo" onMouseDown={(evento) => {
-      if (evento.target === evento.currentTarget) onVolver()
+      if (!cancelando && evento.target === evento.currentTarget) onVolver()
     }}>
-      <section role="dialog" aria-modal="true" aria-labelledby="mis-citas-cancelar-titulo" className="citas-modal citas-modal--confirmacion">
+      <section ref={dialogoRef} tabIndex={-1} role="dialog" aria-modal="true" aria-labelledby="mis-citas-cancelar-titulo" className="citas-modal citas-modal--confirmacion">
         <span className="citas-etiqueta">CANCELAR CITA</span>
         <h2 id="mis-citas-cancelar-titulo">¿Cancelar esta cita?</h2>
         <p>
           Se cancelará tu cita en <strong>{cita.nombre_clinica || 'la clínica'}</strong> para el{' '}
-          <strong>{formatearFechaCita(cita.fecha_hora_inicio)}</strong>. El horario quedará libre y no se puede recuperar.
+          <strong>{formatearFechaCita(cita.fecha_hora_inicio)}</strong>, servicio <strong>{cita.nombre_servicio}</strong>.
+          Esta acción no se puede deshacer. El horario seguirá sujeto a los bloqueos y restricciones vigentes.
         </p>
+        <p className="citas-folio-largo">Identificador de la cita: {cita.id_cita}</p>
         {error && <p className="citas-alerta citas-alerta--error" role="alert">{error}</p>}
         <div className="citas-modal-acciones">
           <button type="button" className="citas-boton citas-boton--secundario" onClick={onVolver} disabled={cancelando}>
@@ -133,6 +147,17 @@ export default function MisCitasUsuario({ sesion, onSalir, sinEncabezado = false
   const [cancelando, setCancelando] = useState(false)
   const [errorAccion, setErrorAccion] = useState('')
   const [mensaje, setMensaje] = useState('')
+  const cancelandoRef = useRef(false)
+  const vigenteRef = useRef(false)
+  useEffect(() => {
+    vigenteRef.current = true
+    return () => { vigenteRef.current = false }
+  }, [])
+  const mostrandoDialogo = Boolean(seleccionada || citaACancelar)
+  useEffect(() => {
+    establecerCapaActiva('cita-paciente', mostrandoDialogo)
+    return () => establecerCapaActiva('cita-paciente', false)
+  }, [mostrandoDialogo])
 
   useEffect(() => {
     let vigente = true
@@ -152,17 +177,7 @@ export default function MisCitasUsuario({ sesion, onSalir, sinEncabezado = false
         setEstado('error')
       })
     return () => { vigente = false }
-  }, [recargar])
-
-  useEffect(() => {
-    function cerrarConEscape(evento) {
-      if (evento.key !== 'Escape') return
-      if (citaACancelar) setCitaACancelar(null)
-      else if (seleccionada) setSeleccionada(null)
-    }
-    document.addEventListener('keydown', cerrarConEscape)
-    return () => document.removeEventListener('keydown', cerrarConEscape)
-  }, [citaACancelar, seleccionada])
+   }, [recargar])
 
   const visibles = useMemo(() => filtrarCitas(citas, filtro, ahora), [citas, filtro, ahora])
   const proximas = useMemo(() => filtrarCitas(citas, 'proximas', ahora).length, [citas, ahora])
@@ -181,21 +196,42 @@ export default function MisCitasUsuario({ sesion, onSalir, sinEncabezado = false
   }
 
   async function confirmarCancelacion() {
-    if (!citaACancelar) return
+    if (!citaACancelar || cancelandoRef.current) return
+    const id = citaACancelar.id_cita
+    const token = sesion?.token
+    const vigente = () => vigenteRef.current && leerSesion()?.token === token
+    cancelandoRef.current = true
     setCancelando(true)
     setErrorAccion('')
     try {
-      const respuesta = await cancelarCitaUsuario(citaACancelar.id_cita)
-      setMensaje(respuesta.mensaje || 'Cita cancelada. El horario quedó libre.')
+      let respuesta
+      try {
+        respuesta = await cancelarCitaUsuario(id)
+      } catch (fallo) {
+        if (!vigente()) return
+        // Una respuesta perdida no prueba que la cancelación haya fallado.
+        try {
+          const actual = await consultarCitaUsuario(id)
+          if (actual.cita?.estado === 'cancelada') respuesta = actual
+        } catch { /* No inferir el resultado si tampoco podemos consultarlo. */ }
+        if (!respuesta) throw new Error(`${fallo.message || 'No se pudo cancelar la cita.'} No pudimos confirmar la cancelación. Puedes consultar de nuevo o reintentar sin duplicar la acción.`, { cause: fallo })
+      }
+      if (!vigente()) return
+      if (respuesta.cita?.id_cita !== id || respuesta.cita.estado !== 'cancelada') {
+        throw new Error('El servidor no confirmó la cancelación de esta cita. Actualiza tus citas antes de continuar.')
+      }
+      invalidarCacheCitas()
+      setCitas(lista => lista.map(cita => cita.id_cita === id ? respuesta.cita : cita))
+      setMensaje(respuesta.mensaje || 'Cita cancelada. Conservamos su referencia en el historial.')
       setCitaACancelar(null)
       setSeleccionada(null)
-      setEstado('cargando')
-      setRecargar((valor) => valor + 1)
+      setFiltro('historial')
+      setEstado('listo')
     } catch (fallo) {
-      setErrorAccion(fallo.message || 'No se pudo cancelar la cita. Inténtalo de nuevo.')
-      setCitaACancelar(null)
+      if (vigente()) setErrorAccion(fallo.message || 'No se pudo cancelar la cita. Inténtalo de nuevo.')
     } finally {
-      setCancelando(false)
+      cancelandoRef.current = false
+      if (vigente()) setCancelando(false)
     }
   }
 
@@ -282,7 +318,7 @@ export default function MisCitasUsuario({ sesion, onSalir, sinEncabezado = false
 
       <PiePagina />
 
-      {seleccionada && (
+      {seleccionada && !citaACancelar && (
         <DetalleCita
           cita={seleccionada}
           ahora={ahora}

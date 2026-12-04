@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useBlocker, useNavigate } from 'react-router-dom';
 import {
   AlertCircle,
   ArrowLeft,
@@ -22,12 +22,17 @@ import EncabezadoUsuario from './EncabezadoUsuario.jsx';
 import PiePagina from './PiePagina.jsx';
 import FiltroDesplegable from './FiltroDesplegable.jsx';
 import { normalizarYUnificarClinicas } from '../../data/clinicasDemo.js';
-import { consultarEspaciosClinica, solicitarCita } from '../../api/auth.js';
+import { consultarEspaciosClinica, solicitarCita, recuperarReserva, leerSesion } from '../../api/auth.js';
 import { validarEmail, validarTelefono, normalizarTelefono, MENSAJE_TELEFONO } from '../../utils/validaciones.js';
 import CampoTelefono from '../CampoTelefono.jsx';
-import { leerPerfilLocal, guardarPerfilLocal } from '../../utils/perfilLocal.js';
+import { leerBorradorAgenda, guardarBorradorAgenda, borrarBorradorAgenda } from '../../utils/borradorAgenda.js';
 import { horarioCentro } from '../../utils/centros.js';
+import { intervaloDesde, validarIntervalo } from '../../utils/periodosAgenda.js';
 import FolioCita from '../Citas/FolioCita.jsx';
+import { requisitosServicio, resumenCita } from '../../utils/resumenCita.js';
+import { ETIQUETAS_ESTADO } from '../../utils/citasClinica.js';
+import { destinoSalidaAgenda, tieneDatosAgenda } from '../../utils/salidaAgenda.js';
+import { establecerCapaActiva } from '../../utils/uiOverlays.js';
 import '../../styles/Inicio.css';
 
 import { NOMBRE_MIN, NOMBRE_MAX, NOMBRE_MIN as APELLIDOS_MIN, APELLIDOS_MAX, REGEX_NOMBRE as REGEX_SOLO_LETRAS, limpiarTextoNombre } from '../../utils/nombres.mjs';
@@ -36,14 +41,8 @@ function formatearHorarioDeCentro(clinica) {
   return horarioCentro(clinica);
 }
 
-function obtenerRequisitosDeCentro(_clinica, servicioSeleccionado) {
-  if (typeof servicioSeleccionado?.requisitos === 'string' && servicioSeleccionado.requisitos.trim()) {
-    return servicioSeleccionado.requisitos.trim();
-  }
-  return 'Requisitos no registrados para este servicio; confirma con el centro.';
-}
-
 const ZONA_HORARIA = 'America/Mexico_City';
+const SIN_ESPACIOS = [];
 const DIAS_SEMANA = ['Domingo', 'Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado'];
 const MESES = [
   'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
@@ -79,16 +78,6 @@ function describirFecha(isoFecha) {
   };
 }
 
-function rangoDeConsulta(dias = 59) {
-  const hoy = new Date();
-  const hasta = new Date(hoy);
-  hasta.setDate(hoy.getDate() + dias);
-  return {
-    desde: hoy.toLocaleDateString('sv-SE', { timeZone: ZONA_HORARIA }),
-    hasta: hasta.toLocaleDateString('sv-SE', { timeZone: ZONA_HORARIA }),
-  };
-}
-
 function etiquetaHora(fechaHora) {
   return new Date(fechaHora).toLocaleTimeString('es-MX', {
     timeZone: ZONA_HORARIA, hour: '2-digit', minute: '2-digit', hour12: false,
@@ -104,6 +93,8 @@ function etiquetaHora(fechaHora) {
  */
 export default function AgendarCitaDatos({
   clinica = null,
+  idClinicaInicial = '',
+  origenNavegacion = '',
   clinicas = [],
   cargandoClinicas = false,
   errorClinicas = '',
@@ -115,13 +106,23 @@ export default function AgendarCitaDatos({
   sinEncabezado = false,
 }) {
   const correoSesion = sesion?.cuenta?.correo || '';
-  const datosPerfilGuardados = useMemo(
-    () => leerPerfilLocal(sesion?.cuenta?.id),
-    [sesion?.cuenta?.id]
-  );
-  const nombreSesion = sesion?.cuenta?.nombre || datosPerfilGuardados.nombre || '';
-  const apellidosSesion = sesion?.cuenta?.apellidos || datosPerfilGuardados.apellidos || '';
-  const telefonoSesion = sesion?.cuenta?.telefono || datosPerfilGuardados.telefono || '';
+  const [guardadoInicial] = useState(() => {
+    const registro = leerBorradorAgenda(sesion);
+    if (registro?.tipo === 'borrador' && idClinicaInicial && registro.datos.id_clinica !== idClinicaInicial)
+      return { ...registro, datos: { ...registro.datos, id_clinica: idClinicaInicial,
+        id_servicio: '', id_espacio: '', fecha: '', paso: 1 } };
+    return registro;
+  });
+  const inicial = guardadoInicial?.datos;
+  const navigate = useNavigate();
+  const [destinoSalida] = useState(() => destinoSalidaAgenda(inicial?.origen || origenNavegacion, idClinicaInicial));
+  const salidaAceptada = useRef(false);
+  const [mostrarSalida, setMostrarSalida] = useState(false);
+  const [errorSalida, setErrorSalida] = useState('');
+  const restaurandoBorrador = useRef(guardadoInicial?.tipo === 'borrador');
+  const nombreSesion = inicial?.nombres ?? sesion?.cuenta?.nombre ?? '';
+  const apellidosSesion = inicial?.apellidos ?? sesion?.cuenta?.apellidos ?? '';
+  const telefonoSesion = inicial?.telefono ?? sesion?.cuenta?.telefono ?? '';
 
   // Catálogo de centros habilitados para agendar citas (no se preselecciona ninguno al entrar directo).
   const catalogoCentros = useMemo(() => {
@@ -138,20 +139,22 @@ export default function AgendarCitaDatos({
   }, [clinicas, clinica]);
 
   const [idClinicaElegida, setIdClinicaElegida] = useState(
-    () => clinica?.id_clinica || ''
+    () => inicial?.id_clinica || idClinicaInicial || clinica?.id_clinica || ''
   );
+  const [consulta, setConsulta] = useState(null);
 
   const clinicaActiva = useMemo(
     () =>
       idClinicaElegida
         ? catalogoCentros.find((c) => c.id_clinica === idClinicaElegida) ||
           (clinica?.id_clinica === idClinicaElegida ? clinica : null)
+          || (consulta?.id_clinica === idClinicaElegida ? consulta.clinica : null)
         : null,
-    [catalogoCentros, idClinicaElegida, clinica]
+    [catalogoCentros, idClinicaElegida, clinica, consulta]
   );
 
   // Estado de navegación entre los 3 pasos (1: Datos, 2: Fecha y hora, 3: Confirmación)
-  const [pasoActual, setPasoActual] = useState(1);
+  const [pasoActual, setPasoActual] = useState(() => Math.min(inicial?.paso || 1, 2));
 
   // Datos del Paso 1 (tabla `usuarios`)
   const [nombres, setNombres] = useState(() => limpiarTextoNombre(nombreSesion, NOMBRE_MAX));
@@ -163,35 +166,64 @@ export default function AgendarCitaDatos({
   const correoFinal = correoSesion || correoContacto;
 
   // Espacios reales de la sede (`espacios_disponibles` -> `clinicas_servicios` -> `servicios`).
-  const [espaciosDisponibles, setEspaciosDisponibles] = useState([]);
   const [cargandoEspacios, setCargandoEspacios] = useState(true);
   // Sin centro seleccionado no hay consulta en curso que esperar.
-  const esperandoEspacios = Boolean(clinicaActiva?.id_clinica) && cargandoEspacios;
+  const esperandoEspacios = Boolean(idClinicaElegida) && cargandoEspacios;
   const [errorEspacios, setErrorEspacios] = useState('');
   const [recargaEspacios, setRecargaEspacios] = useState(0);
+  const [consultaDesde, setConsultaDesde] = useState(() => inicial?.desde && inicial.desde >= isoHoyLocal() ? inicial.desde : isoHoyLocal());
+  const espaciosDisponibles = consulta?.id_clinica === idClinicaElegida && consulta?.desde === consultaDesde
+    ? consulta.espacios : SIN_ESPACIOS;
+  const secuenciaConsulta = useRef(0);
 
   useEffect(() => {
-    const idClinica = clinicaActiva?.id_clinica;
+    const idClinica = idClinicaElegida;
     if (!idClinica) return undefined;
 
     let vigente = true;
-    consultarEspaciosClinica(idClinica, { ...rangoDeConsulta(), incluirEstado: true })
+    const secuencia = ++secuenciaConsulta.current;
+    consultarEspaciosClinica(idClinica, { ...intervaloDesde(consultaDesde, 60), incluirEstado: true })
       .then((respuesta) => {
-        if (!vigente) return;
-        setEspaciosDisponibles(Array.isArray(respuesta.espacios) ? respuesta.espacios : []);
+        if (!vigente || secuencia !== secuenciaConsulta.current) return;
+        setConsulta({ ...respuesta, id_clinica: idClinica, desde: consultaDesde,
+          espacios: Array.isArray(respuesta.espacios) ? respuesta.espacios : [] });
         setErrorEspacios('');
+        if (restaurandoBorrador.current) {
+          restaurandoBorrador.current = false;
+          const seleccionado = respuesta.espacios?.find(e => e.id_espacio === inicial?.id_espacio &&
+            e.id_clinica_servicio === inicial?.id_servicio);
+          const valido = seleccionado && seleccionado.disponible !== false && seleccionado.habilitado !== false &&
+            seleccionado.es_futuro !== false && esFechaHoraFutura(seleccionado.fecha_hora_inicio) &&
+            isoFechaLocal(seleccionado.fecha_hora_inicio) === inicial?.fecha;
+          if (inicial?.paso === 3 && valido) setPasoActual(3);
+          else if (inicial?.id_espacio && !valido) {
+            setIdEspacioSeleccionado('');
+            setPasoActual(2);
+            setAvisoBorrador('El horario guardado ya no está disponible o fue bloqueado. Elige otro; conservamos tus datos válidos.');
+          } else setAvisoBorrador('Recuperamos tu borrador. Revisa los datos y los requisitos vigentes antes de continuar.');
+          if (!respuesta.espacios?.some(e => e.id_clinica_servicio === inicial?.id_servicio))
+            setIdClinicaServicioSeleccionado('');
+        }
       })
       .catch((error) => {
-        if (!vigente) return;
-        setEspaciosDisponibles([]);
+        if (!vigente || secuencia !== secuenciaConsulta.current) return;
+        setConsulta(null);
         setErrorEspacios(error.message || 'No se pudieron consultar los horarios disponibles.');
+        if (restaurandoBorrador.current && [400, 404].includes(error.status)) {
+          restaurandoBorrador.current = false;
+          setIdClinicaElegida('');
+          setIdClinicaServicioSeleccionado('');
+          setIdEspacioSeleccionado('');
+          setPasoActual(1);
+          setAvisoBorrador('La clínica del borrador ya no está disponible. Conservamos tus datos para elegir otra.');
+        }
       })
       .finally(() => {
-        if (vigente) setCargandoEspacios(false);
+        if (vigente && secuencia === secuenciaConsulta.current) setCargandoEspacios(false);
       });
 
     return () => { vigente = false; };
-  }, [clinicaActiva?.id_clinica, recargaEspacios]);
+  }, [idClinicaElegida, recargaEspacios, consultaDesde, inicial]);
 
   // Catálogo de servicios de la clínica activa (`clinicas_servicios` + `servicios`).
   // Solo se ofrecen servicios que tengan al menos un espacio reservable.
@@ -201,7 +233,7 @@ export default function AgendarCitaDatos({
       if (porServicio.has(espacio.id_clinica_servicio)) continue;
       porServicio.set(espacio.id_clinica_servicio, {
         id_clinica_servicio: espacio.id_clinica_servicio,
-        id_clinica: clinicaActiva?.id_clinica || '',
+        id_clinica: idClinicaElegida,
         id_servicio: espacio.id_servicio,
         nombre: espacio.nombre_servicio,
         categoria: espacio.categoria || '',
@@ -211,18 +243,19 @@ export default function AgendarCitaDatos({
       });
     }
     return [...porServicio.values()];
-  }, [espaciosDisponibles, clinicaActiva]);
+  }, [espaciosDisponibles, idClinicaElegida]);
 
   // Datos del Paso 2 (`clinicas_servicios` y `espacios_disponibles`)
-  const [idClinicaServicioSeleccionado, setIdClinicaServicioSeleccionado] = useState('');
-  const [fechaSeleccionadaIso, setFechaSeleccionadaIso] = useState('');
-  const [idEspacioSeleccionado, setIdEspacioSeleccionado] = useState('');
+  const [idClinicaServicioSeleccionado, setIdClinicaServicioSeleccionado] = useState(inicial?.id_servicio || '');
+  const [fechaSeleccionadaIso, setFechaSeleccionadaIso] = useState(inicial?.fecha || '');
+  const [idEspacioSeleccionado, setIdEspacioSeleccionado] = useState(inicial?.id_espacio || '');
 
   const servicioSeleccionadoObj =
     serviciosClinica.find((s) => s.id_clinica_servicio === idClinicaServicioSeleccionado) ||
-    serviciosClinica[0];
+    null;
 
   const fechasDisponibles = useMemo(() => {
+    if (!servicioSeleccionadoObj) return [];
     const hoyIso = isoHoyLocal();
     const fechas = new Set();
     for (const espacio of espaciosDisponibles) {
@@ -277,10 +310,160 @@ export default function AgendarCitaDatos({
   const [citaRegistrada, setCitaRegistrada] = useState(null);
   const [errorSolicitudCita, setErrorSolicitudCita] = useState('');
   const [errorFormulario, setErrorFormulario] = useState('');
+  const [operacion, setOperacion] = useState(guardadoInicial?.operacion || '');
+  const [datosOperacion, setDatosOperacion] = useState(guardadoInicial?.tipo === 'pendiente' ? inicial : null);
+  const [recuperando, setRecuperando] = useState(Boolean(guardadoInicial?.operacion));
+  const [errorOperacion, setErrorOperacion] = useState('');
+  const [reintentoOperacion, setReintentoOperacion] = useState(0);
+  const [avisoBorrador, setAvisoBorrador] = useState('');
+  const [errorPersistencia, setErrorPersistencia] = useState('');
+  const requiereConfirmacionSalida = !citaRegistrada && (Boolean(operacion) || tieneDatosAgenda({
+    nombres, apellidos, telefono, id_clinica: idClinicaElegida,
+    id_servicio: idClinicaServicioSeleccionado, id_espacio: idEspacioSeleccionado, fecha: fechaSeleccionadaIso,
+  }));
+  const bloqueo = useBlocker(({ currentLocation, nextLocation }) =>
+    !salidaAceptada.current && leerSesion()?.token === sesion?.token && requiereConfirmacionSalida &&
+    (currentLocation.pathname !== nextLocation.pathname || currentLocation.search !== nextLocation.search));
+  const salidaBloqueada = mostrarSalida || bloqueo.state === 'blocked';
+  useEffect(() => {
+    establecerCapaActiva('salida-agenda', salidaBloqueada);
+    return () => establecerCapaActiva('salida-agenda', false);
+  }, [salidaBloqueada]);
+  useEffect(() => {
+    if (!requiereConfirmacionSalida) return undefined;
+    // Fuera del router (recarga, cerrar pestaña o salir a otro documento) solo
+    // el navegador puede confirmar la salida. No borrar aquí: también es recarga.
+    const advertir = evento => {
+      if (salidaAceptada.current || leerSesion()?.token !== sesion?.token) return;
+      evento.preventDefault();
+      evento.returnValue = '';
+    };
+    window.addEventListener('beforeunload', advertir);
+    return () => window.removeEventListener('beforeunload', advertir);
+  }, [requiereConfirmacionSalida, sesion?.token]);
 
-  const nombreCentro = clinicaActiva?.nombre || 'Selecciona un establecimiento';
-  const municipioCentro = clinicaActiva?.municipio || 'Oaxaca';
-  const direccionCentro = clinicaActiva?.direccion || 'Pendiente de seleccionar establecimiento';
+  function continuarAgendando() {
+    setMostrarSalida(false);
+    setErrorSalida('');
+    if (bloqueo.state === 'blocked') bloqueo.reset();
+  }
+
+  function confirmarSalida() {
+    // Eliminar el borrador no equivale a cancelar una reserva.
+    if (!borrarBorradorAgenda(undefined, { conservarOperacion: Boolean(operacion && !citaRegistrada) })) {
+      setErrorSalida('No pudimos descartar el borrador de forma segura. Intenta de nuevo antes de salir.');
+      return;
+    }
+    salidaAceptada.current = true;
+    // Limpiar también el estado en memoria antes de navegar: Atrás inmediato o
+    // una página conservada por el navegador no deben revivir datos descartados.
+    restaurandoBorrador.current = false;
+    secuenciaConsulta.current++;
+    setNombres(limpiarTextoNombre(sesion?.cuenta?.nombre || '', NOMBRE_MAX));
+    setApellidos(limpiarTextoNombre(sesion?.cuenta?.apellidos || '', APELLIDOS_MAX));
+    setTelefono(sesion?.cuenta?.telefono || '');
+    setIdClinicaElegida('');
+    setIdClinicaServicioSeleccionado('');
+    setFechaSeleccionadaIso('');
+    setIdEspacioSeleccionado('');
+    setConsulta(null);
+    setDatosOperacion(null);
+    if (!operacion || citaRegistrada) {
+      setOperacion('');
+      setCitaRegistrada(null);
+    }
+    setPasoActual(1);
+    setMostrarSalida(false);
+    if (bloqueo.state === 'blocked') bloqueo.proceed();
+    else navigate(destinoSalida);
+  }
+
+  function solicitarSalida() {
+    if (requiereConfirmacionSalida) setMostrarSalida(true);
+    else confirmarSalida();
+  }
+
+  useEffect(() => {
+    const alVolver = () => {
+      if (window.location.pathname === '/agendar-cita' && salidaAceptada.current) {
+        salidaAceptada.current = false;
+      }
+    };
+    window.addEventListener('pageshow', alVolver);
+    window.addEventListener('popstate', alVolver);
+    return () => {
+      window.removeEventListener('pageshow', alVolver);
+      window.removeEventListener('popstate', alVolver);
+    };
+  }, []);
+
+  const dialogoSalida = (
+    <ModalConfirmacion
+      abierto={salidaBloqueada}
+      titulo="¿Deseas salir del agendamiento?"
+      mensaje={<>
+        {operacion && !citaRegistrada
+          ? 'El resultado de tu reserva aún debe comprobarse. Al salir quitaremos los datos del formulario, pero conservaremos la referencia de operación para recuperar la cita si se registró. Salir no cancela ninguna cita.'
+          : 'Si sales, perderás los datos ingresados y tendrás que iniciar nuevamente el proceso.'}
+        {errorSalida && <span role="alert">{errorSalida}</span>}
+      </>}
+      textoCancelar="Continuar agendando"
+      textoConfirmar="Salir del agendamiento"
+      onCancelar={continuarAgendando}
+      onConfirmar={confirmarSalida}
+    />
+  );
+
+  useEffect(() => {
+    if (!operacion || citaRegistrada || enviandoCita) return undefined;
+    let vigente = true;
+    recuperarReserva(operacion).then(respuesta => {
+      if (!vigente || salidaAceptada.current || leerSesion()?.token !== sesion?.token) return;
+      setCitaRegistrada(respuesta.cita);
+      setPasoActual(3);
+      try { guardarBorradorAgenda(sesion, null, { tipo: 'confirmada', operacion }); }
+      catch {
+        borrarBorradorAgenda();
+        setAvisoBorrador('Tu cita está guardada. No pudimos conservar el recibo temporal: guarda su referencia o consúltala en Mis citas.');
+      }
+      setErrorOperacion('');
+    }).catch(error => {
+      if (vigente) setErrorOperacion(error.status === 404
+        ? datosOperacion
+          ? 'No encontramos una reserva confirmada para esta operación. Puedes reintentar la misma solicitud.'
+          : 'Aún no encontramos una reserva para esta referencia. Conservamos la operación: vuelve a comprobar su resultado o consulta Mis citas. No se enviará otra reserva automáticamente.'
+        : 'No pudimos comprobar la reserva. Revisa tu conexión y vuelve a consultar o reintenta la misma solicitud.');
+    }).finally(() => { if (vigente) setRecuperando(false); });
+    return () => { vigente = false; };
+  }, [operacion, citaRegistrada, enviandoCita, reintentoOperacion, sesion, datosOperacion]);
+
+  useEffect(() => {
+    if (salidaAceptada.current || (restaurandoBorrador.current && idClinicaElegida) || operacion || citaRegistrada) return undefined;
+    let vigente = true;
+    queueMicrotask(() => {
+      if (!vigente || salidaAceptada.current || leerSesion()?.token !== sesion?.token) return;
+      try {
+        if (!tieneDatosAgenda({ nombres, apellidos, telefono, id_clinica: idClinicaElegida,
+          id_servicio: idClinicaServicioSeleccionado, id_espacio: idEspacioSeleccionado, fecha: fechaSeleccionadaIso })) {
+          borrarBorradorAgenda();
+          setErrorPersistencia('');
+          return;
+        }
+        guardarBorradorAgenda(sesion, { nombres, apellidos, telefono, id_clinica: idClinicaElegida,
+          id_servicio: idClinicaServicioSeleccionado, id_espacio: idEspacioSeleccionado,
+          fecha: fechaSeleccionadaIso, desde: consultaDesde, paso: pasoActual, origen: destinoSalida });
+        setErrorPersistencia('');
+      } catch {
+        setErrorPersistencia('No se puede guardar el borrador temporal. Habilita el almacenamiento de esta pestaña antes de confirmar.');
+      }
+    });
+    return () => { vigente = false; };
+  }, [nombres, apellidos, telefono, idClinicaElegida, idClinicaServicioSeleccionado,
+    idEspacioSeleccionado, fechaSeleccionadaIso, consultaDesde, pasoActual, sesion, operacion, citaRegistrada, destinoSalida]);
+
+  const centroPublicado = consulta?.id_clinica === idClinicaElegida ? consulta.clinica : null;
+  const nombreCentro = citaRegistrada?.nombre_clinica || centroPublicado?.nombre || clinicaActiva?.nombre || 'Selecciona un establecimiento';
+  const municipioCentro = citaRegistrada?.municipio_clinica || centroPublicado?.municipio || 'Municipio no registrado';
 
   const espacioSeleccionadoObj =
     espaciosDelDia.find((e) => e.id_espacio === idEspacioSeleccionado && e.habilitado) ||
@@ -290,14 +473,23 @@ export default function AgendarCitaDatos({
     ? `${clinicaActiva.nombre.replace(/^Punto Fijo de Detección\s*[–-]\s*/i, '')} - ${municipioCentro}`
     : 'Sin establecimiento seleccionado';
 
-  const requisitoResumen = obtenerRequisitosDeCentro(clinicaActiva, servicioSeleccionadoObj);
+  const requisitoResumen = requisitosServicio(servicioSeleccionadoObj);
   const horarioResumen = formatearHorarioDeCentro(clinicaActiva);
+  const resumen = resumenCita(citaRegistrada || {
+    paciente_nombre: nombres.trim(), paciente_apellidos: apellidos.trim(),
+    paciente_correo: correoFinal.trim(), paciente_telefono: telefono.trim(),
+    nombre_clinica: centroPublicado?.nombre, municipio_clinica: centroPublicado?.municipio,
+    direccion_clinica: centroPublicado?.direccion, nombre_servicio: servicioSeleccionadoObj?.nombre,
+    requisitos: servicioSeleccionadoObj?.requisitos, fecha_hora_inicio: espacioSeleccionadoObj?.fecha_hora_inicio,
+  });
 
   const manejarCambioClinica = (nuevoIdClinica) => {
+    secuenciaConsulta.current++;
     setIdClinicaElegida(nuevoIdClinica);
     setErrorSolicitudCita('');
     setErrorFormulario('');
     setCitaRegistrada(null);
+    setConsulta(null);
     setIdClinicaServicioSeleccionado('');
     setFechaSeleccionadaIso('');
     setIdEspacioSeleccionado('');
@@ -361,8 +553,8 @@ export default function AgendarCitaDatos({
   };
 
   // Paso 2 -> Paso 3
-  const manejarAvanzarPaso3 = (e) => {
-    e.preventDefault();
+  const manejarAvanzarPaso3 = async (e) => {
+    e?.preventDefault();
     setErrorFormulario('');
     setErrorSolicitudCita('');
 
@@ -378,7 +570,31 @@ export default function AgendarCitaDatos({
       return;
     }
 
-    setPasoActual(3);
+    // Releer la información publicada al preparar el resumen, no reutilizar el
+    // directorio que pudo cargarse antes de cambiar datos o autorizar una ficha.
+    setCargandoEspacios(true);
+    const secuencia = ++secuenciaConsulta.current;
+    try {
+      const respuesta = await consultarEspaciosClinica(idClinicaElegida, {
+        ...intervaloDesde(consultaDesde, 60), incluirEstado: true,
+      });
+      if (secuencia !== secuenciaConsulta.current) return;
+      const espacio = respuesta.espacios?.find(item => item.id_espacio === idEspacioSeleccionado &&
+        item.id_clinica_servicio === idClinicaServicioSeleccionado);
+      setConsulta({ ...respuesta, id_clinica: idClinicaElegida, desde: consultaDesde });
+      if (!espacio || espacio.disponible === false || espacio.habilitado === false ||
+          espacio.es_futuro === false || !esFechaHoraFutura(espacio.fecha_hora_inicio)) {
+        setIdEspacioSeleccionado('');
+        setErrorFormulario('El horario ya no está disponible. Revisa el servicio, la fecha y la hora.');
+        return;
+      }
+      setPasoActual(3);
+    } catch {
+      if (secuencia === secuenciaConsulta.current)
+        setErrorFormulario('No se pudo actualizar el resumen de la cita. Intenta de nuevo antes de confirmar.');
+    } finally {
+      if (secuencia === secuenciaConsulta.current) setCargandoEspacios(false);
+    }
   };
 
   // Confirmar cita: el registro solo existe si `POST /api/citas` responde correctamente.
@@ -404,70 +620,69 @@ export default function AgendarCitaDatos({
     }
 
     setMostrarModalConfirmarCita(false);
+    const idOperacion = crypto.randomUUID();
+    const datos = { nombres, apellidos, telefono, id_clinica: idClinicaElegida,
+      id_servicio: idClinicaServicioSeleccionado, id_espacio: espacioSeleccionadoObj.id_espacio,
+      fecha: fechaSeleccionadaObj.isoFecha, desde: consultaDesde, paso: 3, origen: destinoSalida };
+    try {
+      guardarBorradorAgenda(sesion, datos, { tipo: 'pendiente', operacion: idOperacion });
+    } catch {
+      setErrorSolicitudCita('No pudimos guardar la operación de recuperación. No se envió la reserva; habilita el almacenamiento temporal e intenta de nuevo.');
+      return;
+    }
+    setOperacion(idOperacion);
+    setDatosOperacion(datos);
+    await enviarOperacion(datos, idOperacion);
+  };
+
+  async function enviarOperacion(datos, idOperacion) {
+    if (enviandoCitaRef.current) return;
+    if (leerSesion()?.token !== sesion?.token) return;
+    try { guardarBorradorAgenda(sesion, datos, { tipo: 'pendiente', operacion: idOperacion }); }
+    catch {
+      setErrorOperacion('No se envió la solicitud: no pudimos conservar su clave temporal. Puedes consultar la reserva existente.');
+      return;
+    }
     enviandoCitaRef.current = true;
     setEnviandoCita(true);
-
+    setErrorOperacion('');
     try {
-      const telefonoEnviado = normalizarTelefono(telefono);
-      const nombreEnviado = nombres.trim();
-      const apellidosEnviados = apellidos.trim();
-      const respuesta = await solicitarCita(espacioSeleccionadoObj.id_espacio, {
-        telefono: telefonoEnviado,
-        nombre: nombreEnviado,
-        apellidos: apellidosEnviados,
+      // Siempre repetir los datos congelados con la misma clave, aunque el
+      // servidor ya hubiera guardado la cita antes de perderse su respuesta.
+      const respuesta = await solicitarCita(datos.id_espacio, {
+        id_operacion: idOperacion, telefono: normalizarTelefono(datos.telefono),
+        nombre: datos.nombres.trim(), apellidos: datos.apellidos.trim(),
       });
-      guardarPerfilLocal(sesion?.cuenta?.id, {
-        nombre: nombreEnviado,
-        apellidos: apellidosEnviados,
-        telefono: telefonoEnviado,
-      });
-      setCitaRegistrada({
-        ...respuesta.cita,
-        mensaje_servidor: respuesta.mensaje,
-        usuario: {
-          nombre: nombreEnviado,
-          apellidos: apellidosEnviados,
-          telefono: respuesta.cita?.paciente_telefono || telefonoEnviado || 'No especificado',
-          correo: correoFinal.trim(),
-        },
-        clinica_servicio: {
-          id_clinica_servicio: servicioSeleccionadoObj?.id_clinica_servicio,
-          id_clinica: clinicaActiva?.id_clinica,
-          nombre_clinica: nombreCentro,
-          municipio: municipioCentro,
-          direccion: direccionCentro,
-          nombre_servicio: servicioSeleccionadoObj?.nombre,
-          categoria: servicioSeleccionadoObj?.categoria,
-          requisitos: requisitoResumen,
-        },
-        espacio: {
-          id_espacio: espacioSeleccionadoObj?.id_espacio,
-          fecha_etiqueta: fechaSeleccionadaObj?.etiquetaCompleta,
-          hora_etiqueta: espacioSeleccionadoObj?.etiqueta,
-          fecha_hora_inicio: espacioSeleccionadoObj?.fecha_hora_inicio,
-          habilitado: true,
-        },
-      });
-
-      if (typeof onCitaConfirmada === 'function') {
-        onCitaConfirmada(respuesta.cita);
+      if (salidaAceptada.current || leerSesion()?.token !== sesion?.token) return;
+      try {
+        guardarBorradorAgenda(sesion, null, { tipo: 'confirmada', operacion: idOperacion });
+      } catch {
+        borrarBorradorAgenda();
+        setAvisoBorrador('Tu cita está guardada. No pudimos conservar el recibo temporal: guarda su referencia o consúltala en Mis citas.');
       }
+      setCitaRegistrada(respuesta.cita);
+      setPasoActual(3);
+      onCitaConfirmada?.(respuesta.cita);
     } catch (error) {
-      setCitaRegistrada(null);
-      const mensajeError = error.message || 'No se pudo registrar la cita. Inténtalo de nuevo.';
-      if (/reservado|disponible|pas[oó]|existe/i.test(mensajeError)) {
+      if (salidaAceptada.current || leerSesion()?.token !== sesion?.token) return;
+      if (error.status >= 400 && error.status < 500 && error.codigo !== 'OPERACION_RESERVA_INCOMPATIBLE') {
+        borrarBorradorAgenda();
+        setOperacion('');
+        setDatosOperacion(null);
         setIdEspacioSeleccionado('');
+        setPasoActual(2);
         setCargandoEspacios(true);
-        setRecargaEspacios((valor) => valor + 1);
-        setErrorSolicitudCita(`${mensajeError} Por favor selecciona otro horario disponible en el Paso 2.`);
+        setRecargaEspacios(valor => valor + 1);
+        setErrorFormulario(`${error.message} Revisa el servicio y selecciona un horario disponible.`);
       } else {
-        setErrorSolicitudCita(mensajeError);
+        setErrorOperacion('No pudimos confirmar la respuesta del servidor. Reintenta esta misma operación para recuperar su resultado sin duplicarla.');
       }
     } finally {
       enviandoCitaRef.current = false;
       setEnviandoCita(false);
+      setRecuperando(true);
     }
-  };
+  }
 
   // Títulos superiores dinámicos según el paso activo
   const tituloPrincipal =
@@ -475,8 +690,8 @@ export default function AgendarCitaDatos({
       ? 'Primero, tus datos.'
       : pasoActual === 2
         ? 'Elige fecha y horario.'
-        : citaRegistrada
-          ? 'Tu cita ha sido confirmada.'
+         : citaRegistrada
+           ? citaRegistrada.estado === 'confirmada' ? 'Tu cita ha sido confirmada.' : 'Recuperamos tu cita registrada.'
           : 'Revisa y confirma tu cita.';
 
   const subtituloPrincipal =
@@ -486,7 +701,28 @@ export default function AgendarCitaDatos({
         ? 'Selecciona el servicio requerido y uno de los espacios habilitados en la unidad de salud.'
         : citaRegistrada
           ? 'Guarda los datos de tu reservación y presenta tus requisitos al acudir al centro.'
-          : 'Verifica el resumen de tu cita antes de confirmar tu reservación.';
+           : 'Verifica el resumen de tu cita antes de confirmar tu reservación.';
+
+  if (operacion && !citaRegistrada) return (
+    <div className="agendar-page">
+      {!sinEncabezado && <EncabezadoUsuario sesion={sesion} onSalir={onSalir} seccionActiva="agendar" />}
+      <main className="agendar-main"><section className="agendar-form-card" aria-label="Recuperación de reserva">
+        <h1>Comprobando tu reserva</h1>
+        <p>Referencia de operación (no es el identificador de una cita): <code>{operacion}</code></p>
+        {(recuperando || enviandoCita) && <p role="status">Consultando el resultado de la misma operación…</p>}
+        {errorOperacion && <p role="alert">{errorOperacion}</p>}
+        <button type="button" className="agendar-submit-btn" disabled={recuperando || enviandoCita}
+          onClick={() => { setRecuperando(true); setReintentoOperacion(n => n + 1); }}>
+          Comprobar reserva existente
+        </button>
+        {datosOperacion && <button type="button" className="agendar-submit-btn" disabled={recuperando || enviandoCita}
+          onClick={() => enviarOperacion(datosOperacion, operacion)}>Reintentar la misma reserva</button>}
+        <Link to="/mis-citas" className="agendar-back-link">Consultar Mis citas</Link>
+        <button type="button" className="agendar-back-link" style={{ minHeight: 44 }} onClick={solicitarSalida}>Salir del agendamiento</button>
+      </section></main>
+      {dialogoSalida}
+    </div>
+  );
 
   return (
     <div className="agendar-page">
@@ -510,6 +746,7 @@ export default function AgendarCitaDatos({
               <div className="agendar-subtitle-wrap">
                 <p className="agendar-subtitle-text">{subtituloPrincipal}</p>
               </div>
+              <button type="button" className="agendar-back-link" style={{ minHeight: 44 }} onClick={solicitarSalida}>Salir del agendamiento</button>
             </section>
 
             {/* Main Layout Container (1232px x 701px) */}
@@ -529,7 +766,7 @@ export default function AgendarCitaDatos({
                     <button
                       type="button"
                       onClick={() => !citaRegistrada && setPasoActual(1)}
-                      disabled={Boolean(citaRegistrada)}
+                      disabled={Boolean(citaRegistrada) || enviandoCita || esperandoEspacios}
                       className={`agendar-step-item agendar-step-btn ${pasoActual === 1 ? 'is-active' : pasoActual > 1 ? 'is-completed' : ''
                         }`}
                       aria-current={pasoActual === 1 ? 'step' : undefined}
@@ -551,7 +788,7 @@ export default function AgendarCitaDatos({
                           setPasoActual(2);
                         }
                       }}
-                      disabled={Boolean(citaRegistrada) || !nombres.trim() || !apellidos.trim()}
+                      disabled={Boolean(citaRegistrada) || enviandoCita || esperandoEspacios || !nombres.trim() || !apellidos.trim()}
                       className={`agendar-step-item agendar-step-btn ${pasoActual === 2 ? 'is-active' : pasoActual > 2 ? 'is-completed' : ''
                         }`}
                       aria-current={pasoActual === 2 ? 'step' : undefined}
@@ -575,11 +812,12 @@ export default function AgendarCitaDatos({
                           apellidos.trim() &&
                           espacioSeleccionadoObj
                         ) {
-                          setPasoActual(3);
+                          manejarAvanzarPaso3();
                         }
                       }}
                       disabled={
                         Boolean(citaRegistrada) ||
+                        enviandoCita || esperandoEspacios ||
                         !nombres.trim() ||
                         !apellidos.trim() ||
                         !espacioSeleccionadoObj
@@ -619,6 +857,8 @@ export default function AgendarCitaDatos({
 
               {/* Right Content Area / Form (813.33px x 697.67px, #FFFFFF) */}
               <section className="agendar-form-card" aria-labelledby="agendar-form-heading">
+                {avisoBorrador && <p role="status">{avisoBorrador}</p>}
+                {errorPersistencia && <p role="alert">{errorPersistencia}</p>}
                 {errorFormulario && (
                   <div className="auth-error-alert" role="alert" style={{ width: '100%' }}>
                     {errorFormulario}
@@ -787,7 +1027,7 @@ export default function AgendarCitaDatos({
                         {/* Tarjeta 2: Antes de acudir */}
                         <div className="agendar-summary-card">
                           <span className="agendar-summary-title">Antes de acudir</span>
-                          <span className="agendar-summary-regular">{requisitoResumen}</span>
+                          <span className="agendar-summary-regular agendar-requisitos">{requisitoResumen}</span>
                           <span className="agendar-summary-strong">
                             Horario: {horarioResumen}
                           </span>
@@ -800,7 +1040,7 @@ export default function AgendarCitaDatos({
                           {typeof onVolverAlCentro === 'function' ? (
                             <button
                               type="button"
-                              onClick={onVolverAlCentro}
+                              onClick={() => onVolverAlCentro(idClinicaElegida)}
                               className="agendar-back-link"
                             >
                               <ArrowLeft size={13} color="#414845" aria-hidden="true" />
@@ -842,6 +1082,33 @@ export default function AgendarCitaDatos({
                       </p>
                     </div>
 
+                    <form className="agendar-form" noValidate onSubmit={evento => {
+                      evento.preventDefault();
+                      const desde = new FormData(evento.currentTarget).get('desde');
+                      const fallo = validarIntervalo(desde, desde, isoHoyLocal());
+                      if (fallo) { setErrorFormulario(fallo); return; }
+                      setErrorFormulario('');
+                      setErrorSolicitudCita('');
+                      setFechaSeleccionadaIso('');
+                      setIdEspacioSeleccionado('');
+                      setConsulta(null);
+                      setCargandoEspacios(true);
+                      setConsultaDesde(desde);
+                      setRecargaEspacios(valor => valor + 1);
+                    }}>
+                      <div className="agendar-field-group">
+                        <label htmlFor="agendar-consulta-desde" className="agendar-label">Consultar disponibilidad desde</label>
+                        <input key={consultaDesde} id="agendar-consulta-desde" name="desde" type="date"
+                          className="agendar-input" min={isoHoyLocal()} max="9999-12-31"
+                          defaultValue={consultaDesde} required disabled={esperandoEspacios} />
+                        <p className="agendar-form-subtitle">
+                          Mostrando del {consultaDesde} al {intervaloDesde(consultaDesde, 60).hasta}. Puedes consultar fechas posteriores.
+                        </p>
+                      </div>
+                      <button type="submit" className="agendar-submit-btn" disabled={esperandoEspacios}>
+                        Consultar disponibilidad
+                      </button>
+                    </form>
                     <form className="agendar-form" onSubmit={manejarAvanzarPaso3} noValidate>
                       {esperandoEspacios && (
                         <div className="agendar-loading-skeletons" role="status" aria-label="Consultando servicios, fechas y horarios disponibles">
@@ -877,7 +1144,7 @@ export default function AgendarCitaDatos({
                       )}
                       {!esperandoEspacios && !errorEspacios && serviciosClinica.length === 0 && (
                         <p className="agendar-form-subtitle" role="status">
-                          Este centro no tiene horarios disponibles por ahora. Elige otro centro o inténtalo más tarde.
+                          Este centro no tiene horarios disponibles en este intervalo. Consulta otra fecha o elige otro centro.
                         </p>
                       )}
                       {/* 1. Servicio requerido (`clinicas_servicios` -> `id_clinica_servicio`) */}
@@ -952,7 +1219,10 @@ export default function AgendarCitaDatos({
                                 role="radio"
                                 aria-checked={seleccionado}
                                 disabled={!esp.habilitado}
-                                onClick={() => setIdEspacioSeleccionado(esp.id_espacio)}
+                                onClick={() => {
+                                  setIdEspacioSeleccionado(esp.id_espacio);
+                                  setFechaSeleccionadaIso(fechaSeleccionadaObj.isoFecha);
+                                }}
                                 className={`agendar-slot-btn ${seleccionado ? 'is-selected' : ''} ${esp.esPasado ? 'is-elapsed' : !esp.habilitado ? 'is-disabled' : ''}`}
                               >
                                 {esp.esPasado ? (
@@ -996,8 +1266,8 @@ export default function AgendarCitaDatos({
                         </div>
 
                         <div className="agendar-summary-card">
-                          <span className="agendar-summary-title">Requisitos del servicio</span>
-                          <span className="agendar-summary-regular">{requisitoResumen}</span>
+                          <span className="agendar-summary-title">Antes de acudir</span>
+                          <span className="agendar-summary-regular agendar-requisitos">{requisitoResumen}</span>
                           <span className="agendar-summary-strong">
                             Modalidad: Requiere cita previa
                           </span>
@@ -1011,12 +1281,13 @@ export default function AgendarCitaDatos({
                             type="button"
                             onClick={() => setPasoActual(1)}
                             className="agendar-back-link"
+                            disabled={esperandoEspacios}
                           >
                             <ArrowLeft size={13} color="#414845" aria-hidden="true" />
                             <span>Volver a tus datos</span>
                           </button>
 
-                          <button type="submit" className="agendar-submit-btn">
+                          <button type="submit" className="agendar-submit-btn" disabled={esperandoEspacios || !espacioSeleccionadoObj}>
                             <span className="agendar-submit-btn-text">
                               Revisar y confirmar
                             </span>
@@ -1037,7 +1308,7 @@ export default function AgendarCitaDatos({
                       <span className="agendar-form-step-label">PASO 3 DE 3</span>
                       <h2 id="agendar-form-heading" className="agendar-form-title">
                         {citaRegistrada
-                          ? '¡Tu cita se pidió correctamente!'
+                          ? citaRegistrada.estado === 'confirmada' ? '¡Tu cita se pidió correctamente!' : 'Detalle de la reserva recuperada'
                           : 'Resumen y confirmación de tu cita'}
                       </h2>
                       <p className="agendar-form-subtitle">
@@ -1053,12 +1324,11 @@ export default function AgendarCitaDatos({
                         <CheckCircle2 size={20} color="#001D14" aria-hidden="true" />
                         <div>
                           <strong>
-                            {citaRegistrada.mensaje_servidor ||
-                              '¡La cita se pidió correctamente!'}
+                            {citaRegistrada.estado === 'confirmada' ? '¡La cita se pidió correctamente!' : 'Reserva recuperada. Revisa su estado actual.'}
                           </strong>
                           <p style={{ margin: '2px 0 0', fontSize: '13px', color: '#414845' }}>
                             Estado:{' '}
-                            <strong>{citaRegistrada.estado}</strong>
+                            <strong>{ETIQUETAS_ESTADO[citaRegistrada.estado] || citaRegistrada.estado}</strong>
                           </p>
                           <FolioCita cita={citaRegistrada} />
                         </div>
@@ -1100,31 +1370,31 @@ export default function AgendarCitaDatos({
                         <div className="agendar-confirm-block-header">
                           <User size={15} color="#001D14" aria-hidden="true" />
                           <h3 className="agendar-confirm-block-title">
-                            1. Datos del solicitante
+                            1. Persona que recibirá la atención
                           </h3>
                         </div>
                         <div className="agendar-confirm-grid-2">
                           <div>
                             <span className="agendar-confirm-label">Nombre completo</span>
                             <p className="agendar-confirm-value">
-                              {nombres} {apellidos}
+                              {resumen.nombre}
                             </p>
                           </div>
                           <div>
                             <span className="agendar-confirm-label">Correo electrónico</span>
-                            <p className="agendar-confirm-value">{correoFinal}</p>
+                            <p className="agendar-confirm-value">{resumen.correo}</p>
                           </div>
                           <div>
                             <span className="agendar-confirm-label">Teléfono de contacto</span>
                             <p className="agendar-confirm-value">
-                              {telefono.trim() || 'No especificado'}
+                              {resumen.telefono}
                             </p>
                           </div>
                           <div>
                             <span className="agendar-confirm-label">Estado de solicitud</span>
                             <p className="agendar-confirm-value">
                               {citaRegistrada
-                                ? 'Cita solicitada / confirmada'
+                                ? ETIQUETAS_ESTADO[citaRegistrada.estado] || citaRegistrada.estado
                                 : errorSolicitudCita
                                   ? 'No se pudo enviar (revisar problema)'
                                   : 'Pendiente de confirmación'}
@@ -1144,21 +1414,21 @@ export default function AgendarCitaDatos({
                         <div className="agendar-confirm-grid-2">
                           <div>
                             <span className="agendar-confirm-label">Unidad de Salud</span>
-                            <p className="agendar-confirm-value">{nombreCentro}</p>
+                            <p className="agendar-confirm-value">{resumen.clinica}</p>
                           </div>
                           <div>
                             <span className="agendar-confirm-label">Servicio solicitado</span>
                             <p className="agendar-confirm-value">
-                              {servicioSeleccionadoObj?.nombre} ({servicioSeleccionadoObj?.categoria})
+                              {resumen.servicio}
                             </p>
                           </div>
                           <div>
                             <span className="agendar-confirm-label">Municipio</span>
-                            <p className="agendar-confirm-value">{municipioCentro}, Oaxaca</p>
+                            <p className="agendar-confirm-value">{resumen.municipio}</p>
                           </div>
                           <div>
                             <span className="agendar-confirm-label">Dirección</span>
-                            <p className="agendar-confirm-value">{direccionCentro}</p>
+                            <p className="agendar-confirm-value">{resumen.direccion}</p>
                           </div>
                         </div>
                       </div>
@@ -1175,20 +1445,20 @@ export default function AgendarCitaDatos({
                           <div>
                             <span className="agendar-confirm-label">Fecha programada</span>
                             <p className="agendar-confirm-value">
-                              {fechaSeleccionadaObj?.etiquetaCompleta}
+                              {resumen.inicio ? describirFecha(isoFechaLocal(resumen.inicio)).etiquetaCompleta : 'Por seleccionar'}
                             </p>
                           </div>
                           <div>
                             <span className="agendar-confirm-label">Hora de inicio</span>
                             <p className="agendar-confirm-value">
-                              {espacioSeleccionadoObj?.etiqueta}
+                              {resumen.inicio ? `${etiquetaHora(resumen.inicio)} h (hora de Oaxaca)` : 'Por seleccionar'}
                             </p>
                           </div>
                           <div style={{ gridColumn: '1 / -1' }}>
                             <span className="agendar-confirm-label">
                               Requisitos para acudir a la cita
                             </span>
-                            <p className="agendar-confirm-value">{requisitoResumen}</p>
+                            <p className="agendar-confirm-value agendar-requisitos">{resumen.requisitos}</p>
                           </div>
                         </div>
                       </div>
@@ -1225,10 +1495,18 @@ export default function AgendarCitaDatos({
                           </>
                         ) : (
                           <>
+                            <Link to="/mis-citas" className="agendar-back-link">Consultar Mis citas</Link>
                             <button
                               type="button"
                               onClick={() => {
+                                borrarBorradorAgenda();
+                                setOperacion('');
+                                setDatosOperacion(null);
                                 setCitaRegistrada(null);
+                                setIdClinicaServicioSeleccionado('');
+                                setFechaSeleccionadaIso('');
+                                setIdEspacioSeleccionado('');
+                                setConsulta(null);
                                 setErrorSolicitudCita('');
                                 setPasoActual(1);
                                 setCargandoEspacios(true);
@@ -1243,7 +1521,7 @@ export default function AgendarCitaDatos({
                             {typeof onVolverAlCentro === 'function' ? (
                               <button
                                 type="button"
-                                onClick={onVolverAlCentro}
+                                onClick={() => onVolverAlCentro('')}
                                 className="agendar-submit-btn"
                               >
                                 <MapPin size={14} color="#FFFFFF" aria-hidden="true" />
@@ -1276,10 +1554,11 @@ export default function AgendarCitaDatos({
       </main>
 
       {/* Modal reutilizable de confirmación para registrar la cita */}
+      {dialogoSalida}
       <ModalConfirmacion
         abierto={mostrarModalConfirmarCita}
         titulo="¿Confirmas el registro de tu cita?"
-        mensaje={`Se reservará tu espacio para "${servicioSeleccionadoObj?.nombre}" en ${nombreCentro} el día ${fechaSeleccionadaObj?.etiquetaCompleta} a las ${espacioSeleccionadoObj?.etiqueta} a nombre de ${nombres} ${apellidos}.`}
+        mensaje={`Se reservará tu espacio para "${resumen.servicio}" en ${resumen.clinica} el día ${fechaSeleccionadaObj?.etiquetaCompleta} a las ${espacioSeleccionadoObj?.etiqueta} a nombre de ${resumen.nombre}. Dirección: ${resumen.direccion}. Requisitos: ${resumen.requisitos}`}
         textoCancelar="Revisar de nuevo"
         textoConfirmar="Sí, confirmar cita"
         onCancelar={() => setMostrarModalConfirmarCita(false)}
