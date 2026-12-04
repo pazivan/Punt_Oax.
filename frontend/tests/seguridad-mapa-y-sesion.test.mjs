@@ -15,6 +15,7 @@ import {
   hayCapaBloqueandoAsistente,
   registrarCierreCapa,
 } from '../src/utils/uiOverlays.js'
+import { correoContactoInicial } from '../src/utils/validacionFicha.js'
 import {
   cerrarSesion,
   consultarPerfil,
@@ -56,35 +57,14 @@ test('/mapa no es ruta pública y obtenerDestinoPostLogin respeta roles y previe
   assert.equal(obtenerDestinoPostLogin('https://malicioso.test', null, sesionUsuario), '/inicio')
 })
 
-test('control de inactividad evalúa correctamente estado activo, advertencia de 60 s, 15 min y 8 h', () => {
+test('control de inactividad evalúa correctamente pausa de 15 min activa, advertencia de 60 s y límite absoluto de 24 h', () => {
   const cfg = obtenerConfiguracionSesionCliente(null, {})
-  assert.equal(cfg.inactividadMs, 15 * 60 * 1000)
+  assert.equal(cfg.inactividadMs, 24 * 60 * 60 * 1000)
   assert.equal(cfg.advertenciaMs, 60 * 1000)
-  assert.equal(cfg.absolutaMs, 8 * 60 * 60 * 1000)
+  assert.equal(cfg.absolutaMs, 24 * 60 * 60 * 1000)
 
   const base = 1_700_000_000_000
-  // A los 10 minutos -> activa
-  assert.equal(
-    evaluarEstadoInactividad({
-      ahoraMs: base + 10 * 60 * 1000,
-      ultimaActividadMs: base,
-      iniciadaEnMs: base,
-      ...cfg,
-    }).estado,
-    'activa'
-  )
-
-  // A los 14 min 15 s -> advertencia (45 s restantes)
-  const adv = evaluarEstadoInactividad({
-    ahoraMs: base + 14 * 60 * 1000 + 15 * 1000,
-    ultimaActividadMs: base,
-    iniciadaEnMs: base,
-    ...cfg,
-  })
-  assert.equal(adv.estado, 'advertencia')
-  assert.equal(adv.segundosRestantes, 45)
-
-  // A los 15 min exactos -> expirada_inactividad
+  // A los 15 minutos sin actividad -> sigue activa
   assert.equal(
     evaluarEstadoInactividad({
       ahoraMs: base + 15 * 60 * 1000,
@@ -92,14 +72,24 @@ test('control de inactividad evalúa correctamente estado activo, advertencia de
       iniciadaEnMs: base,
       ...cfg,
     }).estado,
-    'expirada_inactividad'
+    'activa'
   )
 
-  // A las 8 horas con actividad reciente -> expirada_absoluta
+  // A las 23 h 59 min 15 s -> advertencia (45 s restantes)
+  const adv = evaluarEstadoInactividad({
+    ahoraMs: base + 24 * 60 * 60 * 1000 - 45 * 1000,
+    ultimaActividadMs: base,
+    iniciadaEnMs: base,
+    ...cfg,
+  })
+  assert.equal(adv.estado, 'advertencia')
+  assert.equal(adv.segundosRestantes, 45)
+
+  // A las 24 horas -> expirada_absoluta incluso con actividad reciente
   assert.equal(
     evaluarEstadoInactividad({
-      ahoraMs: base + 8 * 60 * 60 * 1000,
-      ultimaActividadMs: base + 8 * 60 * 60 * 1000 - 10_000,
+      ahoraMs: base + 24 * 60 * 60 * 1000,
+      ultimaActividadMs: base + 24 * 60 * 60 * 1000 - 10_000,
       iniciadaEnMs: base,
       ...cfg,
     }).estado,
@@ -150,4 +140,56 @@ test('uiOverlays coordina ocultamiento del asistente y cierre exclusivo de panel
   assert.equal(hayCapaBloqueandoAsistente(), false)
 
   limpiarNotif()
+})
+
+test('correoContactoInicial precarga solo clínicas recién registradas y omite importadas/demo', () => {
+  assert.equal(
+    correoContactoInicial({
+      estado_publicacion: 'borrador',
+      correo_verificado_en: '2026-12-02T12:00:00Z',
+      correo_acceso: 'contacto@clinica-nueva.mx',
+      correo_contacto: null,
+    }),
+    'contacto@clinica-nueva.mx'
+  )
+
+  assert.equal(
+    correoContactoInicial({
+      estado_publicacion: 'borrador',
+      correo_verificado_en: '2026-12-02T12:00:00Z',
+      correo_acceso: 'acceso@clinica-nueva.mx',
+      correo_contacto: 'publico@clinica-nueva.mx',
+    }),
+    'publico@clinica-nueva.mx'
+  )
+
+  assert.equal(
+    correoContactoInicial({
+      estado_publicacion: 'borrador',
+      correo_verificado_en: '2026-12-02T12:00:00Z',
+      correo_acceso: 'sede-oaxaca@demo.puntoax.invalid',
+      correo_contacto: null,
+    }),
+    ''
+  )
+
+  assert.equal(
+    correoContactoInicial({
+      estado_publicacion: 'aprobada',
+      correo_verificado_en: '2026-12-02T12:00:00Z',
+      correo_acceso: 'antigua@clinica.mx',
+      correo_contacto: null,
+    }),
+    ''
+  )
+
+  assert.equal(
+    correoContactoInicial({
+      estado_publicacion: 'borrador',
+      correo_verificado_en: null,
+      correo_acceso: 'importada@clinica.mx',
+      correo_contacto: null,
+    }),
+    ''
+  )
 })

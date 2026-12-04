@@ -76,11 +76,11 @@ function crearMockDb(estadoInicial = {}) {
   };
 }
 
-test("obtenerConfiguracionSesion usa 15 min inactividad, 60 s advertencia y 8 h absoluta por defecto", () => {
+test("obtenerConfiguracionSesion usa 24 h de duración absoluta e inactividad por defecto", () => {
   const cfg = obtenerConfiguracionSesion({});
-  assert.equal(cfg.inactividad_ms, 15 * 60 * 1000);
+  assert.equal(cfg.inactividad_ms, 24 * 60 * 60 * 1000);
   assert.equal(cfg.advertencia_ms, 60 * 1000);
-  assert.equal(cfg.absoluta_ms, 8 * 60 * 60 * 1000);
+  assert.equal(cfg.absoluta_ms, 24 * 60 * 60 * 1000);
 
   const custom = obtenerConfiguracionSesion({
     SESSION_IDLE_TIMEOUT_MINUTES: "10",
@@ -92,7 +92,7 @@ test("obtenerConfiguracionSesion usa 15 min inactividad, 60 s advertencia y 8 h 
   assert.equal(custom.absoluta_ms, 4 * 60 * 60 * 1000);
 });
 
-test("crearSesionActiva y verificarTokenEnBD validan inactividad, límite absoluto y peticiones en segundo plano", async () => {
+test("crearSesionActiva y verificarTokenEnBD mantienen activa una pausa de 15 minutos y validan el límite absoluto", async () => {
   const db = crearMockDb();
   const id = randomUUID();
   const { token, jti, sesion_politica } = await crearSesionActiva(db, {
@@ -104,16 +104,17 @@ test("crearSesionActiva y verificarTokenEnBD validan inactividad, límite absolu
 
   assert.ok(token);
   assert.ok(db.sesiones.has(jti));
-  assert.equal(sesion_politica.inactividad_ms, 15 * 60 * 1000);
+  assert.equal(sesion_politica.inactividad_ms, 24 * 60 * 60 * 1000);
+  assert.equal(sesion_politica.absoluta_ms, 24 * 60 * 60 * 1000);
 
   const inicial = db.sesiones.get(jti).ultima_actividad_en;
-  const cincoMinDespues = Date.parse(inicial) + 5 * 60 * 1000;
+  const quinceMinDespues = Date.parse(inicial) + 15 * 60 * 1000;
 
-  // Solicitud en segundo plano NO debe reiniciar la última actividad
+  // Solicitud en segundo plano NO debe reiniciar la última actividad y una pausa de 15 min sigue activa
   await verificarTokenEnBD(token, {
     esActividadUsuario: false,
     db,
-    ahoraMs: cincoMinDespues,
+    ahoraMs: quinceMinDespues,
   });
   assert.equal(
     db.sesiones.get(jti).ultima_actividad_en,
@@ -121,41 +122,48 @@ test("crearSesionActiva y verificarTokenEnBD validan inactividad, límite absolu
     "una petición automática en segundo plano no debe extender la inactividad"
   );
 
-  // Solicitud iniciada por usuario SÍ actualiza ultima_actividad_en
+  // Solicitud iniciada por usuario tras 15 minutos SÍ sigue activa y actualiza ultima_actividad_en
   await verificarTokenEnBD(token, {
     esActividadUsuario: true,
     db,
-    ahoraMs: cincoMinDespues,
+    ahoraMs: quinceMinDespues,
   });
   assert.equal(
     Date.parse(db.sesiones.get(jti).ultima_actividad_en),
-    cincoMinDespues
+    quinceMinDespues
   );
 
-  // Tras 15 minutos sin actividad desde el último evento real -> 401 SESION_EXPIRADA_INACTIVIDAD
-  const dieciseisMinDespues = cincoMinDespues + 16 * 60 * 1000;
-  await assert.rejects(
-    verificarTokenEnBD(token, {
-      esActividadUsuario: true,
-      db,
-      ahoraMs: dieciseisMinDespues,
-    }),
-    (err) => err.status === 401 && err.codigo === "SESION_EXPIRADA_INACTIVIDAD"
-  );
-  assert.ok(db.sesiones.get(jti).revocada_en, "la sesión expirada debe marcarse revocada en BD");
+  // Si se configura un límite de inactividad explícito por entorno, sigue aplicándose
+  const prevIdle = process.env.SESSION_IDLE_TIMEOUT_MINUTES;
+  process.env.SESSION_IDLE_TIMEOUT_MINUTES = "10";
+  try {
+    const onceMinDespues = quinceMinDespues + 11 * 60 * 1000;
+    await assert.rejects(
+      verificarTokenEnBD(token, {
+        esActividadUsuario: true,
+        db,
+        ahoraMs: onceMinDespues,
+      }),
+      (err) => err.status === 401 && err.codigo === "SESION_EXPIRADA_INACTIVIDAD"
+    );
+    assert.ok(db.sesiones.get(jti).revocada_en, "la sesión expirada debe marcarse revocada en BD");
 
-  // Reintentar con el mismo token ya revocado -> 401 SESION_REVOCADA
-  await assert.rejects(
-    verificarTokenEnBD(token, {
-      esActividadUsuario: true,
-      db,
-      ahoraMs: cincoMinDespues + 1000,
-    }),
-    (err) => err.status === 401 && err.codigo === "SESION_REVOCADA"
-  );
+    // Reintentar con el mismo token ya revocado -> 401 SESION_REVOCADA
+    await assert.rejects(
+      verificarTokenEnBD(token, {
+        esActividadUsuario: true,
+        db,
+        ahoraMs: quinceMinDespues + 1000,
+      }),
+      (err) => err.status === 401 && err.codigo === "SESION_REVOCADA"
+    );
+  } finally {
+    if (prevIdle === undefined) delete process.env.SESSION_IDLE_TIMEOUT_MINUTES;
+    else process.env.SESSION_IDLE_TIMEOUT_MINUTES = prevIdle;
+  }
 });
 
-test("verificarTokenEnBD rechaza sesiones que exceden la duración absoluta de 8 horas aunque tengan actividad", async () => {
+test("verificarTokenEnBD rechaza sesiones que exceden la duración absoluta de 24 horas aunque tengan actividad", async () => {
   const db = crearMockDb();
   const id = randomUUID();
   const { token, jti } = await crearSesionActiva(db, {
@@ -166,8 +174,8 @@ test("verificarTokenEnBD rechaza sesiones que exceden la duración absoluta de 8
   });
 
   const inicio = Date.parse(db.sesiones.get(jti).creada_en);
-  // Simulamos actividad reciente, pero a las 8h + 1s del inicio
-  db.sesiones.get(jti).ultima_actividad_en = new Date(inicio + 8 * 60 * 60 * 1000 - 1000).toISOString();
+  // Simulamos actividad reciente, pero a las 24h + 1s del inicio
+  db.sesiones.get(jti).ultima_actividad_en = new Date(inicio + 24 * 60 * 60 * 1000 - 1000).toISOString();
   // Ajustamos expira_absoluta_en para probar antes de que jwt.verify expire por exp
   db.sesiones.get(jti).expira_absoluta_en = new Date(inicio + 60 * 1000).toISOString();
 

@@ -60,11 +60,7 @@ export default function Login({
     const correoLimpio = normalizarCorreo(email);
 
     if (!validarEmail(correoLimpio)) {
-      setError(
-        accountType === 'clinica'
-          ? 'Por favor, introduce un correo institucional válido.'
-          : 'Por favor, introduce un correo electrónico válido.'
-      );
+      setError('Por favor, introduce un correo electrónico válido.');
       return;
     }
 
@@ -256,7 +252,7 @@ export default function Login({
               <form onSubmit={handleSubmit} className="auth-form" noValidate>
                 <div className="auth-input-group">
                   <label htmlFor="login-email" className="auth-label">
-                    {accountType === 'clinica' ? 'Correo institucional' : 'Correo electrónico'}
+                    Correo electrónico
                   </label>
                   <input
                     id="login-email"
@@ -267,7 +263,7 @@ export default function Login({
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
                     placeholder={
-                      accountType === 'clinica' ? 'equipo@centro.ejemplo' : 'mariana@correo.ejemplo'
+                      accountType === 'clinica' ? 'contacto@clinica.com' : 'mariana@correo.ejemplo'
                     }
                     className="auth-input"
                   />

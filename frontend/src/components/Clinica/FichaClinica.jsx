@@ -23,6 +23,7 @@ import {
 } from '../../api/auth'
 import {
   construirPayloadFicha,
+  correoContactoInicial,
   listarPendientes,
   primerCampoConError,
   validarCoordenadas,
@@ -71,7 +72,7 @@ function estadoInicialDesdeFicha(ficha) {
     tipo_institucion: ficha.clinica?.tipo_institucion || '',
     descripcion: ficha.clinica?.descripcion || '',
     telefono: ficha.clinica?.telefono || '',
-    correo_contacto: ficha.clinica?.correo_contacto || '',
+    correo_contacto: correoContactoInicial(ficha.clinica),
     sitio_web: ficha.clinica?.sitio_web || '',
     municipio: ficha.clinica?.municipio || '',
     municipio_clave: ficha.clinica?.municipio_clave || '',
@@ -751,7 +752,9 @@ export default function FichaClinica({ sesion, onSalir }) {
                     onChange={(evento) => actualizarCampo('correo_contacto', evento.target.value)}
                     placeholder="contacto@clinica.ejemplo"
                   />
-                  <small>Es independiente del correo con el que inicias sesión.</small>
+                  <small>
+                    Este correo de contacto será público cuando se apruebe y publique la ficha. Se precarga con tu correo de registro, pero puedes editarlo antes de enviarla.
+                  </small>
                   <ErrorCampo errores={errores} campo="correo_contacto" />
                 </div>
                 <div className={`ficha-field ${errores.sitio_web ? 'has-error' : ''}`}>
