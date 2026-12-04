@@ -1374,6 +1374,8 @@ app.get("/api/clinicas", autenticarToken, requerirClinicaAprobada({ pool }), asy
   }
 });
 
+registrarRutasPerfilClinica(app, { pool, autenticarToken, requerirRol });
+
 // La ficha solo expone centros aprobados para cuentas autenticadas (y clínicas aprobadas) y acepta UUID o referencia corta.
 app.get("/api/clinicas/:id", autenticarToken, requerirClinicaAprobada({ pool }), async (req, res) => {
   const { id } = req.params;
@@ -2022,8 +2024,6 @@ registrarRutasAsistente(app, { pool, autenticarToken, requerirRol });
 // Datos de la clínica publicada desde su panel (Sprint 7 · issue #65). Ver backend/datosClinica.js
 registrarRutasDatosClinica(app, { pool, autenticarToken, requerirRol });
 
-// Perfil / Datos de la cuenta de clínica (bloqueo en postulación y campos de solo lectura).
-registrarRutasPerfilClinica(app, { pool, autenticarToken, requerirRol });
 app.use((error, _req, res, _next) => {
   if (error.type === "entity.parse.failed") return res.status(400).json({ error: "El cuerpo JSON de la petición no es válido." });
   if (error.type === "entity.too.large") return res.status(413).json({ error: "La petición supera el tamaño permitido." });

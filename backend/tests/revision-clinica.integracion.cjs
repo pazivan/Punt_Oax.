@@ -308,3 +308,38 @@ test('alta y retiro de áreas esperan dictamen; el alta incluye los nuevos datos
   await resolver(quitar.body.solicitud.id_solicitud);
   assert.equal((await ficha(c)).servicios.length, 1);
 });
+
+test('GET /api/clinicas/mi-perfil no queda eclipsado por /api/clinicas/:id', async () => {
+  const propia = await centro();
+  const aprobada = await api(propia, '/api/clinicas/mi-perfil');
+  assert.equal(aprobada.status, 200, JSON.stringify(aprobada.body));
+  assert.notEqual(aprobada.body.error, 'Identificador de clínica no válido');
+  assert.equal(aprobada.body.clinica.id_clinica, propia.id);
+  assert.equal(aprobada.body.clinica.estado_publicacion, 'aprobada');
+  assert.ok(Array.isArray(aprobada.body.campos_solo_lectura));
+  assert.ok(Array.isArray(aprobada.body.campos_editables_directos));
+
+  const pendienteId = (await pool.query(`INSERT INTO clinicas(nombre,estado_publicacion,correo_verificado_en,
+    tipo_institucion,municipio_clave,direccion)
+    VALUES('Centro pendiente sintético','pendiente',now(),'ong','20067','Dirección pendiente') RETURNING id_clinica`)).rows[0].id_clinica;
+  clinicas.push(pendienteId);
+  const pendiente = { id: pendienteId,
+    ...(await crearSesionActiva(pool, { id: pendienteId, correo: `${pendienteId}@example.invalid`, rol: 'clinica' })) };
+  const denegada = await api(pendiente, '/api/clinicas/mi-perfil');
+  assert.equal(denegada.status, 403, JSON.stringify(denegada.body));
+  assert.equal(denegada.body.codigo, 'CLINICA_EN_POSTULACION');
+
+  const ajena = await centro();
+  const ajenaRes = await api(ajena, '/api/clinicas/mi-perfil');
+  assert.equal(ajenaRes.status, 200, JSON.stringify(ajenaRes.body));
+  assert.equal(ajenaRes.body.clinica.id_clinica, ajena.id);
+  assert.notEqual(ajenaRes.body.clinica.id_clinica, propia.id);
+
+  const uid = (await pool.query(`INSERT INTO usuarios(correo,password_hash,correo_verificado_en)
+    VALUES($1,$2,now()) RETURNING id_usuario`, [`${randomUUID()}@example.invalid`, 'x'.repeat(60)])).rows[0].id_usuario;
+  pacientes.push(uid);
+  const usuario = { id: uid, ...(await crearSesionActiva(pool, { id: uid, correo: `${uid}@example.invalid`, rol: 'usuario' })) };
+  assert.equal((await api(usuario, '/api/clinicas/mi-perfil')).status, 403);
+
+  assert.equal((await api(null, '/api/clinicas/mi-perfil')).status, 401);
+});
