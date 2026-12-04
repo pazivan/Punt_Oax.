@@ -134,13 +134,13 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
   const [citas, setCitas] = useState([]);
   const [fichaClinica, setFichaClinica] = useState(null);
   const [perfilClinicaDatos, setPerfilClinicaDatos] = useState(null);
-  const [cargandoClinica, setCargandoClinica] = useState(esClinica);
+  const [clinicaResuelta, setClinicaResuelta] = useState(false);
   const [restringidoPostulacion, setRestringidoPostulacion] = useState(false);
+  const cargandoClinica = esClinica && !clinicaResuelta;
 
   useEffect(() => {
     let activo = true;
     if (esClinica) {
-      setCargandoClinica(true);
       Promise.all([
         consultarPerfilClinica(),
         consultarMiFicha().catch(() => null),
@@ -150,7 +150,7 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
           const estado = perfilResp?.clinica?.estado_publicacion || fichaResp?.clinica?.estado_publicacion;
           if (estado !== 'aprobada') {
             setRestringidoPostulacion(true);
-            setCargandoClinica(false);
+            setClinicaResuelta(true);
             return;
           }
           setPerfilClinicaDatos(perfilResp?.clinica || null);
@@ -160,7 +160,7 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
           } else if (fichaResp?.clinica?.nombre) {
             setNombre(fichaResp.clinica.nombre);
           }
-          setCargandoClinica(false);
+          setClinicaResuelta(true);
         })
         .catch((err) => {
           if (!activo) return;
@@ -169,7 +169,7 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
           }
           setPerfilClinicaDatos(null);
           setFichaClinica(null);
-          setCargandoClinica(false);
+          setClinicaResuelta(true);
         });
       return () => {
         activo = false;
@@ -198,7 +198,6 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
     return () => {
       activo = false;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [esClinica]);
 
   const datosClinicaAprobados = perfilClinicaDatos || fichaClinica?.clinica || null;

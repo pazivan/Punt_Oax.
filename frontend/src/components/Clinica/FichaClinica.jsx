@@ -462,19 +462,15 @@ export default function FichaClinica({ sesion, onSalir }) {
     setError('')
   }
 
-  const verificacionUbicacion = useMemo(
-    () =>
-      evaluarCoherenciaUbicacion({
-        municipio: form.municipio,
-        municipio_clave: form.municipio_clave,
-        codigo_postal: form.codigo_postal,
-        direccion: form.direccion,
-        latitud: form.ubicacion?.latitud,
-        longitud: form.ubicacion?.longitud,
-        ubicacion_confirmada: Boolean(form.ubicacion?.confirmada),
-      }),
-    [form.municipio, form.municipio_clave, form.codigo_postal, form.direccion, form.ubicacion]
-  )
+  const verificacionUbicacion = evaluarCoherenciaUbicacion({
+    municipio: form.municipio,
+    municipio_clave: form.municipio_clave,
+    codigo_postal: form.codigo_postal,
+    direccion: form.direccion,
+    latitud: form.ubicacion?.latitud,
+    longitud: form.ubicacion?.longitud,
+    ubicacion_confirmada: Boolean(form.ubicacion?.confirmada),
+  })
 
   const confirmarUbicacion = ({ latitud, longitud }) => {
     const coordenadas = validarCoordenadas(latitud, longitud)

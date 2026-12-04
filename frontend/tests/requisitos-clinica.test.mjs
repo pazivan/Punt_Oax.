@@ -69,8 +69,7 @@ test('#161: desmarcar y volver a marcar antes de guardar recupera en memoria det
   const form = formulario()
   form.servicios.its.detalle = 'Pruebas rápidas y consejería editada'
   form.servicios.its.requisitos = 'Presentar CURP o identificación'
-  form.servicios.its.costo = '0'
-  form.servicios.its.costo_texto = 'Gratuito'
+  form.servicios.its.modalidad_atencion = 'gratuita'
 
   // Se desmarca ITS
   form.servicios = alternarSeleccionServicio(form.servicios, 'its')
@@ -90,8 +89,7 @@ test('#161: desmarcar y volver a marcar antes de guardar recupera en memoria det
   assert.equal(form.servicios.its.seleccionado, true)
   assert.equal(form.servicios.its.detalle, 'Pruebas rápidas y consejería editada')
   assert.equal(form.servicios.its.requisitos, 'Presentar CURP o identificación')
-  assert.equal(form.servicios.its.costo, '0')
-  assert.equal(form.servicios.its.costo_texto, 'Gratuito')
+  assert.equal(form.servicios.its.modalidad_atencion, 'gratuita')
 })
 
 test('#163: DetalleCentro retira el bloque de requisitos generales y ServicioCentro conserva requisitos por servicio', () => {

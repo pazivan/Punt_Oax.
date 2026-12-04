@@ -73,8 +73,7 @@ test('#163: fichaPublica elimina requisitos combinados y conserva requisitos ind
         categoria: 'ITS',
         detalle_servicio: '  Pruebas rápidas  ',
         requisitos: '  Presentar identificación  ',
-        costo: '0',
-        costo_texto: '  Gratuito  ',
+        modalidad_atencion: '  gratuita  ',
         requiere_cita: true,
       },
       {
@@ -84,8 +83,7 @@ test('#163: fichaPublica elimina requisitos combinados y conserva requisitos ind
         categoria: 'ILE',
         detalle_servicio: 'Orientación médica',
         requisitos: '   ',
-        costo: null,
-        costo_texto: '',
+        modalidad_atencion: null,
         requiere_cita: false,
       },
     ],
@@ -95,10 +93,10 @@ test('#163: fichaPublica elimina requisitos combinados y conserva requisitos ind
   assert.equal(publica.servicios_detallados.length, 2);
   assert.equal(publica.servicios_detallados[0].requisitos, 'Presentar identificación');
   assert.equal(publica.servicios_detallados[0].detalle_servicio, 'Pruebas rápidas');
-  assert.equal(publica.servicios_detallados[0].costo, 0);
-  assert.equal(publica.servicios_detallados[0].costo_texto, 'Gratuito');
+  assert.equal(publica.servicios_detallados[0].modalidad_atencion, 'gratuita');
+  assert.equal('costo' in publica.servicios_detallados[0], false);
   assert.equal(publica.servicios_detallados[1].requisitos, null);
-  assert.equal(publica.servicios_detallados[1].costo, null);
+  assert.equal(publica.servicios_detallados[1].modalidad_atencion, null);
   assert.equal(publica.servicios_detallados[1].requiere_cita, false);
 
   const servidorSrc = fs.readFileSync(path.join(__dirname, '../servidor.js'), 'utf8');

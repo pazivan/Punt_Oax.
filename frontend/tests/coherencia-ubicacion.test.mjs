@@ -22,8 +22,8 @@ function formularioBase() {
       confirmada: true,
     },
     servicios: {
-      its: { seleccionado: true, detalle: 'Pruebas rápidas de VIH y sífilis', requisitos: '' },
-      ile: { seleccionado: false, detalle: '', requisitos: '' },
+      its: { seleccionado: true, detalle: 'Pruebas rápidas de VIH y sífilis', modalidad_atencion: 'gratuita', requisitos: '' },
+      ile: { seleccionado: false, detalle: '', modalidad_atencion: '', requisitos: '' },
     },
     horarios: [
       { dia_semana: 1, apertura: '09:00', cierre: '15:00', es_24_horas: false, cruza_medianoche: false },

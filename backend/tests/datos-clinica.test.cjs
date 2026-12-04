@@ -74,8 +74,7 @@ test("#161: datos publicados filtran servicios activos y comparacionFicha excluy
           nombre: "Detección de ITS",
           categoria: "ITS",
           detalle_servicio: "Pruebas",
-          costo: "0.00",
-          costo_texto: "Gratuito",
+          modalidad_atencion: "gratuita",
           requisitos: "CURP",
           requiere_cita: true,
         }],
@@ -86,7 +85,7 @@ test("#161: datos publicados filtran servicios activos y comparacionFicha excluy
   assert.equal(r.status, 200);
   assert.match(consultas[1].sql, /cs\.activo = TRUE AND s\.activo = TRUE/);
   assert.equal(r.body.servicios[0].id_clinica_servicio, "cs-1");
-  assert.equal(r.body.servicios[0].costo, 0);
+  assert.equal(r.body.servicios[0].modalidad_atencion, "gratuita");
 
   const fichaBase = {
     clinica: { nombre: "Centro", tipo_institucion: "publica" },
