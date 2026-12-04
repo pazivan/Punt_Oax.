@@ -60,6 +60,19 @@ export function horarioCentro(centro) {
   return horarioTexto(centro?.horarios)
 }
 
+export function coincideFiltroHorario(centro, filtro) {
+  if (filtro === 'todos') return true
+  const franjas = centro.horarios
+  if (!Array.isArray(franjas) || !franjas.length) return centro.modalidad_horario === filtro
+  if (filtro === '24-horas') return franjas.some(h => h.es_24_horas === true)
+  return franjas.some(({ dia_semana }) => {
+    if (dia_semana == null || dia_semana === '') return false
+    const dia = Number(dia_semana)
+    return filtro === 'fines-semana' ? dia === 0 || dia === 6
+      : filtro === 'lunes-viernes' && dia >= 1 && dia <= 5
+  })
+}
+
 export function filtrarCentros(centros, { busqueda = '', municipio = '', servicio = '' } = {}) {
   const q = busqueda.trim().toLocaleLowerCase('es')
   return centros.filter(centro => {

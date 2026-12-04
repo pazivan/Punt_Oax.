@@ -1,0 +1,122 @@
+const { test, after } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const os = require('node:os');
+const { randomUUID } = require('node:crypto');
+const { spawnSync } = require('node:child_process');
+const { Pool } = require('pg');
+const { obtenerArchivosMigracion } = require('../scripts/migrador');
+if (process.env.PUNTOAX_TEST_DB !== '1' || !process.env.PGDATABASE?.startsWith('puntoax_s4_test') ||
+    process.env.PGHOST !== '127.0.0.1' || ['5432', '55441'].includes(process.env.PGPORT)) throw new Error('Solo PostgreSQL desechable local.');
+const admin = new Pool({ database: 'postgres' });
+const migrador = path.resolve(__dirname, '../scripts/migrador.js');
+after(async () => { await admin.end(); await require('../db').end(); });
+async function nueva(t) {
+  const nombre = `puntoax_s4_test_inst_${randomUUID().replaceAll('-', '')}`;
+  await admin.query(`CREATE DATABASE ${nombre}`);
+  const db = new Pool({ database: nombre });
+  t.after(async () => { await db.end(); await admin.query(`DROP DATABASE ${nombre}`); });
+  return { nombre, db };
+}
+function ejecutar(nombre, modo, comando = 'up') {
+  const env = { ...process.env, PGDATABASE: nombre, ALLOW_DEMO_SEEDS: '0' };
+  if (modo === undefined) delete env.PUNTOAX_INSTALACION; else env.PUNTOAX_INSTALACION = modo;
+  return spawnSync(process.execPath, [migrador, comando], { env, encoding: 'utf8' });
+}
+function exito(r) { assert.equal(r.status, 0, r.stdout + r.stderr); }
+async function anterior(db, aplicada017) {
+  for (const mig of obtenerArchivosMigracion().filter(m => m.version <= '019' && !['002', '017'].includes(m.version))) {
+    await db.query(await fs.readFile(mig.upPath, 'utf8'));
+    await db.query('INSERT INTO schema_migrations(version,nombre) VALUES($1,$2) ON CONFLICT DO NOTHING', [mig.version, mig.nombre]);
+  }
+  if (aplicada017) {
+    // Estado de una instalación que YA aplicó la corrección histórica.
+    await db.query(`CREATE TABLE clinicas_contactos_demo_017 (
+      id_clinica uuid PRIMARY KEY REFERENCES clinicas(id_clinica), telefono_previo text,
+      correo_previo text, telefono_asignado text, correo_asignado text, origen text)`);
+    await db.query("INSERT INTO schema_migrations(version,nombre) VALUES('017','017_contactos_demostracion_clinicas')");
+  }
+}
+
+test('instalación: requiere decisión explícita y demo sigue rechazando un catálogo incompleto', async t => {
+  const { nombre, db } = await nueva(t);
+  const indecisa = ejecutar(nombre);
+  assert.notEqual(indecisa.status, 0);
+  assert.match(indecisa.stderr, /Decide explícitamente/);
+  const demo = ejecutar(nombre, 'demo');
+  assert.notEqual(demo.status, 0);
+  assert.match(demo.stderr, /query returned no rows/);
+  assert.equal((await db.query("SELECT max(version) v FROM schema_migrations")).rows[0].v, '016');
+  assert.equal((await db.query("SELECT to_regclass('clinicas_contactos_demo_017') t")).rows[0].t, null);
+  assert.equal((await db.query("SELECT count(*)::int n FROM schema_migrations_decisiones")).rows[0].n, 0);
+  exito(ejecutar(nombre, 'oficial'));
+  assert.equal((await db.query('SELECT max(version) v FROM schema_migrations')).rows[0].v, '025');
+});
+
+test('instalación oficial vacía: esquema completo, sin personas/contactos ficticios y 017 no aplicada visible y persistente', async t => {
+  const { nombre, db } = await nueva(t);
+  const inicial = ejecutar(nombre, 'oficial'); exito(inicial);
+  assert.match(inicial.stdout, /NO APLICABLE.*017/);
+  for (const tabla of ['usuarios', 'clinicas', 'administradores']) {
+    assert.equal((await db.query(`SELECT count(*)::int n FROM ${tabla}`)).rows[0].n, 0);
+  }
+  assert.equal((await db.query("SELECT count(*)::int n FROM schema_migrations WHERE version='017'")).rows[0].n, 0);
+  const decisiones = (await db.query('SELECT * FROM schema_migrations_decisiones')).rows;
+  assert.equal(decisiones.length, 1);
+  assert.equal(decisiones[0].decision, 'no_aplicable');
+  const repetida = ejecutar(nombre); exito(repetida);
+  assert.match(repetida.stdout, /NO APLICABLE.*017/);
+  assert.deepEqual((await db.query('SELECT * FROM schema_migrations_decisiones')).rows, decisiones);
+  const status = ejecutar(nombre, undefined, 'status'); exito(status);
+  assert.match(status.stdout, /NO APLICABLE.*017/);
+  assert.notEqual(ejecutar(nombre, 'demo').status, 0, 'no convertir una instalación oficial a demo automáticamente');
+});
+
+for (const aplicada of [false, true]) {
+  test(`upgrade 019→025 conserva catálogo, relaciones e histórico con 017 ${aplicada ? 'ya aplicada' : 'no aplicada'}`, async t => {
+    const { nombre, db } = await nueva(t); await anterior(db, aplicada);
+    const c = (await db.query(`INSERT INTO clinicas(nombre,municipio_clave,estado_publicacion,telefono,correo_contacto)
+      VALUES('Centro sintético existente','20067','aprobada','+529511234567','centro@example.invalid') RETURNING id_clinica`)).rows[0].id_clinica;
+    const u = (await db.query("INSERT INTO usuarios(correo,password_hash) VALUES('persona@example.invalid',repeat('x',60)) RETURNING id_usuario")).rows[0].id_usuario;
+    const cs = (await db.query("INSERT INTO clinicas_servicios(id_clinica,id_servicio,requisitos) SELECT $1,id_servicio,'Requisito sintético' FROM servicios LIMIT 1 RETURNING id_clinica_servicio", [c])).rows[0].id_clinica_servicio;
+    for (const [i, estado] of ['confirmada', 'cancelada', 'completada', 'no_asistio'].entries()) {
+      const e = (await db.query("INSERT INTO espacios_disponibles(id_clinica_servicio,fecha_hora_inicio,habilitado) VALUES($1,now()+($2::int*interval '1 day'),$3) RETURNING id_espacio", [cs, i === 0 ? 10 : -i, i !== 1])).rows[0].id_espacio;
+      await db.query('INSERT INTO citas(id_usuario,id_espacio,estado) VALUES($1,$2,$3)', [u, e, estado]);
+    }
+    if (aplicada) await db.query("INSERT INTO clinicas_contactos_demo_017 VALUES($1,NULL,NULL,'valor sintético previo',NULL,'fixture de instalación histórica')", [c]);
+    const antes = {};
+    for (const tabla of ['clinicas', 'usuarios', 'clinicas_servicios', 'espacios_disponibles', 'citas']) antes[tabla] = (await db.query(`SELECT to_jsonb(t) j FROM ${tabla} t ORDER BY to_jsonb(t)::text`)).rows;
+    const r = ejecutar(nombre, 'oficial'); exito(r);
+    const nuevas = { espacios_disponibles: ['es_complementario'], citas: ['paciente_nombre', 'paciente_apellidos', 'recordatorio_visto_para'] };
+    for (const [tabla, filas] of Object.entries(antes)) {
+      const quitar = (nuevas[tabla] || []).map(campo => `-'${campo}'`).join('');
+      assert.deepEqual((await db.query(`SELECT to_jsonb(t)${quitar} j FROM ${tabla} t ORDER BY (to_jsonb(t)${quitar})::text`)).rows, filas);
+    }
+    assert.equal((await db.query("SELECT count(*)::int n FROM schema_migrations_decisiones WHERE version='017'")).rows[0].n, aplicada ? 0 : 1);
+    if (aplicada) assert.equal((await db.query('SELECT telefono_asignado FROM clinicas_contactos_demo_017')).rows[0].telefono_asignado, 'valor sintético previo');
+  });
+}
+
+test('migrador: rechaza decisiones alteradas y prefijos duplicados antes de aplicar SQL ambiguo', async t => {
+  const { nombre, db } = await nueva(t); exito(ejecutar(nombre, 'oficial'));
+  await db.query("UPDATE schema_migrations_decisiones SET sha256=repeat('0',64) WHERE version='017'");
+  const r = ejecutar(nombre);
+  assert.notEqual(r.status, 0);
+  assert.match(r.stderr, /Decisión de instalación incompatible/);
+  const carpeta = await fs.mkdtemp(path.join(os.tmpdir(), 'puntoax-prefijos-'));
+  t.after(async () => { for (const f of await fs.readdir(carpeta)) await fs.unlink(path.join(carpeta, f)); await fs.rmdir(carpeta); });
+  await fs.writeFile(path.join(carpeta, '020_avisos.up.sql'), 'CREATE TABLE aviso(id int);');
+  await fs.writeFile(path.join(carpeta, '020_coherencia.up.sql'), 'CREATE TABLE geografia(id int);');
+  assert.throws(() => obtenerArchivosMigracion(carpeta), /duplicado: 020/);
+});
+
+test('migrador: reversión legítima 025→019 y reaplicación conservan la decisión de instalación', async t => {
+  const { nombre, db } = await nueva(t); exito(ejecutar(nombre, 'oficial'));
+  const antes = (await db.query('SELECT * FROM schema_migrations_decisiones')).rows;
+  for (let i = 0; i < 6; i++) exito(ejecutar(nombre, undefined, 'down'));
+  assert.equal((await db.query('SELECT max(version) v FROM schema_migrations')).rows[0].v, '019');
+  exito(ejecutar(nombre));
+  assert.equal((await db.query('SELECT max(version) v FROM schema_migrations')).rows[0].v, '025');
+  assert.deepEqual((await db.query('SELECT * FROM schema_migrations_decisiones')).rows, antes);
+});

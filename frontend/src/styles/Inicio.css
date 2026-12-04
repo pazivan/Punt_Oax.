@@ -2337,6 +2337,8 @@ html {
 }
 
 .inicio-logout-modal-card {
+  max-height: 90dvh;
+  overflow-y: auto;
   width: 100%;
   max-width: 420px;
   background: #FFFFFF;
@@ -2373,6 +2375,7 @@ html {
 }
 
 .inicio-logout-modal-text {
+  overflow-wrap: anywhere;
   margin: 0;
   font-family: var(--sans);
   font-weight: 400;
@@ -3781,6 +3784,10 @@ html {
 }
 
 .agendar-folio > p > strong {
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-wrap: anywhere;
+  vertical-align: middle;
   display: inline-block;
   margin-left: 4px;
   padding: 4px 10px;
@@ -3790,6 +3797,8 @@ html {
   font-family: var(--mono, monospace);
   letter-spacing: 1px;
 }
+
+.agendar-requisitos { white-space: pre-wrap; overflow-wrap: anywhere; }
 
 .agendar-folio-completo {
   margin-top: 8px;

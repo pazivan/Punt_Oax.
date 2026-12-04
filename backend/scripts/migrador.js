@@ -1,5 +1,6 @@
 const fs = require("fs");
 const path = require("path");
+const { createHash } = require("node:crypto");
 const pool = require("../db");
 
 const MIGRATIONS_DIR = path.resolve(__dirname, "../../db/migrations");
@@ -10,6 +11,14 @@ async function asegurarTablaMigraciones(client) {
       version VARCHAR(50) PRIMARY KEY,
       nombre VARCHAR(255) NOT NULL,
       aplicada_en TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE TABLE IF NOT EXISTS schema_migrations_decisiones (
+      version VARCHAR(50) PRIMARY KEY,
+      nombre VARCHAR(255) NOT NULL,
+      sha256 CHAR(64) NOT NULL,
+      decision TEXT NOT NULL CHECK (decision = 'no_aplicable'),
+      motivo TEXT NOT NULL,
+      registrada_en TIMESTAMPTZ NOT NULL DEFAULT clock_timestamp()
     );
   `);
 }
@@ -23,26 +32,31 @@ async function obtenerMigracionesAplicadas(client) {
   return rows;
 }
 
-function obtenerArchivosMigracion() {
-  if (!fs.existsSync(MIGRATIONS_DIR)) {
-    throw new Error(`El directorio de migraciones no existe: ${MIGRATIONS_DIR}`);
+function obtenerArchivosMigracion(directorio = MIGRATIONS_DIR) {
+  if (!fs.existsSync(directorio)) {
+    throw new Error(`El directorio de migraciones no existe: ${directorio}`);
   }
 
-  const archivos = fs.readdirSync(MIGRATIONS_DIR);
+  const archivos = fs.readdirSync(directorio);
   const upFiles = archivos
     .filter((f) => f.endsWith(".up.sql"))
     .sort();
 
+  const versiones = new Set();
   return upFiles.map((upFile) => {
     const version = upFile.split("_")[0];
+    if (!/^\d{3}$/.test(version) || versiones.has(version)) {
+      throw new Error(`Prefijo de migración inválido o duplicado: ${version}. Coordina la numeración antes de migrar.`);
+    }
+    versiones.add(version);
     const baseName = upFile.replace(".up.sql", "");
     const downFile = `${baseName}.down.sql`;
     return {
       version,
       nombre: baseName,
-      upPath: path.join(MIGRATIONS_DIR, upFile),
-      downPath: path.join(MIGRATIONS_DIR, downFile),
-      hasDown: fs.existsSync(path.join(MIGRATIONS_DIR, downFile)),
+      upPath: path.join(directorio, upFile),
+      downPath: path.join(directorio, downFile),
+      hasDown: fs.existsSync(path.join(directorio, downFile)),
     };
   });
 }
@@ -54,10 +68,32 @@ async function migrarUp() {
     const aplicadas = await obtenerMigracionesAplicadas(client);
     const versionesAplicadas = new Set(aplicadas.map((m) => m.version));
     const disponibles = obtenerArchivosMigracion();
+    const { rows: decisiones } = await client.query("SELECT * FROM schema_migrations_decisiones");
+    const hash = mig => createHash("sha256").update(fs.readFileSync(mig.upPath)).digest("hex");
+    for (const aplicada of aplicadas) {
+      const archivo = disponibles.find(m => m.version === aplicada.version);
+      if (archivo && aplicada.nombre.replace(/\.up\.sql$/, "") !== archivo.nombre) {
+        throw new Error(`La versión ${aplicada.version} registrada como ${aplicada.nombre} no corresponde a ${archivo.nombre}.`);
+      }
+    }
+    for (const decision of decisiones) {
+      const archivo = disponibles.find(m => m.version === decision.version);
+      if (decision.version !== '017' || !archivo || archivo.nombre !== decision.nombre ||
+          hash(archivo) !== decision.sha256 || versionesAplicadas.has(decision.version)) {
+        throw new Error(`Decisión de instalación incompatible para ${decision.version}; requiere revisión manual.`);
+      }
+    }
+    const modo = process.env.PUNTOAX_INSTALACION;
+    if (modo && !['oficial', 'demo'].includes(modo)) throw new Error('PUNTOAX_INSTALACION debe ser oficial o demo.');
+    if (modo === 'demo' && decisiones.length) throw new Error('La 017 ya fue declarada no aplicable; no se habilita demo automáticamente.');
+    if (!versionesAplicadas.has('017') && !decisiones.length && !modo) {
+      throw new Error('Decide explícitamente PUNTOAX_INSTALACION=oficial (sin contactos demo) o demo (exige catálogo completo). No se omitió la 017.');
+    }
+    for (const decision of decisiones) console.log(`[NO APLICABLE] ${decision.version}: ${decision.motivo}`);
 
     // Los datos demo incluyen contraseñas públicas: nunca sembrarlos por defecto.
     const pendientes = disponibles.filter((m) =>
-      !versionesAplicadas.has(m.version) &&
+      !versionesAplicadas.has(m.version) && !decisiones.some(d => d.version === m.version) &&
       (m.version !== '002' || (process.env.ALLOW_DEMO_SEEDS === '1' && process.env.NODE_ENV !== 'production'))
     );
 
@@ -74,6 +110,14 @@ async function migrarUp() {
 
       await client.query("BEGIN");
       try {
+        if (mig.version === '017' && modo === 'oficial') {
+          const motivo = 'Instalación oficial sin contactos de demostración; no se modifica el catálogo ni se considera aplicada la SQL 017.';
+          await client.query(`INSERT INTO schema_migrations_decisiones(version,nombre,sha256,decision,motivo)
+            VALUES($1,$2,$3,'no_aplicable',$4)`, [mig.version, mig.nombre, hash(mig), motivo]);
+          await client.query("COMMIT");
+          console.log(`[NO APLICABLE] ${mig.version}: ${motivo}`);
+          continue;
+        }
         await client.query(sql);
         await client.query(
           "INSERT INTO schema_migrations (version, nombre) VALUES ($1, $2) ON CONFLICT (version) DO NOTHING",
@@ -108,6 +152,9 @@ async function migrarDown() {
     const ultima = aplicadas[aplicadas.length - 1];
     const disponibles = obtenerArchivosMigracion();
     const info = disponibles.find((m) => m.version === ultima.version);
+    if (info && ultima.nombre.replace(/\.up\.sql$/, "") !== info.nombre) {
+      throw new Error(`La versión ${ultima.version} tiene otro nombre registrado; no se puede revertir este archivo.`);
+    }
 
     if (!info || !info.hasDown) {
       throw new Error(`No se encontró el archivo .down.sql para la versión ${ultima.version} (${ultima.nombre})`);
@@ -139,11 +186,15 @@ async function mostrarEstado() {
     const aplicadas = await obtenerMigracionesAplicadas(client);
     const mapaAplicadas = new Map(aplicadas.map((m) => [m.version, m]));
     const disponibles = obtenerArchivosMigracion();
+    const { rows: decisiones } = await client.query("SELECT * FROM schema_migrations_decisiones");
 
     console.log("\n=== ESTADO DE MIGRACIONES (PuntOax) ===");
     for (const mig of disponibles) {
       const aplicada = mapaAplicadas.get(mig.version);
-      if (aplicada) {
+      const decision = decisiones.find(d => d.version === mig.version);
+      if (decision) {
+        console.log(`[NO APLICABLE] ${mig.version} - ${mig.nombre}: ${decision.motivo}`);
+      } else if (aplicada) {
         console.log(`[APLICADA]  ${mig.version} - ${mig.nombre} (el ${new Date(aplicada.aplicada_en).toLocaleString()})`);
       } else {
         console.log(`[PENDIENTE] ${mig.version} - ${mig.nombre}`);
@@ -190,4 +241,5 @@ async function main() {
   }
 }
 
-main();
+if (require.main === module) main();
+module.exports = { obtenerArchivosMigracion };

@@ -50,7 +50,11 @@ const INTERVALO_PING_ACTIVIDAD_MS = 60 * 1000
 
 function App() {
   const navigate = useNavigate()
-  const { pathname, hash, state: estadoRuta, key: rutaKey } = useLocation()
+  const { pathname, search, hash, state: estadoRuta, key: rutaKey } = useLocation()
+  const [rutasVisitadas, setRutasVisitadas] = useState({ actual: pathname, anterior: '' })
+  if (rutasVisitadas.actual !== pathname) {
+    setRutasVisitadas({ actual: pathname, anterior: rutasVisitadas.actual })
+  }
   const [sesion, setSesion] = useState(leerSesion)
   const [verificacionPendiente, setVerificacionPendiente] = useState(leerVerificacionPendiente)
   const [mensajeAuth, setMensajeAuth] = useState('')
@@ -118,7 +122,7 @@ function App() {
 
   useEffect(() => {
     // El catálogo del mapa requiere sesión válida.
-    if ((pathname !== '/mapa' && pathname !== '/agendar-cita') || !sesionToken) {
+    if ((!['/mapa', '/directorio', '/agendar-cita'].includes(pathname) && !/^\/centro\/[^/]+$/.test(pathname)) || !sesionToken) {
       return undefined
     }
     const controlador = new AbortController()
@@ -250,6 +254,10 @@ function App() {
       }
       if (evento?.type === 'visibilitychange' && document.visibilityState !== 'visible') return
       const actual = leerSesion()
+      if (evento?.type === 'pageshow' && evento.persisted && actual?.token && actual.token === sesion?.token) {
+        setVerificandoPerfil(true)
+        setReintentoPerfil(valor => valor + 1)
+      }
       if (!actual && sesion) {
         consultaPerfil.current++
         setSesion(null)
@@ -280,26 +288,15 @@ function App() {
       finalizarSesionLocal({ revocarEnServidor: false, mensaje: msg })
     }
 
-    function manejarPageShow(evento) {
-      const actual = leerSesion()
-      if (evento?.persisted || !actual) {
-        if (!actual && sesion) {
-          setSesion(null)
-          setPerfil(null)
-          setClinicas([])
-        }
-      }
-    }
-
     window.addEventListener('storage', sincronizarSesion)
     window.addEventListener('focus', sincronizarSesion)
-    window.addEventListener('pageshow', manejarPageShow)
+    window.addEventListener('pageshow', sincronizarSesion)
     window.addEventListener(EVENTO_SESION_EXPIRADA, manejarSesionExpirada)
     document.addEventListener('visibilitychange', sincronizarSesion)
     return () => {
       window.removeEventListener('storage', sincronizarSesion)
       window.removeEventListener('focus', sincronizarSesion)
-      window.removeEventListener('pageshow', manejarPageShow)
+      window.removeEventListener('pageshow', sincronizarSesion)
       window.removeEventListener(EVENTO_SESION_EXPIRADA, manejarSesionExpirada)
       document.removeEventListener('visibilitychange', sincronizarSesion)
     }
@@ -463,6 +460,8 @@ function App() {
       (Boolean(sesion) && (
         pathname === '/inicio' ||
         pathname === '/mapa' ||
+        pathname === '/directorio' ||
+        /^\/centro\/[^/]+$/.test(pathname) ||
         pathname === '/agendar-cita' ||
         pathname === '/mis-citas' ||
         pathname === '/mi-perfil' ||
@@ -560,7 +559,7 @@ function App() {
     )
   }
 
-  if (pathname === '/mapa') {
+   if (pathname === '/mapa' || pathname === '/directorio' || /^\/centro\/[^/]+$/.test(pathname)) {
     return (
       <>
         <RutaPrivada
@@ -582,6 +581,7 @@ function App() {
             />
           ) : (
             <MapaCentros
+              idCentroRuta={pathname.startsWith('/centro/') ? pathname.slice(8) : ''}
               sesion={sesion}
               onSalir={salir}
               clinicas={clinicasVisibles}
@@ -607,14 +607,16 @@ function App() {
           rolesPermitidos={[ROLES.USUARIO]}
         >
           <AgendarCitaDatos
-            clinica={estadoRuta?.clinica || null}
+            key={`${sesion?.token}:${search}`}
+            idClinicaInicial={new URLSearchParams(search).get('centro') || estadoRuta?.clinica?.id_clinica || ''}
+            origenNavegacion={estadoRuta?.origen || rutasVisitadas.anterior}
             clinicas={clinicasVisibles}
             cargandoClinicas={cargando}
             errorClinicas={error}
             onReintentarClinicas={() => setReintentoCatalogo((valor) => valor + 1)}
             sesion={sesion}
             onSalir={salir}
-            onVolverAlCentro={() => navigate('/mapa')}
+            onVolverAlCentro={(id) => navigate(typeof id === 'string' && /^[0-9a-f-]{36}$/i.test(id) ? `/centro/${id}` : '/mapa')}
             sinEncabezado={esUsuarioOVisitanteConHeader}
           />
         </RutaPrivada>
@@ -662,7 +664,7 @@ function App() {
           onReintentar={reintentarVerificacionPerfil}
           rolesPermitidos={[ROLES.USUARIO]}
         >
-          <MisCitasUsuario sesion={sesion} onSalir={salir} sinEncabezado={esUsuarioOVisitanteConHeader} />
+          <MisCitasUsuario key={sesion?.token} sesion={sesion} onSalir={salir} sinEncabezado={esUsuarioOVisitanteConHeader} />
         </RutaPrivada>
         {modalConfirmacionSalir}
       </>
@@ -844,15 +846,12 @@ function App() {
     )
   }
 
-  if (pathname === '/cuenta') {
-    if (!sesion) return <Navigate to="/login" replace />
-    if (verificandoPerfil) return <CargandoSesion />
-    return <Navigate to={obtenerDestinoPorRol(perfil, sesion)} replace />
-  }
-
-  if (pathname === '/directorio' || /^\/centro\/[^/]+$/.test(pathname)) {
-    return <Navigate to="/mapa" replace />
-  }
+   if (pathname === '/cuenta') {
+     if (!sesion) return <Navigate to="/login" replace />
+     if (verificandoPerfil) return <CargandoSesion />
+     if (!perfil) return <ErrorSesionTemporal mensaje={errorPerfil} onReintentar={reintentarVerificacionPerfil} />
+     return <Navigate to={obtenerDestinoPorRol(perfil, sesion)} replace />
+   }
 
   return <Navigate to="/" replace />
   }

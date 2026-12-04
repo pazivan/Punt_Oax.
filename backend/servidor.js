@@ -19,11 +19,13 @@ const {
   requerirRol,
 } = require("./auth");
 const { registrarRutasCitas } = require("./citas");
+const { registrarRutasNotificaciones, versionAvisoSql } = require("./notificaciones");
 const { registrarRutasAdminClinicas } = require("./adminClinicas");
 const { registrarRutasAdminUsuarios } = require("./adminUsuarios");
 const { registrarRutasAdminSupervision } = require("./adminSupervision");
 const { registrarRutasAsistente } = require("./asistenteIA");
 const { registrarRutasAgendaClinica } = require("./agendaClinica");
+const { validarHorarios, guardarHorarios, enHorarioReservableSql } = require("./horarios");
 const { registrarRutasCercania } = require("./cercania");
 const { registrarRutasDatosClinica } = require("./datosClinica");
 const {
@@ -78,7 +80,6 @@ const NOMBRES_PRINCIPALES = {
   ile: "Interrupción Legal del Embarazo (ILE)",
 };
 const REGEX_CORREO = /^[^\s@]+@[^\s@.]+(?:\.[^\s@.]+)+$/;
-const REGEX_HORA = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 function procesarDocumentos(req, res, next) {
   if (!req.is("multipart/form-data")) {
@@ -149,57 +150,6 @@ function validarServicios(valor, { permitirVacio }) {
     servicios.push(servicio);
   }
   return { servicios };
-}
-
-function validarHorarios(valor, { permitirVacio }) {
-  if (!Array.isArray(valor)) return { error: "Los horarios deben enviarse como una lista." };
-  if (valor.length > 14) return { error: "No se admiten más de 14 franjas horarias." };
-  if (!permitirVacio && valor.length === 0) {
-    return { error: "Selecciona al menos un día con horario de atención." };
-  }
-  const horarios = [];
-  for (const item of valor) {
-    if (!item || typeof item !== "object" || Array.isArray(item) ||
-        !Number.isInteger(item.dia_semana) || item.dia_semana < 0 || item.dia_semana > 6) {
-      return { error: "Cada horario debe indicar un día válido de la semana." };
-    }
-    const es24 = Boolean(item.es_24_horas);
-    const cruza = Boolean(item.cruza_medianoche) && !es24;
-    const apertura = es24 ? "00:00" : item.apertura;
-    const cierre = es24 ? "00:00" : item.cierre;
-    if (typeof apertura !== "string" || typeof cierre !== "string" ||
-        !REGEX_HORA.test(apertura) || !REGEX_HORA.test(cierre)) {
-      return { error: "Cada horario debe usar horas válidas en formato HH:MM." };
-    }
-    if (!es24 && !cruza && apertura >= cierre) {
-      return { error: "La hora de apertura debe ser anterior a la de cierre. Los turnos nocturnos requieren activar la opción correspondiente." };
-    }
-    if (cruza && apertura <= cierre) {
-      return { error: "Un turno nocturno debe iniciar después de la hora de cierre." };
-    }
-    horarios.push({
-      dia_semana: item.dia_semana,
-      apertura,
-      cierre,
-      es_24_horas: es24,
-      cruza_medianoche: cruza,
-    });
-  }
-  const ordenados = [...horarios].sort((a, b) => a.dia_semana - b.dia_semana ||
-    a.apertura.localeCompare(b.apertura));
-  for (let i = 1; i < ordenados.length; i += 1) {
-    const prev = ordenados[i - 1];
-    const curr = ordenados[i];
-    if (curr.dia_semana === prev.dia_semana) {
-      if (prev.es_24_horas || curr.es_24_horas) {
-        return { error: "Un día con horario de 24 horas no admite franjas adicionales." };
-      }
-      if (prev.cruza_medianoche || curr.apertura < prev.cierre) {
-        return { error: "Las franjas de un mismo día no deben solaparse." };
-      }
-    }
-  }
-  return { horarios: ordenados };
 }
 
 function validarEntradaFicha(body) {
@@ -296,7 +246,7 @@ function validarEntradaFicha(body) {
     else cambios.servicios = resultado.servicios;
   }
   if (tiene("horarios")) {
-    const resultado = validarHorarios(body.horarios, { permitirVacio: true });
+    const resultado = validarHorarios(body.horarios);
     if (resultado.error) errores.horarios = resultado.error;
     else cambios.horarios = resultado.horarios;
   }
@@ -493,24 +443,6 @@ async function guardarServicios(client, idClinica, servicios) {
   }
 }
 
-async function guardarHorarios(client, idClinica, horarios) {
-  await client.query("DELETE FROM horarios_atencion WHERE id_clinica = $1", [idClinica]);
-  for (const horario of horarios) {
-    await client.query(
-      `INSERT INTO horarios_atencion (id_clinica, dia_semana, hora_apertura, hora_cierre, es_24_horas, cruza_medianoche)
-       VALUES ($1, $2, $3, $4, $5, $6)`,
-      [
-        idClinica,
-        horario.dia_semana,
-        horario.apertura,
-        horario.cierre,
-        Boolean(horario.es_24_horas),
-        Boolean(horario.cruza_medianoche),
-      ]
-    );
-  }
-}
-
 app.get(["/health", "/api/health"], (req, res) => {
   res.json({ status: "ok", timestamp: new Date().toISOString() });
 });
@@ -684,7 +616,11 @@ app.put(
         await guardarServicios(client, req.usuario.id, cambios.servicios);
       }
       if (cambios.horarios !== undefined) {
-        await guardarHorarios(client, req.usuario.id, cambios.horarios);
+        const error = await guardarHorarios(client, req.usuario.id, cambios.horarios);
+        if (error) {
+          await client.query("ROLLBACK");
+          return res.status(400).json({ error, campos: { horarios: error } });
+        }
       }
       await client.query("COMMIT");
 
@@ -943,10 +879,11 @@ app.get(
     try {
       const { rows } = await pool.query(
         `SELECT id_solicitud, tipo_solicitud, estado, fecha_solicitud, fecha_resolucion,
-                motivo, observaciones, campos_modificados, datos_ficha
+                motivo, observaciones, campos_modificados, datos_ficha,
+                ${versionAvisoSql('COALESCE(fecha_resolucion,fecha_solicitud)')} AS resolucion_version
          FROM solicitudes_clinicas
          WHERE id_clinica = $1
-         ORDER BY fecha_solicitud DESC`,
+         ORDER BY fecha_solicitud DESC, id_solicitud DESC`,
         [req.usuario.id]
       );
       const solicitudes = rows.map((row) => ({
@@ -955,6 +892,7 @@ app.get(
         estado: row.estado,
         fecha_solicitud: row.fecha_solicitud,
         fecha_resolucion: row.fecha_resolucion || null,
+        resolucion_version: row.resolucion_version,
         motivo: row.motivo ?? row.datos_ficha?.motivo ?? null,
         observaciones: row.observaciones || null,
         campos_modificados: row.campos_modificados || row.datos_ficha?.campos_modificados || [],
@@ -1274,6 +1212,7 @@ app.get("/api/clinicas", autenticarToken, async (req, res) => {
             AND s.activo = TRUE
             AND ed.habilitado = TRUE
             AND ed.fecha_hora_inicio > NOW()
+            AND ${enHorarioReservableSql("ed.fecha_hora_inicio", "cs.id_clinica", { complementario: "ed.es_complementario" })}
             AND NOT EXISTS (
               SELECT 1 FROM citas ci WHERE ci.id_espacio = ed.id_espacio AND ci.estado <> 'cancelada'
             )
@@ -1403,6 +1342,7 @@ app.get("/api/clinicas/:id", autenticarToken, async (req, res) => {
             AND s.activo = TRUE
             AND ed.habilitado = TRUE
             AND ed.fecha_hora_inicio > NOW()
+            AND ${enHorarioReservableSql("ed.fecha_hora_inicio", "cs.id_clinica", { complementario: "ed.es_complementario" })}
             AND NOT EXISTS (
               SELECT 1 FROM citas ci WHERE ci.id_espacio = ed.id_espacio AND ci.estado <> 'cancelada'
             )
@@ -1983,6 +1923,7 @@ app.get(
 
    // Rutas de citas (Sprint 6 · issue #56). Ver backend/citas.js
     registrarRutasCitas(app, { pool, autenticarToken, requerirRol });
+registrarRutasNotificaciones(app, { pool, autenticarToken, requerirRol });
    
    // Revisión de clínicas por el administrador (Sprint 7 · issue #66). Ver backend/adminClinicas.js
 registrarRutasAdminClinicas(app, { pool, autenticarToken, requerirRol, prepararCarpetaDocumentos });
