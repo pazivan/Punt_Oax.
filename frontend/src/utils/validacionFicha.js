@@ -105,19 +105,13 @@ export function validarHorarios(horarios) {
   const filas = Array.isArray(horarios) ? horarios : []
   filas.forEach((horario, indice) => {
     const clave = `horario:${indice}`
-    if (horario.es_24_horas) return
+    if (horario.es_24_horas || horario.cruza_medianoche) return
     if (!horario.apertura || !horario.cierre) {
       errores[clave] = 'Completa la apertura y el cierre.'
       return
     }
-    if (horario.cruza_medianoche) {
-      if (horario.apertura <= horario.cierre) {
-        errores[clave] = 'En un turno nocturno, la hora de apertura debe ser posterior a la de cierre.'
-      }
-      return
-    }
     if (horario.apertura >= horario.cierre) {
-      errores[clave] = 'La apertura debe ser anterior al cierre, o activa "Turno nocturno".'
+      errores[clave] = 'La apertura debe ser anterior al cierre.'
     }
   })
 
@@ -128,7 +122,7 @@ export function validarHorarios(horarios) {
       apertura: horario.es_24_horas ? '00:00' : horario.apertura,
       cierre: horario.es_24_horas ? '00:00' : horario.cierre,
     }))
-    .filter((horario) => horario.es_24_horas || (horario.apertura && horario.cierre))
+    .filter((horario) => !horario.cruza_medianoche && (horario.es_24_horas || (horario.apertura && horario.cierre)))
     .sort((a, b) => a.dia_semana - b.dia_semana || a.apertura.localeCompare(b.apertura))
 
   for (let i = 1; i < ordenados.length; i += 1) {
@@ -138,7 +132,7 @@ export function validarHorarios(horarios) {
       if (anterior.es_24_horas || actual.es_24_horas) {
         errores[`horario:${anterior.indice}`] ||= 'Un día de 24 horas no admite franjas adicionales.'
         errores[`horario:${actual.indice}`] ||= 'Un día de 24 horas no admite franjas adicionales.'
-      } else if (anterior.cruza_medianoche || actual.apertura < anterior.cierre) {
+      } else if (actual.apertura < anterior.cierre) {
         errores[`horario:${anterior.indice}`] ||= 'Esta franja se cruza con otra del mismo día.'
         errores[`horario:${actual.indice}`] ||= 'Esta franja se cruza con otra del mismo día.'
       }

@@ -28,7 +28,7 @@ export const RUTAS_PUBLICAS = [
  * Determina si la clínica está aprobada usando primero el perfil verificado en el servidor.
  */
 export function esClinicaAprobada(perfil, sesion) {
-  if (perfil?.estado_publicacion) {
+  if (perfil) {
     return perfil.estado_publicacion === ESTADOS_CLINICA.APROBADA
   }
   return sesion?.cuenta?.estado_publicacion === ESTADOS_CLINICA.APROBADA
@@ -63,7 +63,8 @@ export function obtenerDestinoPostLogin(destinoSolicitado, perfil, sesion) {
   const rol = perfil?.rol || sesion?.tipo
   if (!rol) return porDefecto
 
-  if (pathname === '/mapa') {
+  if (pathname === '/mapa' || pathname === '/directorio' || /^\/centro\/[0-9a-f-]{36}$/i.test(pathname)) {
+    if (rol === ROLES.CLINICA && !esClinicaAprobada(perfil, sesion)) return porDefecto
     if (rol === ROLES.ADMINISTRADOR) return '/admin/mapa'
     return limpia
   }
@@ -78,7 +79,7 @@ export function obtenerDestinoPostLogin(destinoSolicitado, perfil, sesion) {
   if (rol === ROLES.CLINICA) {
     const permitidas = esClinicaAprobada(perfil, sesion)
       ? ['/panel-clinica', '/mi-clinica', '/mi-clinica/citas', '/mi-clinica/agenda', '/mi-perfil', '/informacion-util', '/conocenos']
-      : ['/mi-clinica', '/mi-perfil', '/informacion-util', '/conocenos']
+       : ['/mi-clinica', '/informacion-util', '/conocenos']
     return permitidas.includes(pathname) ? limpia : porDefecto
   }
 

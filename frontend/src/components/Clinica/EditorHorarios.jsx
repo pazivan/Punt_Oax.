@@ -6,7 +6,7 @@ const DIAS_SEMANA = DIAS.map((nombre, numero) => ({ numero, nombre }))
 
 /**
  * EditorHorarios - Componente reutilizable para editar franjas horarias por día.
- * Soporta horarios normales, turnos nocturnos (cruzan medianoche) y 24 horas.
+ * Los turnos nocturnos heredados se muestran como referencia de solo lectura.
  */
 export default function EditorHorarios({
   horarios = [],
@@ -16,15 +16,16 @@ export default function EditorHorarios({
   disabled = false,
   className = '',
 }) {
+  const nocturnas = horarios.filter(horario => horario.cruza_medianoche)
   const franjasDelDia = (dia) =>
     horarios
       .map((horario, indice) => ({ ...horario, indice }))
-      .filter((horario) => Number(horario.dia_semana) === dia)
+      .filter((horario) => !horario.cruza_medianoche && Number(horario.dia_semana) === dia)
 
   const alternarDia = (dia) => {
     const franjas = franjasDelDia(dia)
     if (franjas.length) {
-      onChange(horarios.filter((h) => Number(h.dia_semana) !== dia))
+      onChange(horarios.filter((h) => h.cruza_medianoche || Number(h.dia_semana) !== dia))
     } else {
       onChange([
         ...horarios,
@@ -56,10 +57,11 @@ export default function EditorHorarios({
     <div className={`ficha-days ${className}`.trim()}>
       {DIAS_SEMANA.map((dia) => {
         const franjas = franjasDelDia(dia.numero)
+        const heredadas = nocturnas.filter(horario => Number(horario.dia_semana) === dia.numero)
         const tiene24Horas = franjas.some((f) => f.es_24_horas)
 
         return (
-          <div className={`ficha-day-card ${franjas.length ? 'is-selected' : ''}`} key={dia.numero}>
+          <div className={`ficha-day-card ${franjas.length || heredadas.length ? 'is-selected' : ''}`} key={dia.numero}>
             <div className="ficha-day-header">
               <label className="ficha-check-row">
                 <input
@@ -75,7 +77,7 @@ export default function EditorHorarios({
                 <button
                   type="button"
                   className="ficha-link-button"
-                  disabled={disabled || horarios.length >= 14}
+                  disabled={disabled || horarios.length - nocturnas.length >= 14}
                   onClick={() => agregarFranja(dia.numero)}
                 >
                   + Agregar franja
@@ -83,11 +85,15 @@ export default function EditorHorarios({
               )}
             </div>
 
+            {heredadas.map((h, indice) => (
+              <p className="ficha-doc-note" key={indice}>
+                Turno nocturno registrado: {h.apertura}–{h.cierre} (día siguiente). No genera nuevos cupos.
+              </p>
+            ))}
             {franjas.map((franja) => {
               const claveError = `horario:${franja.indice}`
               const mensajeError = errores[claveError]
               const es24 = Boolean(franja.es_24_horas)
-              const cruza = Boolean(franja.cruza_medianoche)
 
               return (
                 <div className="ficha-time-row-wrap" key={franja.indice}>
@@ -163,19 +169,6 @@ export default function EditorHorarios({
                       </label>
                     )}
 
-                    {!es24 && (
-                      <label className="ficha-time-option-check">
-                        <input
-                          type="checkbox"
-                          checked={cruza}
-                          disabled={disabled}
-                          onChange={(e) =>
-                            actualizarFranja(franja.indice, { cruza_medianoche: e.target.checked })
-                          }
-                        />
-                        <span>Turno nocturno (cierra al día siguiente)</span>
-                      </label>
-                    )}
                   </div>
 
                   {mensajeError && (
