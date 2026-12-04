@@ -29,6 +29,7 @@ const { validarHorarios, guardarHorarios, enHorarioReservableSql } = require("./
 const { registrarRutasCercania } = require("./cercania");
 const { registrarRutasDatosClinica } = require("./datosClinica");
 const { calcularCambiosRevisionServidor } = require("./comparacionFicha");
+const { construirCondicionesFiltroClinicas } = require("./filtrosClinicas");
 const { validarCoordenadas } = require("./ubicacion");
 const { municipios, fuenteMunicipios, resolverMunicipio, validarMunicipioEntrada } = require("../frontend/src/utils/municipios.mjs");
 const { errorNombre } = require("../frontend/src/utils/nombres.mjs");
@@ -1108,84 +1109,11 @@ app.post(
 // Datos exclusivos del mapa y catálogo interactivo: requieren sesión válida.
 app.get("/api/clinicas", autenticarToken, async (req, res) => {
   try {
-    const { nombre, municipio, municipio_clave, servicios } = req.query;
-
-    // Validar parámetros
-    if (Array.isArray(nombre) || Array.isArray(municipio) || Array.isArray(servicios) || Array.isArray(municipio_clave)) {
-      return res.status(400).json({
-        error: "Los parámetros nombre, municipio y servicios deben enviarse una sola vez.",
-      });
-    }
-
-    const condiciones = ["c.estado_publicacion = 'aprobada'"];
-    const valores = [];
-
-    // Filtro por nombre
-    if (typeof nombre === "string" && nombre.trim()) {
-      valores.push(`%${nombre.trim()}%`);
-      condiciones.push(`c.nombre ILIKE $${valores.length}`);
-    }
-
-    // Filtro por municipio
-    if (municipio_clave !== undefined || (typeof municipio === "string" && municipio.trim())) {
-      const entrada = { ...(municipio_clave !== undefined ? { municipio_clave } : {}), ...(municipio ? { municipio } : {}) };
-      const validado = validarMunicipioEntrada(entrada);
-      if (validado.error) return res.status(400).json({ error: validado.error });
-      valores.push(validado.municipio_clave);
-      condiciones.push(`c.municipio_clave = $${valores.length}`);
-    }
-
-    // Filtro por uno o varios servicios.
-    // ITS/ILE se comparan contra el nombre o la categoría canónica.
-    // Aborto es un alias de ILE y Ambos exige que la sede ofrezca las dos áreas.
-    if (typeof servicios === "string" && servicios.trim()) {
-      const listaServicios = servicios
-        .split(",")
-        .map((servicio) => servicio.trim().toLowerCase())
-        .filter(Boolean);
-
-      if (listaServicios.length === 0) {
-        return res.status(400).json({
-          error: "El parámetro servicios no contiene valores válidos.",
-        });
-      }
-
-      const solicitados = new Set();
-      let requiereAmbos = false;
-      for (const servicio of listaServicios) {
-        if (servicio === "ambos") requiereAmbos = true;
-        else if (servicio === "aborto" || servicio === "ile") solicitados.add("ile");
-        else solicitados.add(servicio);
-      }
-
-      const agregarCondicionServicio = (categorias) => {
-        valores.push(categorias);
-        condiciones.push(`
-          EXISTS (
-            SELECT 1
-            FROM clinicas_servicios cs
-            INNER JOIN servicios s
-              ON s.id_servicio = cs.id_servicio
-            WHERE cs.id_clinica = c.id_clinica
-              AND cs.activo = TRUE
-              AND s.activo = TRUE
-              AND EXISTS (
-                SELECT 1
-                FROM unnest($${valores.length}::text[]) AS buscado
-                WHERE LOWER(TRIM(COALESCE(s.categoria, ''))) = buscado
-                   OR LOWER(s.nombre) LIKE '%' || buscado || '%'
-              )
-          )
-        `);
-      };
-
-      if (requiereAmbos) {
-        agregarCondicionServicio(["its"]);
-        agregarCondicionServicio(["ile"]);
-      } else if (solicitados.size > 0) {
-        agregarCondicionServicio([...solicitados]);
-      }
-    }
+    // Filtros combinables: nombre, municipio, servicios, modalidad_atencion, tipo_institucion y horario.
+    // La modalidad se evalúa dentro del mismo servicio solicitado para no mezclar ITS con ILE.
+    const filtros = construirCondicionesFiltroClinicas(req.query);
+    if (filtros.error) return res.status(400).json({ error: filtros.error });
+    const { condiciones, valores } = filtros;
 
     const consulta = `
       SELECT

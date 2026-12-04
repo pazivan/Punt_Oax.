@@ -1,7 +1,7 @@
 import { ArrowRight, Clock, Heart, MapPin, Navigation } from 'lucide-react';
 import { formatearDistanciaKm } from '../../utils/cercania.js';
-import { horarioCentro } from '../../utils/centros.js';
-import { ETIQUETAS_MODALIDAD, resumirModalidadClinica } from '../../utils/servicios.mjs';
+import { horarioCentro, modalidadVisibleCentro } from '../../utils/centros.js';
+import { ETIQUETAS_MODALIDAD } from '../../utils/servicios.mjs';
 
 /**
  * TarjetaClinica - Tarjeta resumida de sede según diseño de Figma (ventana Mapa)
@@ -24,6 +24,7 @@ import { ETIQUETAS_MODALIDAD, resumirModalidadClinica } from '../../utils/servic
  */
 export default function TarjetaClinica({
   clinica,
+  filtroServicio = 'todos',
   seleccionada = false,
   esFavorita = false,
   onAlternarFavorito,
@@ -37,7 +38,7 @@ export default function TarjetaClinica({
   const textoUbicacion = clinica.direccion || clinica.municipio || 'Oaxaca';
   const textoHorario = horarioCentro(clinica);
   const etiquetaDistancia = formatearDistanciaKm(clinica.distancia_km);
-  const modalidad = clinica.modalidad_atencion || resumirModalidadClinica(clinica.servicios_detallados);
+  const modalidad = modalidadVisibleCentro(clinica, filtroServicio);
   const etiquetaModalidad = modalidad ? ETIQUETAS_MODALIDAD[modalidad] || null : null;
   const puedeAlternarFavorito = typeof onAlternarFavorito === 'function';
 

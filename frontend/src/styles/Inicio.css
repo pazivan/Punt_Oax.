@@ -854,9 +854,9 @@ html {
 /* Barra de Búsqueda y Filtros (Background+Shadow: 1184px x 68px) */
 .mapa-search-bar {
   display: grid;
-  grid-template-columns: minmax(220px, 1.45fr) repeat(3, minmax(145px, 1fr)) auto;
+  grid-template-columns: minmax(190px, 1.35fr) repeat(5, minmax(120px, 1fr)) auto;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
   padding: 16px;
   width: 100%;
   min-height: 68px;
@@ -865,6 +865,16 @@ html {
   border-radius: 12px;
   align-self: stretch;
   box-sizing: border-box;
+}
+
+@media (max-width: 1240px) and (min-width: 1081px) {
+  .mapa-search-bar {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .mapa-search-input-container {
+    grid-column: span 2;
+  }
 }
 
 .mapa-search-input-container {
