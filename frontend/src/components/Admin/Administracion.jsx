@@ -14,7 +14,7 @@ import {
   consultarCitasAdmin, consultarClinicaAdmin, consultarClinicasAdmin,
   consultarResumenAdmin, consultarSolicitudAdmin, consultarSolicitudesAdmin,
   consultarUsuarioAdmin, consultarUsuariosAdmin, descargarDocumentoAdmin,
-  resolverSolicitudAdmin,
+  resolverSolicitudAdmin, crearAdministrador,
 } from '../../api/admin.js'
 import Paginacion from './Paginacion.jsx'
 import MapaCentros from '../Inicio/MapaCentros.jsx'
@@ -120,12 +120,14 @@ function Lateral({ perfil, onSalir, detalle }) {
   const nombre = perfil?.cuenta?.nombre || perfil?.cuenta?.correo || 'Administrador'
   const location = useLocation()
   const estado = new URLSearchParams(location.search).get('estado')
+  const enAdministradores = location.pathname === '/admin/administradores'
   const enUsuarios = location.pathname === '/admin/usuarios'
   const enClinicas = location.pathname === '/admin/clinicas'
   const enCitas = location.pathname === '/admin/citas'
   const enCalendarios = location.pathname === '/admin/calendarios'
   const enMapa = location.pathname === '/admin/mapa'
   const seccionActiva = detalle ? ''
+    : enAdministradores ? 'administradores'
     : enUsuarios ? 'usuarios'
     : enClinicas ? 'clinicas'
     : enCitas ? 'citas'
@@ -160,6 +162,7 @@ function Lateral({ perfil, onSalir, detalle }) {
       titulo: 'CUENTAS',
       opciones: [
         { valor: 'usuarios', destino: '/admin/usuarios', titulo: 'Usuarios registrados', Icono: Users },
+        { valor: 'administradores', destino: '/admin/administradores', titulo: 'Alta de administradores', Icono: ShieldCheck },
       ],
     },
   ]
@@ -1883,6 +1886,43 @@ function RegistroClinicaAdmin({ onSalir }) {
   </>
 }
 
+function AltaAdministrador({ onSalir }) {
+  const [datos, setDatos] = useState({ nombre: '', correo: '', password: '', confirmacion: '' })
+  const [mensaje, setMensaje] = useState('')
+  const [error, setError] = useState('')
+  const [guardando, setGuardando] = useState(false)
+  function actualizar(evento) { setDatos({ ...datos, [evento.target.name]: evento.target.value }) }
+  async function guardar(evento) {
+    evento.preventDefault()
+    setError(''); setMensaje('')
+    if (datos.password !== datos.confirmacion) { setError('Las contraseñas no coinciden.'); return }
+    setGuardando(true)
+    try {
+      const resultado = await crearAdministrador({ nombre: datos.nombre, correo: datos.correo, password: datos.password })
+      setMensaje(`Se creó la cuenta de ${resultado.administrador.nombre}. Debe verificar su correo con el código enviado antes de iniciar sesión.`)
+      setDatos({ nombre: '', correo: '', password: '', confirmacion: '' })
+    } catch (fallo) { setError(fallo.message || 'No se pudo crear el administrador.') }
+    finally { setGuardando(false) }
+  }
+  return <>
+    <Encabezado titulo="Alta de administradores" descripcion="Crea una cuenta con acceso al panel de administración." onSalir={onSalir} />
+    <div className="admin-cuerpo">
+      {error && <div className="admin-aviso admin-aviso--error" role="alert">{error}</div>}
+      {mensaje && <div className="admin-aviso admin-aviso--exito" role="status">{mensaje}</div>}
+      <section className="admin-panel admin-alta"><div className="admin-panel-header"><div><h2>Nuevo administrador</h2><p>La nueva cuenta tendrá acceso a las funciones de administración después de verificar su correo.</p></div></div>
+        <form className="admin-alta-form" onSubmit={guardar}>
+          <label>Nombre completo<input name="nombre" value={datos.nombre} onChange={actualizar} maxLength={150} required autoComplete="name" /></label>
+          <label>Correo electrónico<input type="email" name="correo" value={datos.correo} onChange={actualizar} maxLength={255} required autoComplete="email" /></label>
+          <label>Contraseña<input type="password" name="password" value={datos.password} onChange={actualizar} minLength={8} required autoComplete="new-password" aria-describedby="admin-password-ayuda" /></label>
+          <p id="admin-password-ayuda">Mínimo 8 caracteres, una mayúscula, un número y un símbolo; máximo 72 bytes.</p>
+          <label>Confirmar contraseña<input type="password" name="confirmacion" value={datos.confirmacion} onChange={actualizar} required autoComplete="new-password" /></label>
+          <button className="admin-btn admin-btn--primario" type="submit" disabled={guardando}>{guardando ? 'Creando cuenta…' : 'Crear administrador'}</button>
+        </form>
+      </section>
+    </div>
+  </>
+}
+
 export default function Administracion({
   sesion,
   onSalir,
@@ -1899,6 +1939,7 @@ export default function Administracion({
       {listaUsuarios ? <ListaUsuarios onSalir={onSalir} />
         : listaClinicas ? <ListaClinicasAdmin onSalir={onSalir} />
         : vistaAdmin === 'nueva-clinica' ? <RegistroClinicaAdmin onSalir={onSalir} />
+        : vistaAdmin === 'administradores' ? <AltaAdministrador onSalir={onSalir} />
         : vistaAdmin === 'citas' ? <ListaCitasAdmin onSalir={onSalir} />
         : vistaAdmin === 'calendarios' ? <SupervisionCalendariosAdmin onSalir={onSalir} />
         : vistaAdmin === 'mapa' ? <MapaCentrosAdmin sesion={sesion} onSalir={onSalir} />

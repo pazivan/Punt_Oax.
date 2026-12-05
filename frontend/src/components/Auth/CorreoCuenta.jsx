@@ -26,7 +26,7 @@ export default function CorreoCuenta({ modo, onVerificada, onCambiarCorreo }) {
   const titulo = modo === 'verificar' ? 'Verifica tu correo' : modo === 'solicitar' ? 'Recupera tu contraseña' : 'Nueva contraseña'
 
   useEffect(() => {
-    if (modo === 'verificar' && !verificado && correo && ['usuario', 'clinica'].includes(rol)) {
+    if (modo === 'verificar' && !verificado && correo && ['usuario', 'clinica', 'administrador'].includes(rol)) {
       const anterior = leerVerificacionPendiente()
       if (anterior?.rol !== rol || anterior?.correo !== correo) guardarVerificacionPendiente(rol, correo)
     }
@@ -35,10 +35,10 @@ export default function CorreoCuenta({ modo, onVerificada, onCambiarCorreo }) {
   useEffect(() => {
     if (!verificado) return undefined
     const temporizador = setTimeout(() => navigate('/login', {
-      replace: true, state: { aviso: 'Correo verificado. Ya puedes iniciar sesión.' },
+      replace: true, state: { aviso: 'Correo verificado. Ya puedes iniciar sesión.', tipo: rol },
     }), 900)
     return () => clearTimeout(temporizador)
-  }, [verificado, navigate])
+  }, [verificado, navigate, rol])
 
   async function ejecutar(e) {
     e.preventDefault()
@@ -73,7 +73,7 @@ export default function CorreoCuenta({ modo, onVerificada, onCambiarCorreo }) {
     finally { setOcupado(false) }
   }
 
-  if (modo === 'verificar' && (!['usuario', 'clinica'].includes(rol) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo))) {
+  if (modo === 'verificar' && (!['usuario', 'clinica', 'administrador'].includes(rol) || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(correo))) {
     return <Navigate to="/login" state={{ aviso: 'Escribe tu correo en el acceso para continuar la verificación.' }} replace />
   }
 
@@ -90,10 +90,10 @@ export default function CorreoCuenta({ modo, onVerificada, onCambiarCorreo }) {
       {mensaje && <p role="status" className="auth-info-banner">{mensaje}</p>}
       <form className="auth-form" onSubmit={ejecutar}>
         {modo === 'verificar' && <div className="auth-correo-fijo">
-          <span className="auth-label">Correo de {rol === 'clinica' ? 'clínica' : 'usuario'}</span>
+          <span className="auth-label">Correo de {rol === 'clinica' ? 'clínica' : rol === 'administrador' ? 'administración' : 'usuario'}</span>
           <strong>{ocultarCorreo(correo)}</strong>
-          <Link to="/registro" state={{ tipo: rol, correo }} onClick={onCambiarCorreo} className="auth-inline-link">Cambiar correo</Link>
-          <small>Para usar otra dirección, completa nuevamente el registro con tu contraseña.</small>
+          {rol !== 'administrador' ? <><Link to="/registro" state={{ tipo: rol, correo }} onClick={onCambiarCorreo} className="auth-inline-link">Cambiar correo</Link>
+          <small>Para usar otra dirección, completa nuevamente el registro con tu contraseña.</small></> : <small>Si la dirección es incorrecta, contacta a quien creó tu cuenta.</small>}
         </div>}
         {modo === 'solicitar' && <div className="auth-input-group"><label className="auth-label" htmlFor="rol-correo">Tipo de cuenta</label>
           <select id="rol-correo" className="auth-input" value={rol} disabled={solicitudEnviada} onChange={(e) => setRol(e.target.value)}>

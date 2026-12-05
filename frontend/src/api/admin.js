@@ -108,3 +108,9 @@ export async function descargarDocumentoAdmin(idDocumento) {
   }
   return respuesta.blob()
 }
+
+export function crearAdministrador(datos) {
+  return enviarConSesion('/api/admin/administradores', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
+  })
+}

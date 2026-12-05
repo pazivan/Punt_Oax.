@@ -106,7 +106,7 @@ async function main() {
   }
 
   const insertado = await pool.query(
-    "INSERT INTO administradores (nombre, correo, password_hash) VALUES ($1, $2, $3) RETURNING id_administrador",
+    "INSERT INTO administradores (nombre, correo, password_hash, correo_verificado_en) VALUES ($1, $2, $3, now()) RETURNING id_administrador",
     [nombreLimpio || "Administrador Central PuntOax", correoLimpio, hash]
   );
   console.log(`✓ Administrador creado: ${correoLimpio} (${insertado.rows[0].id_administrador})`);

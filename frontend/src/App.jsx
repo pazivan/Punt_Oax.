@@ -487,8 +487,8 @@ function App() {
       if (perfil) return <Navigate to={obtenerDestinoPorRol(perfil, sesion)} replace />
     }
     return <Login
-      key={tipoRegistro}
-      initialAccountType={tipoRegistro}
+      key={estadoRuta?.tipo || tipoRegistro}
+      initialAccountType={estadoRuta?.tipo || tipoRegistro}
       onSwitchToRegister={(tipo = 'usuario') => {
         setMensajeAuth('')
         setTipoRegistro(tipo === 'clinica' ? 'clinica' : 'usuario')
@@ -771,6 +771,7 @@ function App() {
   const esRutaAdmin =
     pathname === '/admin' ||
     pathname === '/admin/usuarios' ||
+    pathname === '/admin/administradores' ||
     pathname === '/admin/clinicas' ||
     esNuevaClinica ||
     pathname === '/admin/citas' ||
@@ -786,7 +787,9 @@ function App() {
     const idUsuario = /^\/admin\/usuarios\/[^/]+$/.test(pathname) ? pathname.split('/')[3] : null
     const vistaAdmin = esNuevaClinica
       ? 'nueva-clinica'
-      : pathname === '/admin/citas'
+      : pathname === '/admin/administradores'
+        ? 'administradores'
+        : pathname === '/admin/citas'
         ? 'citas'
         : pathname === '/admin/calendarios'
           ? 'calendarios'

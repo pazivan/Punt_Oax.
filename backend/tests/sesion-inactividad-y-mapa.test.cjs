@@ -224,3 +224,9 @@ test("la migración 013 define sesiones_activas con .up.sql y .down.sql", () => 
   assert.match(up, /expira_absoluta_en/i);
   assert.match(down, /DROP TABLE IF EXISTS sesiones_activas/i);
 });
+
+test("una sesión de administrador exige correo verificado", async () => {
+  const db = crearMockDb({ correo_verificado_en: null });
+  const { token } = await crearSesionActiva(db, { id: randomUUID(), correo: "admin@correo.mx", rol: "administrador", version_sesion: 0 });
+  await assert.rejects(verificarTokenEnBD(token, { db }), (error) => error.codigo === "CORREO_NO_VERIFICADO");
+});
