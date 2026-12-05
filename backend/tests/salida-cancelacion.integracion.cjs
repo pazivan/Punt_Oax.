@@ -74,8 +74,8 @@ test('#153: solo el paciente titular cancela; otros pacientes, clínicas, admini
   assert.equal((await api(f.centro.sesion, `/api/citas/${cita.id_cita}/cancelar`, null, 'PATCH')).status, 403);
   assert.equal((await api(null, `/api/citas/${cita.id_cita}/cancelar`, null, 'PATCH')).status, 401);
   assert.equal((await cancelar(f, 'invalido')).status, 400);
-  const { rows: [admin] } = await pool.query(`INSERT INTO administradores(nombre,correo,password_hash)
-    VALUES('Admin sintético',$1,$2) RETURNING id_administrador`, [`${randomUUID()}@example.invalid`, 'x'.repeat(60)]);
+  const { rows: [admin] } = await pool.query(`INSERT INTO administradores(nombre,correo,password_hash,correo_verificado_en)
+    VALUES('Admin sintético',$1,$2,now()) RETURNING id_administrador`, [`${randomUUID()}@example.invalid`, 'x'.repeat(60)]);
   const sesion = await crearSesionActiva(pool, { rol: 'administrador', id: admin.id_administrador, correo: 'admin@example.invalid' });
   try {
     assert.equal((await api(sesion, `/api/citas/${cita.id_cita}/cancelar`, null, 'PATCH')).status, 403);

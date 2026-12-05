@@ -45,7 +45,7 @@ before(async () => {
   paciente = await usuario(); otro = await usuario();
   clinica = { id: centro, rol: 'clinica', ...(await crearSesionActiva(pool, { id: centro, correo: 'sintetico@example.invalid', rol: 'clinica' })) };
   actores.push(clinica);
-  const aid = (await pool.query("INSERT INTO administradores(nombre,correo,password_hash) VALUES('Prueba',$1,$2) RETURNING id_administrador",
+  const aid = (await pool.query("INSERT INTO administradores(nombre,correo,password_hash,correo_verificado_en) VALUES('Prueba',$1,$2,now()) RETURNING id_administrador",
     [`${randomUUID()}@example.invalid`, 'x'.repeat(60)])).rows[0].id_administrador;
   admin = { id: aid, rol: 'administrador', ...(await crearSesionActiva(pool, { id: aid, correo: 'sintetico@example.invalid', rol: 'administrador' })) };
   actores.push(admin);

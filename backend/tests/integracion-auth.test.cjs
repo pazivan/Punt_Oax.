@@ -198,7 +198,7 @@ test('registro, inicio de sesión y permisos reales contra API y BD aisladas', a
     // Acceso administrativo (Jonathan)
     // ---------------------------------------------------------------
     const hash = await bcrypt.hash(password, 10);
-    await pool.query('INSERT INTO administradores (nombre, correo, password_hash) VALUES ($1,$2,$3)',
+    await pool.query('INSERT INTO administradores (nombre, correo, password_hash, correo_verificado_en) VALUES ($1,$2,$3,now())',
       ['Admin de prueba', correoAdmin, hash]);
     const admin = await llamar('/api/auth/login-admin', { datos: { correo: correoAdmin, password } });
     assert.equal(admin.status, 200);

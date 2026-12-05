@@ -142,7 +142,7 @@ test('recuperación de tres roles, respuesta no enumeradora y revocación de JWT
       const hash = await bcrypt.hash(password, 10);
       if (rol === 'usuario') await db.query('INSERT INTO usuarios(correo,password_hash,correo_verificado_en) VALUES ($1,$2,now())', [correo, hash]);
       if (rol === 'clinica') await db.query("INSERT INTO clinicas(nombre,correo_acceso,password_hash,correo_verificado_en) VALUES ('Test', $1,$2,now())", [correo, hash]);
-      if (rol === 'administrador') await db.query("INSERT INTO administradores(nombre,correo,password_hash) VALUES ('Test',$1,$2)", [correo, hash]);
+      if (rol === 'administrador') await db.query("INSERT INTO administradores(nombre,correo,password_hash,correo_verificado_en) VALUES ('Test',$1,$2,now())", [correo, hash]);
       const sesion = await api(`login-${rol === 'administrador' ? 'admin' : rol}`, { correo, password });
       assert.equal(sesion.status, 200);
       const desconocido = await api('solicitar-recuperacion', { rol, correo: `sin-${randomUUID()}@puntoax.online` });
@@ -190,4 +190,36 @@ test('no se envía correo a cuentas demo y cada cuenta tiene máximo tres envío
     }
     assert.equal(correoEnviado(correo).length, previo + 3);
   } finally { await db.end(); }
+});
+
+test('flujo completo de alta administrativa: sin verificar no entra, verifica y entra; la cuenta existente conserva acceso', async () => {
+  const db = new Pool();
+  const correoExistente = `admin-existente-${randomUUID()}@puntoax.online`;
+  const correoNuevo = `admin-nuevo-${randomUUID()}@puntoax.online`;
+  const hash = await bcrypt.hash(password, 10);
+  try {
+    await db.query('INSERT INTO administradores(nombre,correo,password_hash,correo_verificado_en) VALUES($1,$2,$3,now())',
+      ['Admin existente', correoExistente, hash]);
+    const sesionExistente = await api('login-admin', { correo: correoExistente, password });
+    assert.equal(sesionExistente.status, 200);
+    const alta = await fetch(base + '/api/admin/administradores', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${sesionExistente.body.token}` },
+      body: JSON.stringify({ nombre: 'Admin nuevo', correo: correoNuevo, password }),
+    });
+    assert.equal(alta.status, 201);
+    assert.equal((await api('login-admin', { correo: correoNuevo, password })).status, 403);
+    const codigo = correoEnviado(correoNuevo).at(-1).textContent.match(/Código: (\d{6})/)[1];
+    assert.equal((await api('verificar-correo', { rol: 'administrador', correo: correoNuevo, codigo })).status, 200);
+    assert.equal(correoEnviado(correoNuevo).at(-1).subject, 'Tu cuenta de administración en PuntOax ha sido verificada');
+    assert.equal((await api('login-admin', { correo: correoNuevo, password })).status, 200);
+    assert.equal((await api('login-admin', { correo: correoExistente, password })).status, 200);
+  } finally {
+    await db.query(`DELETE FROM sesiones_activas WHERE rol='administrador' AND cuenta_id IN
+      (SELECT id_administrador FROM administradores WHERE correo IN ($1,$2))`, [correoExistente, correoNuevo]);
+    await db.query(`DELETE FROM desafios_correo WHERE rol='administrador' AND cuenta_id IN
+      (SELECT id_administrador FROM administradores WHERE correo IN ($1,$2))`, [correoExistente, correoNuevo]);
+    await db.query('DELETE FROM administradores WHERE correo IN ($1,$2)', [correoExistente, correoNuevo]);
+    await db.end();
+  }
 });

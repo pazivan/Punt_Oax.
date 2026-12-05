@@ -24,8 +24,8 @@ before(async () => {
   carpeta = await fs.mkdtemp(path.join(os.tmpdir(), 'puntoax-revision-privada-'));
   await fs.chmod(carpeta, 0o700);
   process.env.DOCUMENTS_PRIVATE_DIR = carpeta;
-  const id = (await pool.query(`INSERT INTO administradores(nombre,correo,password_hash)
-    VALUES('Admin sintético',$1,$2) RETURNING id_administrador`, [`${randomUUID()}@example.invalid`, 'x'.repeat(60)])).rows[0].id_administrador;
+  const id = (await pool.query(`INSERT INTO administradores(nombre,correo,password_hash,correo_verificado_en)
+    VALUES('Admin sintético',$1,$2,now()) RETURNING id_administrador`, [`${randomUUID()}@example.invalid`, 'x'.repeat(60)])).rows[0].id_administrador;
   admin = { id, ...(await crearSesionActiva(pool, { id, correo: `${id}@example.invalid`, rol: 'administrador' })) };
   servidor = app.listen(0, '127.0.0.1');
   await new Promise(resolve => servidor.once('listening', resolve));
