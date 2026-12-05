@@ -54,6 +54,10 @@ const BIENVENIDAS = {
     ],
     enlace: 'Explorar PuntOax',
   },
+  administrador: {
+    subject: 'Tu cuenta de administración en PuntOax ha sido verificada',
+    parrafos: ['Tu correo electrónico ha sido verificado. Ya puedes iniciar sesión en el panel de administración.'],
+  },
   clinica: {
     subject: 'Tu cuenta de clínica en PuntOax ha sido creada',
     parrafos: [
@@ -144,7 +148,7 @@ function registrarRutasCorreo(app, { pool, hashearPassword, validarPassword, pro
   const buscar = async (db, { rol, correo }, bloqueo = '') => {
     const { tabla, id } = ROLES[rol];
     const campo = ROLES[rol].correo;
-    const { rows } = await db.query(`SELECT ${id} AS id, ${campo} AS correo, ${rol === 'administrador' ? 'NULL AS correo_verificado_en' : 'correo_verificado_en'}
+    const { rows } = await db.query(`SELECT ${id} AS id, ${campo} AS correo, correo_verificado_en
       FROM ${tabla} WHERE LOWER(TRIM(${campo})) = $1 ${bloqueo}`, [correo]);
     return rows[0];
   };
@@ -189,7 +193,6 @@ function registrarRutasCorreo(app, { pool, hashearPassword, validarPassword, pro
   app.post('/api/auth/reenviar-verificacion', controlar(async (req, res) => {
     const datos = validarEntrada(req, res);
     if (!datos) return;
-    if (datos.rol === 'administrador') return res.status(400).json({ error: 'Tipo de cuenta inválido.' });
     if (!await limiteIp(req, 'verificar')) return res.status(429).json({ error: 'Demasiadas solicitudes. Inténtalo más tarde.' });
     await enviarDesafio(datos, 'verificacion');
     res.json({ mensaje: MENSAJE_GENERICO });
@@ -197,7 +200,6 @@ function registrarRutasCorreo(app, { pool, hashearPassword, validarPassword, pro
   app.post('/api/auth/verificar-correo', controlar(async (req, res) => {
     const datos = validarEntrada(req, res, { incluirCodigo: true });
     if (!datos) return;
-    if (datos.rol === 'administrador') return res.status(400).json({ error: 'Tipo de cuenta inválido.' });
     if (!await limiteIp(req, 'verificar')) return res.status(429).json({ error: 'Demasiadas solicitudes. Inténtalo más tarde.' });
     const db = await pool.connect();
     try {

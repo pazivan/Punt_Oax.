@@ -53,3 +53,5 @@ El alta oficial la inicia la propia clínica y requiere aprobación administrati
 No existe un registro administrativo persistente de clínicas. Publicar un centro
 no acredita confirmación operativa de sus datos. No se han verificado aquí los
 respaldos ni la versión interna del VPS.
+
+Los administradores pueden crear cuentas de administración desde **Cuentas → Alta de administradores**. La nueva persona recibe un código y debe verificar su correo antes de iniciar sesión. El servicio de correo debe estar configurado; aplica las migraciones antes de habilitar esta función. Las cuentas administrativas existentes conservan su acceso.

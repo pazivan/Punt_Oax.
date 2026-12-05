@@ -8,7 +8,7 @@ export function borrarVerificacionPendiente() {
 export function leerVerificacionPendiente() {
   try {
     const datos = JSON.parse(sessionStorage.getItem(CLAVE))
-    if (['usuario', 'clinica'].includes(datos?.rol) &&
+    if (['usuario', 'clinica', 'administrador'].includes(datos?.rol) &&
         typeof datos.correo === 'string' && datos.correo.length <= 255 &&
         /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(datos.correo) &&
         Number.isFinite(datos.creadaEn) && datos.creadaEn <= Date.now() &&
@@ -22,7 +22,7 @@ export function leerVerificacionPendiente() {
 
 export function guardarVerificacionPendiente(rol, correo) {
   const normalizado = typeof correo === 'string' ? correo.trim().toLowerCase() : ''
-  if (!['usuario', 'clinica'].includes(rol) || typeof correo !== 'string' ||
+  if (!['usuario', 'clinica', 'administrador'].includes(rol) || typeof correo !== 'string' ||
       normalizado.length > 255 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizado)) return false
   try {
     sessionStorage.setItem(CLAVE, JSON.stringify({ rol, correo: normalizado, creadaEn: Date.now() }))
