@@ -582,3 +582,21 @@
 .admin-alta-form input { width: 100%; border: 1px solid #cbdad0; border-radius: 8px; padding: 10px 12px; color: #1c3028; background: #fff; color-scheme: light; }
 .admin-alta-form p { margin: -8px 0 0; color: #52665a; font-size: 12px; }
 .admin-alta-form button { justify-self: start; }
+
+/* Navegación compacta y accesible en teléfonos. */
+.admin-barra-movil, .admin-menu-cerrar, .admin-menu-fondo { display: none; }
+.admin-app a.admin-btn--primario, .admin-app a.admin-btn--peligro { color: #fff; }
+@media (max-width: 670px) {
+  .admin-barra-movil { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; background: #103328; color: #fff; }
+  .admin-marca-movil { display: inline-flex; align-items: center; gap: 9px; font: 700 20px var(--serif); text-decoration: none; }
+  .admin-menu-abrir, .admin-menu-cerrar { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; border: 1px solid #648c78; border-radius: 9px; background: #234c3c; color: #fff; padding: 8px 12px; }
+  .admin-menu-fondo { display: block; position: fixed; inset: 0; z-index: 1490; border: 0; background: rgba(0, 20, 13, .62); }
+  .admin-aside:not([hidden]) { display: flex; position: fixed; z-index: 1491; top: 0; left: 0; width: min(320px, 88vw); height: 100dvh; max-height: 100dvh; padding: 20px 15px; box-shadow: 8px 0 30px rgba(0, 0, 0, .2); }
+  .admin-aside[hidden] { display: none; }
+  .admin-menu-cerrar { position: absolute; top: 16px; right: 15px; min-width: 44px; padding: 8px; }
+  .admin-aside .admin-logo { margin: 0 48px 18px 4px; }
+  .admin-aside .admin-aside-nav { display: flex; flex: 1 1 auto; flex-direction: column; flex-wrap: nowrap; gap: 4px; overflow-y: auto; overflow-x: hidden; }
+  .admin-aside .admin-aside-grupo { display: block; }
+  .admin-aside .admin-aside-enlace { width: 100%; white-space: normal; flex: none; padding: 11px 14px; }
+  .admin-aside .admin-aside-pie { display: block; padding-top: 12px; }
+}

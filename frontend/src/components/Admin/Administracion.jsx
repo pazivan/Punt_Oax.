@@ -6,7 +6,7 @@ import {
   AlertCircle, ArrowLeft, ArrowRight, Building2, CalendarDays, Check,
   CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Clock3,
   Download, ExternalLink, Eye, EyeOff, FileText, Globe, LayoutDashboard, LoaderCircle,
-  LogOut, Mail, Map as MapIcon, MapPin, Phone, RefreshCw, Search, ShieldCheck,
+  LogOut, Mail, Map as MapIcon, MapPin, Menu, Phone, RefreshCw, Search, ShieldCheck,
   SlidersHorizontal, User, Users, X, XCircle,
 } from 'lucide-react'
 import {
@@ -121,6 +121,17 @@ function Cargando({ mensaje = 'Consultando solicitudes…' }) {
 
 function Lateral({ perfil, onSalir, detalle }) {
   const nombre = perfil?.cuenta?.nombre || perfil?.cuenta?.correo || 'Administrador'
+  const [movil, setMovil] = useState(() => window.matchMedia('(max-width: 670px)').matches)
+  const [abierto, setAbierto] = useState(false)
+  const panelRef = useRef(null)
+  const cerrarMenu = useCallback(() => setAbierto(false), [])
+  useDialogFocus(panelRef, movil && abierto, cerrarMenu)
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 670px)')
+    const actualizar = () => { setMovil(media.matches); setAbierto(false) }
+    media.addEventListener('change', actualizar)
+    return () => media.removeEventListener('change', actualizar)
+  }, [])
   const location = useLocation()
   const estado = new URLSearchParams(location.search).get('estado')
   const enAdministradores = location.pathname === '/admin/administradores'
@@ -172,7 +183,11 @@ function Lateral({ perfil, onSalir, detalle }) {
       ],
     },
   ]
-  return <aside className="admin-aside">
+  return <>
+    <div className="admin-barra-movil"><Link to="/admin/perfil" className="admin-marca-movil"><ShieldCheck size={22} /> PuntOax</Link><button type="button" className="admin-menu-abrir" aria-label="Abrir menú de administración" aria-expanded={movil && abierto} aria-controls="admin-menu" onClick={() => setAbierto(true)}><Menu size={23} /> Menú</button></div>
+    {movil && abierto && <button type="button" className="admin-menu-fondo" aria-label="Cerrar menú" onClick={cerrarMenu} tabIndex={-1} />}
+    <aside id="admin-menu" ref={panelRef} className="admin-aside" hidden={movil && !abierto} role={movil && abierto ? 'dialog' : undefined} aria-modal={movil && abierto ? 'true' : undefined} aria-label={movil && abierto ? 'Menú de administración' : undefined}>
+    {movil && <button type="button" className="admin-menu-cerrar" onClick={cerrarMenu} aria-label="Cerrar menú de administración"><X size={22} /></button>}
     <Link to="/admin" className="admin-logo"><span className="admin-logo-icon"><ShieldCheck size={22} /></span><span>PuntOax<small>PANEL DE ADMINISTRACIÓN</small></span></Link>
     <nav className="admin-aside-nav" aria-label="Menú de administración">
       {grupos.map((grupo) => (
@@ -180,7 +195,7 @@ function Lateral({ perfil, onSalir, detalle }) {
           <div className="admin-aside-grupo">{grupo.titulo}</div>
           {grupo.opciones.map(({ valor, destino, titulo, Icono }) =>
             <Link key={valor} to={destino} aria-current={seccionActiva === valor ? 'page' : undefined}
-              className={`admin-aside-enlace ${seccionActiva === valor ? 'activo' : ''}`}>
+              className={`admin-aside-enlace ${seccionActiva === valor ? 'activo' : ''}`} onClick={cerrarMenu}>
               <Icono size={18} />{titulo}
             </Link>
           )}
@@ -191,7 +206,7 @@ function Lateral({ perfil, onSalir, detalle }) {
       <div className="admin-aside-perfil"><span className="admin-perfil-icon">{nombre.slice(0, 1).toUpperCase()}</span><div><strong title={nombre}>{nombre}</strong><small>Administración</small></div></div>
       <button type="button" className="admin-aside-enlace admin-aside-salir" onClick={onSalir}><LogOut size={18} />Cerrar sesión</button>
     </div>
-  </aside>
+  </aside></>
 }
 function PerfilAdmin({ sesion, onSalir }) {
   const [cuenta, setCuenta] = useState(null)
