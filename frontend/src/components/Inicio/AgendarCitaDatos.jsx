@@ -1084,7 +1084,7 @@ export default function AgendarCitaDatos({
                       </p>
                     </div>
 
-                    <form className="agendar-form" noValidate onSubmit={evento => {
+                    <form className="agendar-form agendar-form--consulta-disponibilidad" noValidate onSubmit={evento => {
                       evento.preventDefault();
                       const desde = new FormData(evento.currentTarget).get('desde');
                       const fallo = validarIntervalo(desde, desde, isoHoyLocal());
@@ -1108,7 +1108,7 @@ export default function AgendarCitaDatos({
                         </p>
                       </div>
                       <button type="submit" className="agendar-submit-btn" disabled={esperandoEspacios}>
-                        Consultar disponibilidad
+                        <span className="agendar-submit-btn-text">Consultar disponibilidad</span>
                       </button>
                     </form>
                     <form className="agendar-form" onSubmit={manejarAvanzarPaso3} noValidate>

@@ -10,6 +10,30 @@
 .eliminar-clinica button:disabled { opacity: .55; cursor: not-allowed; }
 .eliminar-clinica-error { color: #8e302a; }
 
+.eliminar-clinica.eliminar-clinica--perfil { width: 100%; min-width: 0; margin: 0; padding: 32px; border-color: #E5EAE7; border-radius: 16px; color: #414845; }
+.eliminar-clinica--perfil .eliminar-clinica-perfil-icon { background: #FBEDEC; color: #8e302a; }
+.eliminar-clinica--perfil h2.perfil-card-title { margin: 0; color: #001D14; font-size: 22px; }
+.eliminar-clinica--perfil p.perfil-card-desc { margin: 4px 0 0; color: #596763; }
+.eliminar-clinica--perfil .perfil-card-header > div:last-child { min-width: 0; }
+.eliminar-clinica--perfil p { margin: 0; overflow-wrap: anywhere; }
+.eliminar-clinica--perfil .eliminar-clinica-condiciones { padding: 16px; background: #F7F9F7; border-radius: 10px; color: #596763; line-height: 1.7; }
+.eliminar-clinica--perfil > button.eliminar-clinica-boton { align-self: flex-start; background: #fff; color: #8e302a; border-color: #e1b7b3; }
+.eliminar-clinica--perfil > button.eliminar-clinica-boton:hover:not(:disabled) { background: #fff5f4; }
+.eliminar-clinica--perfil form { gap: 16px; }
+.eliminar-clinica--perfil input[type=password] { box-sizing: border-box; min-width: 0; min-height: 48px; border-color: #D6E6E0; border-radius: 9px; font: inherit; }
+.eliminar-clinica--perfil input[type=checkbox] { flex-shrink: 0; margin: 4px 0 0; accent-color: #8e302a; }
+.eliminar-clinica--perfil :is(button, input):focus-visible { outline: 2px solid #103328; outline-offset: 3px; }
+@media (max-width: 960px) {
+  .eliminar-clinica.eliminar-clinica--perfil { padding: 24px; }
+}
+@media (max-width: 768px) {
+  .eliminar-clinica--perfil .eliminar-clinica-acciones { flex-direction: column; }
+  .eliminar-clinica--perfil button { width: 100%; }
+}
+@media (max-width: 480px) {
+  .eliminar-clinica.eliminar-clinica--perfil { padding: 18px 16px; }
+}
+
 .eliminar-clinica.eliminar-clinica--admin { margin: 0; width: 100%; min-width: 0; padding: 24px; border-color: var(--admin-linea); border-radius: 14px; color: var(--admin-texto); font: inherit; }
 .eliminar-clinica--admin .admin-seccion-titulo { color: #a43e36; }
 .eliminar-clinica--admin .admin-seccion-titulo h2 { color: var(--admin-verde); }

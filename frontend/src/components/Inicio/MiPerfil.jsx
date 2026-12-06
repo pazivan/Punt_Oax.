@@ -18,6 +18,7 @@ import {
 import EncabezadoUsuario from './EncabezadoUsuario.jsx';
 import PiePagina from './PiePagina.jsx';
 import EncabezadoClinica from '../Clinica/EncabezadoClinica.jsx';
+import EliminarClinica from '../Cuenta/EliminarClinica.jsx';
 import {
   actualizarPerfilUsuario,
   consultarCitasUsuario,
@@ -46,7 +47,7 @@ import { NOMBRE_MIN, NOMBRE_MAX, NOMBRE_MIN as APELLIDOS_MIN, APELLIDOS_MAX, REG
  * Muestra los detalles de su cuenta, resumen de citas, edición de datos personales
  * de contacto y módulo de cambio de contraseña con validaciones.
  */
-export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = false }) {
+export default function MiPerfil({ sesion, perfil, onSalir, onEliminarCuenta, sinEncabezado = false }) {
   const esClinica = sesion?.tipo === 'clinica' || perfil?.rol === 'clinica';
   const correoCuenta =
     sesion?.cuenta?.correo || perfil?.correo || '';
@@ -1103,6 +1104,13 @@ export default function MiPerfil({ sesion, perfil, onSalir, sinEncabezado = fals
                   </div>
                 </form>
               </section>
+              {enModoPanelAprobado && onEliminarCuenta && (
+                <EliminarClinica
+                  variante="perfil"
+                  nombre={datosClinicaAprobados.nombre}
+                  onEliminada={onEliminarCuenta}
+                />
+              )}
             </div>
           </div>
         </div>

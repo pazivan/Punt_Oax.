@@ -3390,6 +3390,15 @@ html {
   min-height: 76px;
 }
 
+.agendar-form--consulta-disponibilidad {
+  min-height: 0;
+  gap: 16px;
+}
+
+.agendar-form--consulta-disponibilidad > .agendar-field-group {
+  flex: 0 1 auto;
+}
+
 .agendar-label {
   font-family: var(--sans);
   font-style: normal;
