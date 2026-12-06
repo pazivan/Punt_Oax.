@@ -21,7 +21,10 @@ test('conserva únicamente rol y correo para retomar la verificación en la pest
 })
 
 test('rechaza datos corruptos, roles ajenos y registros vencidos', () => {
-  assert.equal(guardarVerificacionPendiente('administrador', 'a@ejemplo.mx'), false)
+  assert.equal(guardarVerificacionPendiente('administrador', 'Admin@Ejemplo.MX'), true)
+  assert.deepEqual(leerVerificacionPendiente(), { rol: 'administrador', correo: 'admin@ejemplo.mx' })
+  borrarVerificacionPendiente()
+  assert.equal(guardarVerificacionPendiente('invitado', 'a@ejemplo.mx'), false)
   assert.equal(guardarVerificacionPendiente('clinica', 'sin-correo'), false)
   assert.equal(leerVerificacionPendiente(), null)
   almacen.set('puntoax-verificacion-pendiente', JSON.stringify({

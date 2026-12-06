@@ -22,6 +22,7 @@ const { registrarRutasCitas } = require("./citas");
 const { registrarRutasNotificaciones, versionAvisoSql } = require("./notificaciones");
 const { registrarRutasAdminClinicas } = require("./adminClinicas");
 const { registrarRutasAdminUsuarios } = require("./adminUsuarios");
+const { registrarRutasAdminAdministradores } = require("./adminAdministradores");
 const { registrarRutasAdminSupervision } = require("./adminSupervision");
 const { registrarRutasAsistente } = require("./asistenteIA");
 const { registrarRutasAgendaClinica } = require("./agendaClinica");
@@ -1780,7 +1781,7 @@ app.post("/api/auth/login-admin", async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      "SELECT id_administrador, correo, password_hash, nombre, version_sesion FROM administradores WHERE correo = LOWER(TRIM($1))",
+      "SELECT id_administrador, correo, password_hash, nombre, version_sesion, correo_verificado_en FROM administradores WHERE correo = LOWER(TRIM($1))",
       [correo]
     );
 
@@ -1794,6 +1795,8 @@ app.post("/api/auth/login-admin", async (req, res) => {
     if (!passwordValido) {
       return res.status(401).json({ error: "Credenciales inválidas." });
     }
+
+    if (!admin.correo_verificado_en) return res.status(403).json({ error: "Verifica tu correo antes de iniciar sesión.", requiere_verificacion: true });
 
     const { token, sesion_politica } = await crearSesionActiva(pool, {
       id: admin.id_administrador,
@@ -2014,6 +2017,7 @@ registrarRutasAdminClinicas(app, { pool, autenticarToken, requerirRol, prepararC
 
 // Listado de usuarios registrados para el administrador (solo lectura).
 registrarRutasAdminUsuarios(app, { pool, autenticarToken, requerirRol });
+registrarRutasAdminAdministradores(app, { pool, autenticarToken, requerirRol, hashearPassword, enviarDesafio, proveedor: proveedorCorreo, limiteIp: limiteCorreo });
 
 // Supervisión administrativa de resumen, citas y calendarios.
 registrarRutasAdminSupervision(app, { pool, autenticarToken, requerirRol });

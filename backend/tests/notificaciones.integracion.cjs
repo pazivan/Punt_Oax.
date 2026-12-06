@@ -172,8 +172,8 @@ test('#152: autenticación, roles, tipos y lotes inválidos no reconocen avisos'
   assert.equal((await pendientes(null)).status, 401);
   assert.equal((await reconocer(null, avisos)).status, 401);
   assert.equal((await pendientes({ token: 'token-invalido' })).status, 403);
-  const { rows: [cuentaAdmin] } = await pool.query(`INSERT INTO administradores(nombre,correo,password_hash)
-    VALUES('Administrador sintético',$1,$2) RETURNING id_administrador`, [`${randomUUID()}@example.invalid`, 'x'.repeat(60)]);
+  const { rows: [cuentaAdmin] } = await pool.query(`INSERT INTO administradores(nombre,correo,password_hash,correo_verificado_en)
+    VALUES('Administrador sintético',$1,$2,now()) RETURNING id_administrador`, [`${randomUUID()}@example.invalid`, 'x'.repeat(60)]);
   const admin = await crearSesionActiva(pool, { id: cuentaAdmin.id_administrador, rol: 'administrador', correo: 'admin@example.invalid' });
   t.after(async () => {
     await pool.query('DELETE FROM sesiones_activas WHERE jti=$1', [admin.jti]);

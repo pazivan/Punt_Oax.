@@ -30,9 +30,7 @@ test.beforeAll(async () => {
   async function cuenta(tipo) {
     const correo = `regresion-${randomUUID()}@puntoax.online`
     const [tabla, email, id] = tipo === 'usuario' ? ['usuarios', 'correo', 'id_usuario'] : tipo === 'clinica' ? ['clinicas', 'correo_acceso', 'id_clinica'] : ['administradores', 'correo', 'id_administrador']
-    const verificado = tipo === 'administrador' ? '' : ',correo_verificado_en'
-    const valores = tipo === 'administrador' ? '' : ',now()'
-    const cuentaId = (await pool.query(`INSERT INTO ${tabla}(nombre,${email},password_hash${verificado}) VALUES('Cuenta sintética',$1,$2${valores}) RETURNING ${id}`, [correo, hash])).rows[0][id]
+    const cuentaId = (await pool.query(`INSERT INTO ${tabla}(nombre,${email},password_hash,correo_verificado_en) VALUES('Cuenta sintética',$1,$2,now()) RETURNING ${id}`, [correo, hash])).rows[0][id]
     const login = await llamada(`/api/auth/login-${tipo === 'administrador' ? 'admin' : tipo}`, null, { correo, password })
     expect(login.status).toBe(200)
     return { id: cuentaId, tipo, token: login.body.token, cuenta: login.body[tipo === 'administrador' ? 'admin' : tipo], iniciada_en: Date.now(), politica: login.body.sesion_politica }

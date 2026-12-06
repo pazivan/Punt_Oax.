@@ -19,8 +19,8 @@ test.beforeAll(async () => {
   const correo = `revision-admin-${randomUUID()}@example.invalid`
   const password = `Revision!9${randomUUID()}`
   const hash = await bcrypt.hash(password, 4)
-  const id = (await pool.query(`INSERT INTO administradores(nombre,correo,password_hash)
-    VALUES('Admin revisión navegador',$1,$2) RETURNING id_administrador`, [correo, hash])).rows[0].id_administrador
+  const id = (await pool.query(`INSERT INTO administradores(nombre,correo,password_hash,correo_verificado_en)
+    VALUES('Admin revisión navegador',$1,$2,now()) RETURNING id_administrador`, [correo, hash])).rows[0].id_administrador
   const r = await fetch(`${api}/api/auth/login-admin`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ correo, password }),
   })

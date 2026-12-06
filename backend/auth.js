@@ -196,7 +196,7 @@ async function verificarTokenEnBD(token, { esActividadUsuario = true, db = pool,
 
   const columnasExtra =
     usuarioDecodificado.rol === "administrador"
-      ? ""
+      ? ", correo_verificado_en"
       : usuarioDecodificado.rol === "clinica"
         ? ", correo_verificado_en, estado_publicacion"
         : ", correo_verificado_en, activo, (password_hash IS NOT NULL) AS tiene_password, (google_sub IS NOT NULL) AS tiene_google";
@@ -218,7 +218,7 @@ async function verificarTokenEnBD(token, { esActividadUsuario = true, db = pool,
     err.codigo = "CUENTA_DESACTIVADA";
     throw err;
   }
-  if (usuarioDecodificado.rol !== "administrador" && !rows[0].correo_verificado_en) {
+  if (!rows[0].correo_verificado_en) {
     const err = new Error("Verifica tu correo antes de continuar.");
     err.status = 403;
     err.codigo = "CORREO_NO_VERIFICADO";

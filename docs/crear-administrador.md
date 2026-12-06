@@ -33,6 +33,12 @@ npm run admin:crear -- --correo=admin@midominio.mx --password='NuevaClave456!' -
 También acepta `ADMIN_CORREO`, `ADMIN_PASSWORD` y `ADMIN_NOMBRE` como variables
 de entorno.
 
+La cuenta nueva queda con el correo verificado, así que puede iniciar sesión de
+inmediato. Con `--actualizar` solo se restablece la contraseña: no cambia el
+estado de verificación. Las cuentas creadas desde el panel (**Cuentas → Alta de
+administradores**) sí deben verificar el código enviado a su correo antes de
+entrar.
+
 ### Con Docker Compose
 
 El script ya está dentro de la imagen del backend:
@@ -76,4 +82,5 @@ curl -i -X POST https://tu-dominio/api/auth/login-admin \
 ```
 
 Un `200` devuelve el token y el objeto `admin`; un `401` significa que el correo
-no existe o la contraseña no coincide.
+no existe o la contraseña no coincide; un `403` con
+`requiere_verificacion: true` indica que la cuenta aún no confirma su correo.

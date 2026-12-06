@@ -36,7 +36,8 @@ export default function Login({
 
   useEffect(() => {
     if (location.state?.aviso || location.state?.from) {
-      navigate(location.pathname, { replace: true, state: null });
+      const tipo = location.state?.tipo;
+      navigate(location.pathname, { replace: true, state: tipo ? { tipo } : null });
     }
   }, [location.pathname, location.state, navigate]);
 
