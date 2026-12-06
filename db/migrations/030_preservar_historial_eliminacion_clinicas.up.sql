@@ -48,7 +48,6 @@ BEGIN
     EXECUTE format('ALTER TABLE clinicas_documentos DROP CONSTRAINT %I', v_nombre);
   END IF;
 END $$;
-ALTER TABLE clinicas_documentos ALTER COLUMN id_clinica DROP NOT NULL;
 ALTER TABLE clinicas_documentos
   ADD CONSTRAINT clinicas_documentos_id_clinica_fkey
-  FOREIGN KEY (id_clinica) REFERENCES clinicas(id_clinica) ON DELETE SET NULL;
+  FOREIGN KEY (id_clinica) REFERENCES clinicas(id_clinica) ON DELETE CASCADE;

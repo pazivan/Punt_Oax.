@@ -7,6 +7,8 @@ const { randomUUID } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { Pool } = require('pg');
 const { obtenerArchivosMigracion } = require('../scripts/migrador');
+const { eliminarClinica } = require('../eliminarClinica');
+const { consultarSolicitud, resolverSolicitud, obtenerDocumento } = require('../adminClinicas');
 if (process.env.PUNTOAX_TEST_DB !== '1' || !process.env.PGDATABASE?.startsWith('puntoax_s4_test') ||
     process.env.PGHOST !== '127.0.0.1' || ['5432', '55441'].includes(process.env.PGPORT)) throw new Error('Solo PostgreSQL desechable local.');
 const admin = new Pool({ database: 'postgres' });
@@ -128,6 +130,111 @@ test('migrador: rechaza decisiones alteradas y prefijos duplicados antes de apli
   await fs.writeFile(path.join(carpeta, '020_avisos.up.sql'), 'CREATE TABLE aviso(id int);');
   await fs.writeFile(path.join(carpeta, '020_coherencia.up.sql'), 'CREATE TABLE geografia(id int);');
   assert.throws(() => obtenerArchivosMigracion(carpeta), /duplicado: 020/);
+});
+
+test('eliminación 030: borra documentos y archivos, conserva historial y bloquea citas, cupos y pendientes', async t => {
+  const { nombre, db } = await nueva(t); exito(ejecutar(nombre, 'oficial'));
+  const carpeta = await fs.mkdtemp(path.join(os.tmpdir(), 'puntoax-eliminacion-'));
+  t.after(async () => { await fs.rm(carpeta, { recursive: true, force: true }); });
+  const preparar = async () => carpeta;
+  const verificar = async (pw, hash) => pw === 'secreta-sintetica' && hash === 'hash-sintetico';
+  const crearClinica = async (sufijo) => (await db.query(
+    `INSERT INTO clinicas(nombre,municipio_clave,estado_publicacion,telefono,correo_contacto,correo_acceso,password_hash)
+     VALUES($1,'20067','aprobada','+529511234567',$2,$2,'hash-sintetico') RETURNING id_clinica`,
+    [`Clínica sintética ${sufijo}`, `clinica-${sufijo}@example.invalid`])).rows[0].id_clinica;
+  const crearDocumento = async (idClinica, { archivo = true } = {}) => {
+    const clave = randomUUID();
+    const contenido = Buffer.from('%PDF-1.4\nsintetico\n%%EOF');
+    const fila = (await db.query(
+      `INSERT INTO clinicas_documentos(id_clinica,clave_almacenamiento,nombre_original,mime,tamano_bytes,sha256)
+       VALUES($1,$2,'sintetico.pdf','application/pdf',$3,$4) RETURNING id_documento`,
+      [idClinica, clave, contenido.length, 'a'.repeat(64)])).rows[0];
+    if (archivo) await fs.writeFile(path.join(carpeta, clave), contenido);
+    return { id: fila.id_documento, clave };
+  };
+  const intentar = (id) => eliminarClinica(db, {
+    idClinica: id, actor: { rol: 'clinica', id }, password: 'secreta-sintetica',
+    verificarPassword: verificar, prepararCarpetaDocumentos: preparar,
+  });
+  const servicioDe = async (id) => (await db.query(
+    `INSERT INTO clinicas_servicios(id_clinica,id_servicio,requisitos)
+     SELECT $1,id_servicio,'Requisito sintético' FROM servicios LIMIT 1 RETURNING id_clinica_servicio`, [id])).rows[0].id_clinica_servicio;
+
+  const principal = await crearClinica('principal');
+  const docSnapshot = await crearDocumento(principal);
+  const docSinSnapshot = await crearDocumento(principal);
+  const solicitud = (await db.query(
+    `INSERT INTO solicitudes_clinicas(id_clinica,estado,datos_ficha) VALUES($1,'aprobada',$2) RETURNING id_solicitud`,
+    [principal, { clinica: { nombre: 'Clínica sintética principal' }, documentos: [{ id_documento: docSnapshot.id }] }])).rows[0].id_solicitud;
+  const reporte = (await db.query(
+    `INSERT INTO migracion_municipios_reporte(id_clinica,municipio_original,municipio_clave,resultado)
+     VALUES($1,'Municipio sintético','20067','coincidencia_normalizada') RETURNING id_reporte`, [principal])).rows[0].id_reporte;
+
+  const eliminada = await intentar(principal);
+  assert.equal(eliminada.status, 200, JSON.stringify(eliminada.body));
+  assert.equal(eliminada.body.advertencia, undefined);
+  assert.equal((await db.query('SELECT 1 FROM clinicas WHERE id_clinica=$1', [principal])).rows.length, 0);
+  assert.deepEqual((await db.query(
+    'SELECT id_documento FROM clinicas_documentos WHERE clave_almacenamiento = ANY($1::uuid[])',
+    [[docSnapshot.clave, docSinSnapshot.clave]])).rows, [], 'los documentos se eliminan con la clínica');
+  for (const clave of [docSnapshot.clave, docSinSnapshot.clave]) {
+    await assert.rejects(fs.stat(path.join(carpeta, clave)), { code: 'ENOENT' });
+  }
+  const sol = (await db.query('SELECT id_clinica,estado FROM solicitudes_clinicas WHERE id_solicitud=$1', [solicitud])).rows[0];
+  assert.equal(sol.id_clinica, null);
+  assert.equal(sol.estado, 'aprobada');
+  const rep = (await db.query('SELECT id_clinica,municipio_original FROM migracion_municipios_reporte WHERE id_reporte=$1', [reporte])).rows[0];
+  assert.equal(rep.id_clinica, null);
+  assert.equal(rep.municipio_original, 'Municipio sintético');
+  const detalle = await consultarSolicitud(db, solicitud);
+  assert.equal(detalle.status, 200);
+  assert.equal(detalle.body.solicitud.nombre_clinica, 'Clínica sintética principal');
+  assert.deepEqual(detalle.body.documentos, []);
+  assert.equal((await obtenerDocumento(db, docSnapshot.id, preparar)).status, 404);
+  assert.equal((await resolverSolicitud(db, solicitud, { decision: 'aprobar' })).status, 409);
+
+  const conCita = await crearClinica('cita');
+  const docCita = await crearDocumento(conCita);
+  const csCita = await servicioDe(conCita);
+  const usuario = (await db.query(
+    `INSERT INTO usuarios(correo,password_hash) VALUES('persona-cita@example.invalid',repeat('x',60)) RETURNING id_usuario`)).rows[0].id_usuario;
+  const espCita = (await db.query(
+    `INSERT INTO espacios_disponibles(id_clinica_servicio,fecha_hora_inicio,habilitado)
+     VALUES($1,now()-interval '1 day',TRUE) RETURNING id_espacio`, [csCita])).rows[0].id_espacio;
+  await db.query(`INSERT INTO citas(id_usuario,id_espacio,estado) VALUES($1,$2,'completada')`, [usuario, espCita]);
+  const bloqueoCita = await intentar(conCita);
+  assert.equal(bloqueoCita.status, 409);
+  assert.ok(bloqueoCita.body.motivos.some((m) => m.includes('citas')));
+  assert.equal((await db.query('SELECT 1 FROM clinicas WHERE id_clinica=$1', [conCita])).rows.length, 1);
+  assert.ok((await fs.stat(path.join(carpeta, docCita.clave))).size > 0, 'un bloqueo no borra documentos');
+
+  const conCupo = await crearClinica('cupo');
+  const csCupo = await servicioDe(conCupo);
+  await db.query(
+    `INSERT INTO espacios_disponibles(id_clinica_servicio,fecha_hora_inicio,habilitado)
+     VALUES($1,now()+interval '10 days',TRUE)`, [csCupo]);
+  const bloqueoCupo = await intentar(conCupo);
+  assert.equal(bloqueoCupo.status, 409);
+  assert.ok(bloqueoCupo.body.motivos.some((m) => m.includes('cupos')));
+  assert.equal((await db.query('SELECT 1 FROM clinicas WHERE id_clinica=$1', [conCupo])).rows.length, 1);
+
+  const conPendiente = await crearClinica('pendiente');
+  await db.query(`INSERT INTO solicitudes_clinicas(id_clinica,estado,datos_ficha) VALUES($1,'pendiente','{}')`, [conPendiente]);
+  const bloqueoPendiente = await intentar(conPendiente);
+  assert.equal(bloqueoPendiente.status, 409);
+  assert.ok(bloqueoPendiente.body.motivos.some((m) => m.includes('pendiente')));
+  assert.equal((await db.query('SELECT 1 FROM clinicas WHERE id_clinica=$1', [conPendiente])).rows.length, 1);
+
+  const conFallo = await crearClinica('fallo');
+  const docFallo = await crearDocumento(conFallo, { archivo: false });
+  await fs.mkdir(path.join(carpeta, docFallo.clave));
+  const resFallo = await intentar(conFallo);
+  assert.equal(resFallo.status, 200);
+  assert.match(resFallo.body.advertencia, /no se pudieron eliminar todos los archivos/);
+  assert.equal((await db.query('SELECT 1 FROM clinicas WHERE id_clinica=$1', [conFallo])).rows.length, 0);
+  assert.deepEqual((await db.query(
+    'SELECT id_documento FROM clinicas_documentos WHERE clave_almacenamiento=$1', [docFallo.clave])).rows, []);
+  assert.ok((await fs.stat(path.join(carpeta, docFallo.clave))).isDirectory(), 'el fallo de unlink queda sin afirmar como eliminado');
 });
 
 test('migrador: reversión local 030→019 y reaplicación conservan la decisión de instalación', async t => {

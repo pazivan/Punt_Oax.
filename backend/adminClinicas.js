@@ -203,9 +203,7 @@ async function consultarSolicitud(db, idSolicitud) {
   const documentos = await db.query(
     `SELECT id_documento, nombre_original, mime, tamano_bytes, fecha_carga
      FROM clinicas_documentos
-     WHERE ($2::uuid[] IS NULL AND id_clinica = $1)
-        OR ($2::uuid[] IS NOT NULL AND id_documento = ANY($2::uuid[])
-            AND (id_clinica = $1 OR id_clinica IS NULL))
+     WHERE id_clinica = $1 AND ($2::uuid[] IS NULL OR id_documento = ANY($2::uuid[]))
      ORDER BY fecha_carga`,
     [solicitud.id_clinica, Array.isArray(solicitud.datos_ficha?.documentos)
       ? [...new Set([...solicitud.datos_ficha.documentos,

@@ -2032,7 +2032,7 @@ registrarRutasAdminClinicas(app, { pool, autenticarToken, requerirRol, prepararC
 
 // Listado de usuarios registrados para el administrador (solo lectura).
 registrarRutasAdminUsuarios(app, { pool, autenticarToken, requerirRol });
-registrarEliminacionClinica(app, { pool, autenticarToken, requerirRol, verificarPassword, limiteIp: limiteCorreo });
+registrarEliminacionClinica(app, { pool, autenticarToken, requerirRol, verificarPassword, limiteIp: limiteCorreo, prepararCarpetaDocumentos });
 registrarRutasAdminAdministradores(app, { pool, autenticarToken, requerirRol, hashearPassword, enviarDesafio, proveedor: proveedorCorreo, limiteIp: limiteCorreo });
 
 // Supervisión administrativa de resumen, citas y calendarios.

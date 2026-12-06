@@ -1,6 +1,9 @@
+const fs = require("node:fs/promises");
+const path = require("node:path");
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function eliminarClinica(pool, { idClinica, actor, password, verificarPassword }) {
+async function eliminarClinica(pool, { idClinica, actor, password, verificarPassword, prepararCarpetaDocumentos }) {
   if (!UUID.test(idClinica || '')) return { status: 400, body: { error: 'Identificador de clínica no válido.' } };
   if (!['clinica', 'administrador'].includes(actor?.rol) || (actor.rol === 'clinica' && actor.id !== idClinica)) {
     return { status: 403, body: { error: 'No tienes permiso para eliminar esta clínica.' } };
@@ -35,11 +38,41 @@ async function eliminarClinica(pool, { idClinica, actor, password, verificarPass
       await client.query('ROLLBACK');
       return { status: 409, body: { error: `No se puede eliminar: ${motivos.join(', ')}.`, motivos } };
     }
+    const documentos = await client.query('SELECT clave_almacenamiento FROM clinicas_documentos WHERE id_clinica=$1 FOR UPDATE', [idClinica]);
+    const clavesDocumentos = documentos.rows.map((fila) => String(fila.clave_almacenamiento));
     await client.query("DELETE FROM desafios_correo WHERE rol='clinica' AND cuenta_id=$1", [idClinica]);
     await client.query("DELETE FROM sesiones_activas WHERE rol='clinica' AND cuenta_id=$1", [idClinica]);
     await client.query('DELETE FROM clinicas WHERE id_clinica=$1', [idClinica]);
     await client.query('COMMIT');
-    return { status: 200, body: { mensaje: 'La clínica se eliminó permanentemente.' } };
+    let archivosNoEliminados = 0;
+    if (clavesDocumentos.length) {
+      if (typeof prepararCarpetaDocumentos !== 'function') {
+        archivosNoEliminados = clavesDocumentos.length;
+      } else {
+        try {
+          const carpeta = await prepararCarpetaDocumentos();
+          for (const clave of clavesDocumentos) {
+            if (!UUID.test(clave)) { archivosNoEliminados++; continue; }
+            try {
+              await fs.unlink(path.join(carpeta, clave));
+            } catch (error) {
+              if (error.code !== 'ENOENT') {
+                archivosNoEliminados++;
+                console.error('No se pudo eliminar el archivo privado de un documento:', error.message);
+              }
+            }
+          }
+        } catch (error) {
+          archivosNoEliminados = clavesDocumentos.length;
+          console.error('No se pudo eliminar los archivos privados de documentos:', error.message);
+        }
+      }
+    }
+    const cuerpo = { mensaje: 'La clínica se eliminó permanentemente.' };
+    if (archivosNoEliminados) {
+      cuerpo.advertencia = 'La clínica se eliminó, pero no se pudieron eliminar todos los archivos de sus documentos; consulta a administración para retirarlos.';
+    }
+    return { status: 200, body: cuerpo };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
     if (['23503', '40001', '40P01'].includes(error.code)) return { status: 409, body: { error: 'No se puede eliminar la clínica porque tiene datos vinculados o cambió durante la operación. Vuelve a intentarlo o consulta a administración.' } };
@@ -47,12 +80,12 @@ async function eliminarClinica(pool, { idClinica, actor, password, verificarPass
   } finally { client.release(); }
 }
 
-function registrarEliminacionClinica(app, { pool, autenticarToken, requerirRol, verificarPassword, limiteIp }) {
+function registrarEliminacionClinica(app, { pool, autenticarToken, requerirRol, verificarPassword, limiteIp, prepararCarpetaDocumentos }) {
   const ejecutar = async (req, res) => {
     try {
       if (!await limiteIp(req, 'verificar')) return res.status(429).json({ error: 'Demasiadas solicitudes. Inténtalo más tarde.' });
       const idClinica = req.usuario.rol === 'clinica' ? req.usuario.id : req.params.id;
-      const resultado = await eliminarClinica(pool, { idClinica, actor: req.usuario, password: req.body?.password, verificarPassword });
+      const resultado = await eliminarClinica(pool, { idClinica, actor: req.usuario, password: req.body?.password, verificarPassword, prepararCarpetaDocumentos });
       return res.status(resultado.status).json(resultado.body);
     } catch (error) {
       console.error('Error al eliminar clínica:', error.message);

@@ -1,8 +1,7 @@
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM migracion_municipios_reporte WHERE id_clinica IS NULL)
-     OR EXISTS (SELECT 1 FROM solicitudes_clinicas WHERE id_clinica IS NULL)
-     OR EXISTS (SELECT 1 FROM clinicas_documentos WHERE id_clinica IS NULL) THEN
+     OR EXISTS (SELECT 1 FROM solicitudes_clinicas WHERE id_clinica IS NULL) THEN
     RAISE EXCEPTION 'No se puede revertir: hay historial conservado de clínicas eliminadas; respaldar la BD y revertir manualmente.';
   END IF;
 END $$;
@@ -21,7 +20,6 @@ ALTER TABLE solicitudes_clinicas
   ADD CONSTRAINT solicitudes_clinicas_id_clinica_fkey
   FOREIGN KEY (id_clinica) REFERENCES clinicas(id_clinica) ON DELETE CASCADE;
 ALTER TABLE clinicas_documentos DROP CONSTRAINT clinicas_documentos_id_clinica_fkey;
-ALTER TABLE clinicas_documentos ALTER COLUMN id_clinica SET NOT NULL;
 ALTER TABLE clinicas_documentos
   ADD CONSTRAINT clinicas_documentos_id_clinica_fkey
   FOREIGN KEY (id_clinica) REFERENCES clinicas(id_clinica) ON DELETE RESTRICT;
