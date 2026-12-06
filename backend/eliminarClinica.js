@@ -3,8 +3,11 @@ const path = require("node:path");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function procesarArchivosPendientes(pool, prepararCarpetaDocumentos) {
-  const { rows } = await pool.query('SELECT clave_almacenamiento FROM clinicas_documentos_pendientes_eliminacion ORDER BY creado_en, clave_almacenamiento');
+async function procesarArchivosPendientes(pool, prepararCarpetaDocumentos, claves = null) {
+  if (claves && !claves.length) return 0;
+  const { rows } = claves
+    ? await pool.query('SELECT clave_almacenamiento FROM clinicas_documentos_pendientes_eliminacion WHERE clave_almacenamiento = ANY($1::uuid[]) ORDER BY creado_en, clave_almacenamiento', [claves])
+    : await pool.query('SELECT clave_almacenamiento FROM clinicas_documentos_pendientes_eliminacion ORDER BY creado_en, clave_almacenamiento');
   if (!rows.length) return 0;
   if (typeof prepararCarpetaDocumentos !== 'function') return rows.length;
   let carpeta;
@@ -36,6 +39,33 @@ async function procesarArchivosPendientes(pool, prepararCarpetaDocumentos) {
   return restantes;
 }
 
+async function contarPendientes(pool, claves) {
+  if (!claves.length) return 0;
+  const { rows } = await pool.query('SELECT count(*)::int AS total FROM clinicas_documentos_pendientes_eliminacion WHERE clave_almacenamiento = ANY($1::uuid[])', [claves]);
+  return rows[0]?.total ?? claves.length;
+}
+
+async function procesarYContar(pool, prepararCarpetaDocumentos, claves) {
+  try {
+    return await procesarArchivosPendientes(pool, prepararCarpetaDocumentos, claves);
+  } catch (error) {
+    console.error('No se pudieron procesar los archivos pendientes de documentos:', error.message);
+    try {
+      return await contarPendientes(pool, claves);
+    } catch {
+      return claves.length;
+    }
+  }
+}
+
+function respuestaEliminada(archivosNoEliminados) {
+  const cuerpo = { mensaje: 'La clínica se eliminó permanentemente.' };
+  if (archivosNoEliminados) {
+    cuerpo.advertencia = 'La clínica se eliminó, pero no se pudieron eliminar todos los archivos de sus documentos; consulta a administración para retirarlos.';
+  }
+  return { status: 200, body: cuerpo };
+}
+
 async function eliminarClinica(pool, { idClinica, actor, password, verificarPassword, prepararCarpetaDocumentos }) {
   if (!UUID.test(idClinica || '')) return { status: 400, body: { error: 'Identificador de clínica no válido.' } };
   if (!['clinica', 'administrador'].includes(actor?.rol) || (actor.rol === 'clinica' && actor.id !== idClinica)) {
@@ -47,6 +77,8 @@ async function eliminarClinica(pool, { idClinica, actor, password, verificarPass
   const tabla = actor.rol === 'clinica' ? 'clinicas' : 'administradores';
   const campo = actor.rol === 'clinica' ? 'id_clinica' : 'id_administrador';
   const client = await pool.connect();
+  let clavesDocumentos = [];
+  let commitIntentado = false;
   try {
     await client.query('BEGIN ISOLATION LEVEL SERIALIZABLE');
     const auth = await client.query(`SELECT password_hash FROM ${tabla} WHERE ${campo} = $1`, [actor.id]);
@@ -72,29 +104,28 @@ async function eliminarClinica(pool, { idClinica, actor, password, verificarPass
       return { status: 409, body: { error: `No se puede eliminar: ${motivos.join(', ')}.`, motivos } };
     }
     const documentos = await client.query('SELECT clave_almacenamiento FROM clinicas_documentos WHERE id_clinica=$1 FOR UPDATE', [idClinica]);
-    const clavesDocumentos = documentos.rows.map((fila) => String(fila.clave_almacenamiento));
+    clavesDocumentos = documentos.rows.map((fila) => String(fila.clave_almacenamiento));
     if (clavesDocumentos.length) {
       await client.query('INSERT INTO clinicas_documentos_pendientes_eliminacion(clave_almacenamiento) SELECT unnest($1::uuid[]) ON CONFLICT (clave_almacenamiento) DO NOTHING', [clavesDocumentos]);
     }
     await client.query("DELETE FROM desafios_correo WHERE rol='clinica' AND cuenta_id=$1", [idClinica]);
     await client.query("DELETE FROM sesiones_activas WHERE rol='clinica' AND cuenta_id=$1", [idClinica]);
     await client.query('DELETE FROM clinicas WHERE id_clinica=$1', [idClinica]);
+    commitIntentado = true;
     await client.query('COMMIT');
-    let archivosNoEliminados = 0;
-    try {
-      archivosNoEliminados = await procesarArchivosPendientes(pool, prepararCarpetaDocumentos);
-    } catch (error) {
-      archivosNoEliminados = clavesDocumentos.length;
-      console.error('No se pudieron procesar los archivos pendientes de documentos:', error.message);
-    }
-    const cuerpo = { mensaje: 'La clínica se eliminó permanentemente.' };
-    if (archivosNoEliminados) {
-      cuerpo.advertencia = 'La clínica se eliminó, pero no se pudieron eliminar todos los archivos de sus documentos; consulta a administración para retirarlos.';
-    }
-    return { status: 200, body: cuerpo };
+    return respuestaEliminada(await procesarYContar(pool, prepararCarpetaDocumentos, clavesDocumentos));
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
-    await procesarArchivosPendientes(pool, prepararCarpetaDocumentos).catch(() => {});
+    if (commitIntentado) {
+      try {
+        const { rows } = await pool.query('SELECT 1 FROM clinicas WHERE id_clinica=$1', [idClinica]);
+        if (!rows.length) return respuestaEliminada(await procesarYContar(pool, prepararCarpetaDocumentos, clavesDocumentos));
+      } catch (errorComprobacion) {
+        console.error('No se pudo comprobar si la clínica se eliminó:', errorComprobacion.message);
+      }
+    } else {
+      await procesarArchivosPendientes(pool, prepararCarpetaDocumentos).catch(() => {});
+    }
     if (['23503', '40001', '40P01'].includes(error.code)) return { status: 409, body: { error: 'No se puede eliminar la clínica porque tiene datos vinculados o cambió durante la operación. Vuelve a intentarlo o consulta a administración.' } };
     throw error;
   } finally { client.release(); }

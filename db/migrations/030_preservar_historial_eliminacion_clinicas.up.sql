@@ -23,6 +23,29 @@ ALTER TABLE migracion_municipios_reporte
   ADD CONSTRAINT migracion_municipios_reporte_id_clinica_fkey
   FOREIGN KEY (id_clinica) REFERENCES clinicas(id_clinica) ON DELETE SET NULL;
 
+UPDATE solicitudes_clinicas sc
+SET datos_ficha = (CASE WHEN jsonb_typeof(sc.datos_ficha) = 'object' THEN sc.datos_ficha ELSE '{}'::jsonb END)
+  || jsonb_build_object('clinica',
+    (CASE WHEN jsonb_typeof(sc.datos_ficha->'clinica') = 'object' THEN sc.datos_ficha->'clinica' ELSE '{}'::jsonb END)
+    || jsonb_build_object(
+      'nombre', COALESCE(NULLIF(BTRIM(sc.datos_ficha->'clinica'->>'nombre'), ''), c.nombre),
+      'municipio', COALESCE(NULLIF(BTRIM(sc.datos_ficha->'clinica'->>'municipio'), ''), c.municipio),
+      'tipo_institucion', COALESCE(NULLIF(BTRIM(sc.datos_ficha->'clinica'->>'tipo_institucion'), ''), c.tipo_institucion),
+      'codigo_referencia', COALESCE(NULLIF(BTRIM(sc.datos_ficha->'clinica'->>'codigo_referencia'), ''), c.codigo_referencia),
+      'correo_contacto', COALESCE(NULLIF(BTRIM(sc.datos_ficha->'clinica'->>'correo_contacto'), ''), c.correo_contacto),
+      'telefono', COALESCE(NULLIF(BTRIM(sc.datos_ficha->'clinica'->>'telefono'), ''), c.telefono)
+    ))
+FROM clinicas c
+WHERE sc.id_clinica = c.id_clinica
+  AND (
+    NULLIF(BTRIM(sc.datos_ficha->'clinica'->>'nombre'), '') IS NULL
+    OR NULLIF(BTRIM(sc.datos_ficha->'clinica'->>'municipio'), '') IS NULL
+    OR NULLIF(BTRIM(sc.datos_ficha->'clinica'->>'tipo_institucion'), '') IS NULL
+    OR NULLIF(BTRIM(sc.datos_ficha->'clinica'->>'codigo_referencia'), '') IS NULL
+    OR NULLIF(BTRIM(sc.datos_ficha->'clinica'->>'correo_contacto'), '') IS NULL
+    OR NULLIF(BTRIM(sc.datos_ficha->'clinica'->>'telefono'), '') IS NULL
+  );
+
 DO $$
 DECLARE v_nombre text;
 BEGIN
