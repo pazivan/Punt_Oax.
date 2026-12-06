@@ -1,6 +1,10 @@
 // Sprint 7 · Contratos acordados en backend/adminClinicas.js (Kelly).
 import { cerrarSesion, enviarConSesion, leerSesion } from './auth.js'
 
+export function consultarMiPerfilAdmin() {
+  return enviarConSesion('/api/auth/perfil-administrador')
+}
+
 export function consultarSolicitudesAdmin(estado = 'todas', { page, limit, q } = {}) {
   const params = new URLSearchParams({ estado })
   if (page !== undefined) params.set('page', String(page))
