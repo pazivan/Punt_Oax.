@@ -711,7 +711,7 @@ function DetalleSolicitud({ idSolicitud, onSalir }) {
   const esActualizacion = (solicitud?.datos_ficha?.tipo_solicitud || solicitud?.tipo_solicitud || '').startsWith('actualizacion_')
   const publicado = solicitud?.estado_publicacion
   const estado = solicitud ? estadoEfectivo(solicitud) : null
-  const pendiente = solicitud?.estado === 'pendiente'
+  const pendiente = solicitud?.estado === 'pendiente' && Boolean(solicitud?.id_clinica)
   const permiteVisibilidad = solicitud?.estado === 'aprobada' && ['aprobada', 'suspendida'].includes(publicado)
   const abrir = (tipo) => { setAccion(tipo); setObservaciones(''); setErrorAccion(''); setAviso('') }
   const cerrar = useCallback(() => { if (!ocupado.current) setAccion(null) }, [])
@@ -758,6 +758,7 @@ function DetalleSolicitud({ idSolicitud, onSalir }) {
             {pendiente && <div className="admin-decisiones"><button type="button" className="admin-btn admin-btn--primario" onClick={() => abrir('aprobar')} disabled={procesando}><Check size={18} />{esActualizacion ? 'Aprobar actualización' : 'Aprobar clínica'}</button><button type="button" className="admin-btn admin-btn--peligro-claro" onClick={() => abrir('rechazar')} disabled={procesando}><X size={18} />Rechazar solicitud</button></div>}
             {permiteVisibilidad && <div className="admin-decisiones"><button type="button" className={`admin-btn ${publicado === 'aprobada' ? 'admin-btn--peligro-claro' : 'admin-btn--primario'}`} disabled={procesando} onClick={() => abrir(publicado === 'aprobada' ? 'ocultar' : 'mostrar')}>{publicado === 'aprobada' ? <EyeOff size={18} /> : <Eye size={18} />}{publicado === 'aprobada' ? 'Ocultar del mapa' : 'Volver a mostrar'}</button></div>}
             {solicitud.estado === 'rechazada' && <p className="admin-dictamen-nota">Esta solicitud fue rechazada y ya no puede resolverse de nuevo. La clínica puede corregir y enviar otra solicitud.</p>}
+            {!solicitud.id_clinica && <p className="admin-dictamen-nota">La clínica asociada fue eliminada; esta solicitud se conserva como historial y ya no puede resolverse ni cambiar su visibilidad.</p>}
             {solicitud.observaciones && <div className="admin-observaciones-anteriores"><strong>Motivo registrado de la resolución</strong><p>{solicitud.observaciones}</p></div>}
             <div className="admin-dictamen-pie"><CircleHelp size={17} /><span>Las decisiones se guardan directamente en el servidor y requieren una cuenta administradora.</span></div>
           </section>

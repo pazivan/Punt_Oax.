@@ -60,7 +60,7 @@ test("resolverSolicitud aprueba y rechaza solicitudes pendientes usando consulta
     const client = {
       async query(sql, params = []) {
         consultas.push({ sql, params });
-        if (/FOR UPDATE OF sc, c/.test(sql)) {
+        if (/FOR UPDATE OF sc/.test(sql)) {
           return {
             rows: [{
               estado: "pendiente",
@@ -142,7 +142,7 @@ test("resolverSolicitud publica clinicas.nombre al aprobar actualizacion_informa
     const client = {
       async query(sql, params = []) {
         consultas.push({ sql, params });
-        if (/FOR UPDATE OF sc, c/.test(sql)) {
+        if (/FOR UPDATE OF sc/.test(sql)) {
           return {
             rows: [{
               estado: "pendiente",
@@ -225,7 +225,7 @@ test("resolverSolicitud rechaza snapshot con nombre vacio antes de actualizar cl
   const client = {
     async query(sql) {
       consultas.push(sql);
-      if (/FOR UPDATE OF sc, c/.test(sql)) {
+      if (/FOR UPDATE OF sc/.test(sql)) {
         return {
           rows: [{
             estado: "pendiente",
@@ -258,7 +258,7 @@ test("#161: resolverSolicitud usa desactivación lógica limpiando textos obsole
   const client = {
     async query(sql, params = []) {
       sqlEjecutados.push({ sql, params });
-      if (/FOR UPDATE OF sc, c/.test(sql)) {
+      if (/FOR UPDATE OF sc/.test(sql)) {
         return {
           rows: [{
             estado: "pendiente",

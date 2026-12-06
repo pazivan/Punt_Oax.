@@ -99,7 +99,7 @@ async function listarSolicitudes(db, { estado, page, limit, q } = {}) {
   if (filtro === "suspendida") {
     condiciones.push("(sc.estado = 'aprobada' AND c.estado_publicacion = 'suspendida')");
   } else if (filtro === "aprobada") {
-    condiciones.push("(sc.estado = 'aprobada' AND c.estado_publicacion <> 'suspendida')");
+    condiciones.push("(sc.estado = 'aprobada' AND c.estado_publicacion IS DISTINCT FROM 'suspendida')");
   } else if (filtro !== "todas") {
     params.push(filtro);
     condiciones.push(`sc.estado = $${params.length}::text`);
@@ -108,7 +108,7 @@ async function listarSolicitudes(db, { estado, page, limit, q } = {}) {
   if (busqueda) {
     params.push(`%${busqueda}%`);
     condiciones.push(
-      `(COALESCE(c.nombre, '') ILIKE $${params.length} OR COALESCE(c.municipio, '') ILIKE $${params.length} OR COALESCE(c.tipo_institucion, '') ILIKE $${params.length} OR COALESCE(sc.codigo_referencia, '') ILIKE $${params.length} OR sc.id_solicitud::text ILIKE $${params.length} OR COALESCE(c.codigo_referencia, '') ILIKE $${params.length} OR c.id_clinica::text ILIKE $${params.length})`
+      `(COALESCE(c.nombre, sc.datos_ficha->'clinica'->>'nombre', '') ILIKE $${params.length} OR COALESCE(c.municipio, sc.datos_ficha->'clinica'->>'municipio', '') ILIKE $${params.length} OR COALESCE(c.tipo_institucion, sc.datos_ficha->'clinica'->>'tipo_institucion', '') ILIKE $${params.length} OR COALESCE(sc.codigo_referencia, '') ILIKE $${params.length} OR sc.id_solicitud::text ILIKE $${params.length} OR COALESCE(c.codigo_referencia, sc.datos_ficha->'clinica'->>'codigo_referencia', '') ILIKE $${params.length} OR COALESCE(c.id_clinica::text, '') ILIKE $${params.length})`
     );
   }
 
@@ -121,11 +121,13 @@ async function listarSolicitudes(db, { estado, page, limit, q } = {}) {
   const { rows } = await db.query(
     `SELECT sc.id_solicitud, sc.codigo_referencia, sc.estado, sc.fecha_solicitud, sc.fecha_resolucion, sc.observaciones,
             sc.tipo_solicitud, sc.motivo, sc.campos_modificados,
-            c.id_clinica, c.codigo_referencia AS codigo_referencia_clinica,
-            c.nombre AS nombre_clinica, c.municipio, c.tipo_institucion,
+            sc.id_clinica, COALESCE(c.codigo_referencia, sc.datos_ficha->'clinica'->>'codigo_referencia') AS codigo_referencia_clinica,
+            COALESCE(c.nombre, sc.datos_ficha->'clinica'->>'nombre') AS nombre_clinica,
+            COALESCE(c.municipio, sc.datos_ficha->'clinica'->>'municipio') AS municipio,
+            COALESCE(c.tipo_institucion, sc.datos_ficha->'clinica'->>'tipo_institucion') AS tipo_institucion,
             c.estado_publicacion
      FROM solicitudes_clinicas sc
-     INNER JOIN clinicas c ON c.id_clinica = sc.id_clinica
+     LEFT JOIN clinicas c ON c.id_clinica = sc.id_clinica
      ${where}
      ORDER BY (sc.estado = 'pendiente') DESC, sc.fecha_solicitud DESC, sc.id_solicitud ASC
      ${paginacionSql}`,
@@ -140,7 +142,7 @@ async function listarSolicitudes(db, { estado, page, limit, q } = {}) {
     db.query(
       `SELECT COUNT(*)::int AS total
        FROM solicitudes_clinicas sc
-       INNER JOIN clinicas c ON c.id_clinica = sc.id_clinica
+       LEFT JOIN clinicas c ON c.id_clinica = sc.id_clinica
        ${where}`,
       params
     ),
@@ -182,11 +184,15 @@ async function consultarSolicitud(db, idSolicitud) {
   const { rows } = await db.query(
     `SELECT sc.id_solicitud, sc.codigo_referencia, sc.estado, sc.fecha_solicitud, sc.fecha_resolucion, sc.observaciones,
             sc.tipo_solicitud, sc.motivo, sc.campos_modificados, sc.datos_ficha,
-            c.id_clinica, c.codigo_referencia AS codigo_referencia_clinica,
-            c.nombre AS nombre_clinica, c.municipio, c.tipo_institucion,
-            c.estado_publicacion, c.correo_contacto, c.telefono
+            sc.id_clinica, COALESCE(c.codigo_referencia, sc.datos_ficha->'clinica'->>'codigo_referencia') AS codigo_referencia_clinica,
+            COALESCE(c.nombre, sc.datos_ficha->'clinica'->>'nombre') AS nombre_clinica,
+            COALESCE(c.municipio, sc.datos_ficha->'clinica'->>'municipio') AS municipio,
+            COALESCE(c.tipo_institucion, sc.datos_ficha->'clinica'->>'tipo_institucion') AS tipo_institucion,
+            c.estado_publicacion,
+            COALESCE(c.correo_contacto, sc.datos_ficha->'clinica'->>'correo_contacto') AS correo_contacto,
+            COALESCE(c.telefono, sc.datos_ficha->'clinica'->>'telefono') AS telefono
      FROM solicitudes_clinicas sc
-     INNER JOIN clinicas c ON c.id_clinica = sc.id_clinica
+     LEFT JOIN clinicas c ON c.id_clinica = sc.id_clinica
      WHERE ${porUuid ? "sc.id_solicitud = $1" : "sc.codigo_referencia = $1"}`,
     [valor]
   );
@@ -197,7 +203,9 @@ async function consultarSolicitud(db, idSolicitud) {
   const documentos = await db.query(
     `SELECT id_documento, nombre_original, mime, tamano_bytes, fecha_carga
      FROM clinicas_documentos
-     WHERE id_clinica = $1 AND ($2::uuid[] IS NULL OR id_documento=ANY($2::uuid[]))
+     WHERE ($2::uuid[] IS NULL AND id_clinica = $1)
+        OR ($2::uuid[] IS NOT NULL AND id_documento = ANY($2::uuid[])
+            AND (id_clinica = $1 OR id_clinica IS NULL))
      ORDER BY fecha_carga`,
     [solicitud.id_clinica, Array.isArray(solicitud.datos_ficha?.documentos)
       ? [...new Set([...solicitud.datos_ficha.documentos,
@@ -231,13 +239,16 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
       `SELECT sc.id_solicitud, sc.estado, sc.id_clinica, sc.datos_ficha, sc.tipo_solicitud,
               c.estado_publicacion AS estado_clinica
        FROM solicitudes_clinicas sc
-       INNER JOIN clinicas c ON c.id_clinica = sc.id_clinica
+       LEFT JOIN clinicas c ON c.id_clinica = sc.id_clinica
        WHERE ${porUuid ? "sc.id_solicitud = $1" : "sc.codigo_referencia = $1"}
-       FOR UPDATE OF sc, c`,
+       FOR UPDATE OF sc`,
       [valorSolicitud]
     );
     const actual = rows[0];
     if (!actual) return respuesta(404, { error: "Solicitud no encontrada." });
+    if (!actual.id_clinica || !actual.estado_clinica) {
+      return respuesta(409, { error: "La clínica asociada fue eliminada; esta solicitud se conserva como historial y ya no puede resolverse." });
+    }
     const idSolicitudReal = actual.id_solicitud || valorSolicitud;
     if (actual.estado !== "pendiente") {
       return respuesta(409, { error: `Esta solicitud ya fue ${actual.estado}; no se puede volver a resolver.` });
