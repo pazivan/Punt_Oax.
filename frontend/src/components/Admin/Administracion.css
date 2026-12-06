@@ -119,6 +119,7 @@
 .admin-detalle-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 20px; color: #77897d; font-size: 12px; }
 .admin-detalle-meta span { display: flex; align-items: center; gap: 5px; }
 .admin-detalle-grid { display: grid; grid-template-columns: minmax(0,1.6fr) minmax(288px,.85fr); gap: 24px; align-items: start; }
+.admin-detalle-lateral { display: flex; flex-direction: column; gap: 24px; min-width: 0; }
 .admin-detalle-contenido { display: flex; flex-direction: column; gap: 19px; margin-bottom: 19px; }
 .admin-detalle-bloque { padding: 23px 26px; }
 .admin-seccion-titulo { display: flex; align-items: center; gap: 11px; color: #2e704d; padding-bottom: 17px; border-bottom: 1px solid #e9eee9; margin-bottom: 20px; }

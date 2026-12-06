@@ -972,7 +972,6 @@ function DetalleClinicaAdmin({ idClinica, onSalir }) {
       <button className="admin-volver" type="button" onClick={() => navigate('/admin/clinicas')}><ArrowLeft size={17} />Volver a clínicas</button>
       {error && <ErrorCarga error={error} reintentar={cargar} recurso="la clínica" />}
       {cargando && !detalle ? <Cargando mensaje="Cargando información de la clínica…" /> : clinica && <>
-        <EliminarClinica idClinica={clinica.id_clinica} nombre={clinica.nombre} onEliminada={(advertencia) => navigate('/admin/clinicas', { replace: true, state: advertencia ? { aviso: advertencia } : null })} />
         <div className="admin-detalle-hero"><div className="admin-detalle-icon"><Building2 size={31} /></div><div className="admin-detalle-hero-texto"><span className="admin-eyebrow">FICHA INSTITUCIONAL</span><h2>{texto(clinica.nombre)}</h2><div className="admin-detalle-meta"><span><MapPin size={15} />{texto(clinica.municipio)}</span><span><CalendarDays size={15} />Registro: {fecha(clinica.fecha_registro)}</span></div></div><Estado estado={clinica.estado_publicacion} /></div>
         {aviso && <div className="admin-aviso admin-aviso--exito" role="status"><CheckCircle2 size={19} /><p>{aviso}</p><button type="button" className="admin-cerrar" aria-label="Cerrar aviso" onClick={() => setAviso('')}><X size={17} /></button></div>}
         <div className="admin-detalle-grid">
@@ -1071,6 +1070,7 @@ function DetalleClinicaAdmin({ idClinica, onSalir }) {
                 </Link>
               )}
             </section>
+            <EliminarClinica variante="admin" idClinica={clinica.id_clinica} nombre={clinica.nombre} onEliminada={(advertencia) => navigate('/admin/clinicas', { replace: true, state: advertencia ? { aviso: advertencia } : null })} />
           </aside>
         </div>
       </>}
