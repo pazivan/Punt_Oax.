@@ -208,7 +208,9 @@ test('flujo completo de alta administrativa: sin verificar no entra, verifica y 
       body: JSON.stringify({ nombre: 'Admin nuevo', correo: correoNuevo, password }),
     });
     assert.equal(alta.status, 201);
-    assert.equal((await api('login-admin', { correo: correoNuevo, password })).status, 403);
+    const pendiente = await api('login-admin', { correo: correoNuevo, password });
+    assert.equal(pendiente.status, 403);
+    assert.equal(pendiente.body.requiere_verificacion, true);
     const codigo = correoEnviado(correoNuevo).at(-1).textContent.match(/Código: (\d{6})/)[1];
     assert.equal((await api('verificar-correo', { rol: 'administrador', correo: correoNuevo, codigo })).status, 200);
     assert.equal(correoEnviado(correoNuevo).at(-1).subject, 'Tu cuenta de administración en PuntOax ha sido verificada');

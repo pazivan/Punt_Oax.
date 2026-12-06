@@ -23,6 +23,12 @@ test('rechaza datos inválidos y duplicados', async () => {
   assert.equal((await crearAdministrador(pool, { nombre: 'Ana', correo: 'a@b.mx', password: 'Clave123!' }, hash, enviar, proveedor, dominio)).status, 409);
 });
 
+test('rechaza direcciones que el proveedor de correo no puede atender', async () => {
+  const pool = { query: async () => { throw new Error('no debe consultar la base'); } };
+  const resultado = await crearAdministrador(pool, { nombre: 'Ana', correo: 'ana@demo.puntoax.invalid', password: 'Clave123!' }, async () => 'hash', enviar, proveedor, dominio);
+  assert.equal(resultado.status, 503);
+});
+
 test('la ruta exige autenticación y rol administrador', () => {
   let ruta, middleware;
   const autenticarToken = () => {};

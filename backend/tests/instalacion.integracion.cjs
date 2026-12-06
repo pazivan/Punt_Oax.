@@ -85,6 +85,7 @@ for (const aplicada of [false, true]) {
       await db.query('INSERT INTO citas(id_usuario,id_espacio,estado) VALUES($1,$2,$3)', [u, e, estado]);
     }
     if (aplicada) await db.query("INSERT INTO clinicas_contactos_demo_017 VALUES($1,NULL,NULL,'valor sintético previo',NULL,'fixture de instalación histórica')", [c]);
+    await db.query("INSERT INTO administradores(nombre,correo,password_hash) VALUES('Admin histórico','admin-historico@example.invalid',repeat('x',60))");
     const antes = {};
     for (const tabla of ['clinicas', 'usuarios', 'clinicas_servicios', 'espacios_disponibles', 'citas']) antes[tabla] = (await db.query(`SELECT to_jsonb(t) j FROM ${tabla} t ORDER BY to_jsonb(t)::text`)).rows;
     const r = ejecutar(nombre, 'oficial'); exito(r);
@@ -98,6 +99,8 @@ for (const aplicada of [false, true]) {
     assert.equal((await db.query("SELECT count(*)::int n FROM schema_migrations_decisiones WHERE version='017'")).rows[0].n, aplicada ? 0 : 1);
     if (aplicada) assert.equal((await db.query('SELECT telefono_asignado FROM clinicas_contactos_demo_017')).rows[0].telefono_asignado, 'valor sintético previo');
     assert.equal((await db.query('SELECT max(version) v FROM schema_migrations')).rows[0].v, '029');
+    assert.ok((await db.query("SELECT correo_verificado_en FROM administradores WHERE correo='admin-historico@example.invalid'")).rows[0].correo_verificado_en,
+      'la migración 029 conserva el acceso del administrador previo');
     assert.equal((await db.query('SELECT modalidad_atencion FROM clinicas_servicios WHERE id_clinica_servicio=$1', [cs])).rows[0].modalidad_atencion, null);
     const referencias = async () => ({
       clinicas: (await db.query('SELECT id_clinica,codigo_referencia FROM clinicas ORDER BY id_clinica')).rows,

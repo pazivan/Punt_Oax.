@@ -1,4 +1,5 @@
 const { REGEX_CORREO, validarPassword, verificarDominioCorreo } = require('./validacionesRegistro');
+const { permitido } = require('./correo');
 
 async function crearAdministrador(pool, cuerpo, hashearPassword, enviarDesafio, proveedor, validarDominio = verificarDominioCorreo) {
   const nombre = typeof cuerpo?.nombre === 'string' ? cuerpo.nombre.trim() : '';
@@ -7,7 +8,7 @@ async function crearAdministrador(pool, cuerpo, hashearPassword, enviarDesafio, 
   if (correo.length > 255 || !REGEX_CORREO.test(correo)) return { status: 400, body: { error: 'Ingresa un correo electrónico válido.' } };
   const errorPassword = validarPassword(cuerpo?.password);
   if (errorPassword) return { status: 400, body: { error: errorPassword } };
-  if (!proveedor?.listo()) return { status: 503, body: { error: 'El correo no está disponible. Inténtalo más tarde.' } };
+  if (!permitido(correo) || !proveedor?.listo()) return { status: 503, body: { error: 'El correo no está disponible. Inténtalo más tarde.' } };
   const dominio = await validarDominio(correo);
   if (!dominio.ok) return { status: 400, body: { error: dominio.error } };
   try {
