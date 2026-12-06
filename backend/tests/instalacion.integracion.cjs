@@ -7,7 +7,7 @@ const { randomUUID } = require('node:crypto');
 const { spawnSync } = require('node:child_process');
 const { Pool } = require('pg');
 const { obtenerArchivosMigracion } = require('../scripts/migrador');
-const { eliminarClinica } = require('../eliminarClinica');
+const { eliminarClinica, procesarArchivosPendientes } = require('../eliminarClinica');
 const { consultarSolicitud, resolverSolicitud, obtenerDocumento } = require('../adminClinicas');
 if (process.env.PUNTOAX_TEST_DB !== '1' || !process.env.PGDATABASE?.startsWith('puntoax_s4_test') ||
     process.env.PGHOST !== '127.0.0.1' || ['5432', '55441'].includes(process.env.PGPORT)) throw new Error('Solo PostgreSQL desechable local.');
@@ -53,7 +53,7 @@ test('instalación: requiere decisión explícita y demo sigue rechazando un cat
   assert.equal((await db.query("SELECT to_regclass('clinicas_contactos_demo_017') t")).rows[0].t, null);
   assert.equal((await db.query("SELECT count(*)::int n FROM schema_migrations_decisiones")).rows[0].n, 0);
   exito(ejecutar(nombre, 'oficial'));
-  assert.equal((await db.query('SELECT max(version) v FROM schema_migrations')).rows[0].v, '030');
+  assert.equal((await db.query('SELECT max(version) v FROM schema_migrations')).rows[0].v, '031');
 });
 
 test('instalación oficial vacía: esquema completo, sin personas/contactos ficticios y 017 no aplicada visible y persistente', async t => {
@@ -76,7 +76,7 @@ test('instalación oficial vacía: esquema completo, sin personas/contactos fict
 });
 
 for (const aplicada of [false, true]) {
-  test(`upgrade 019→030 conserva catálogo, relaciones e histórico con 017 ${aplicada ? 'ya aplicada' : 'no aplicada'}`, async t => {
+  test(`upgrade 019→031 conserva catálogo, relaciones e histórico con 017 ${aplicada ? 'ya aplicada' : 'no aplicada'}`, async t => {
     const { nombre, db } = await nueva(t); await anterior(db, aplicada);
     const c = (await db.query(`INSERT INTO clinicas(nombre,municipio_clave,estado_publicacion,telefono,correo_contacto)
       VALUES('Centro sintético existente','20067','aprobada','+529511234567','centro@example.invalid') RETURNING id_clinica`)).rows[0].id_clinica;
@@ -100,7 +100,7 @@ for (const aplicada of [false, true]) {
     }
     assert.equal((await db.query("SELECT count(*)::int n FROM schema_migrations_decisiones WHERE version='017'")).rows[0].n, aplicada ? 0 : 1);
     if (aplicada) assert.equal((await db.query('SELECT telefono_asignado FROM clinicas_contactos_demo_017')).rows[0].telefono_asignado, 'valor sintético previo');
-    assert.equal((await db.query('SELECT max(version) v FROM schema_migrations')).rows[0].v, '030');
+    assert.equal((await db.query('SELECT max(version) v FROM schema_migrations')).rows[0].v, '031');
     assert.ok((await db.query("SELECT correo_verificado_en FROM administradores WHERE correo='admin-historico@example.invalid'")).rows[0].correo_verificado_en,
       'la migración 029 conserva el acceso del administrador previo');
     assert.equal((await db.query('SELECT modalidad_atencion FROM clinicas_servicios WHERE id_clinica_servicio=$1', [cs])).rows[0].modalidad_atencion, null);
@@ -132,16 +132,17 @@ test('migrador: rechaza decisiones alteradas y prefijos duplicados antes de apli
   assert.throws(() => obtenerArchivosMigracion(carpeta), /duplicado: 020/);
 });
 
-test('eliminación 030: borra documentos y archivos, conserva historial y bloquea citas, cupos y pendientes', async t => {
+test('eliminación 030-031: borra documentos y archivos, conserva historial y bloquea citas, cupos y pendientes', async t => {
   const { nombre, db } = await nueva(t); exito(ejecutar(nombre, 'oficial'));
   const carpeta = await fs.mkdtemp(path.join(os.tmpdir(), 'puntoax-eliminacion-'));
   t.after(async () => { await fs.rm(carpeta, { recursive: true, force: true }); });
   const preparar = async () => carpeta;
-  const verificar = async (pw, hash) => pw === 'secreta-sintetica' && hash === 'hash-sintetico';
+  const hashSintetico = 'h'.repeat(60);
+  const verificar = async (pw, hash) => pw === 'secreta-sintetica' && hash === hashSintetico;
   const crearClinica = async (sufijo) => (await db.query(
     `INSERT INTO clinicas(nombre,municipio_clave,estado_publicacion,telefono,correo_contacto,correo_acceso,password_hash)
-     VALUES($1,'20067','aprobada','+529511234567',$2,$2,'hash-sintetico') RETURNING id_clinica`,
-    [`Clínica sintética ${sufijo}`, `clinica-${sufijo}@example.invalid`])).rows[0].id_clinica;
+     VALUES($1,'20067','aprobada','+529511234567',$2,$2,$3) RETURNING id_clinica`,
+    [`Clínica sintética ${sufijo}`, `clinica-${sufijo}@example.invalid`, hashSintetico])).rows[0].id_clinica;
   const crearDocumento = async (idClinica, { archivo = true } = {}) => {
     const clave = randomUUID();
     const contenido = Buffer.from('%PDF-1.4\nsintetico\n%%EOF');
@@ -180,6 +181,9 @@ test('eliminación 030: borra documentos y archivos, conserva historial y bloque
   for (const clave of [docSnapshot.clave, docSinSnapshot.clave]) {
     await assert.rejects(fs.stat(path.join(carpeta, clave)), { code: 'ENOENT' });
   }
+  assert.deepEqual((await db.query(
+    'SELECT clave_almacenamiento FROM clinicas_documentos_pendientes_eliminacion WHERE clave_almacenamiento = ANY($1::uuid[])',
+    [[docSnapshot.clave, docSinSnapshot.clave]])).rows, [], 'sin pendientes tras borrar los archivos');
   const sol = (await db.query('SELECT id_clinica,estado FROM solicitudes_clinicas WHERE id_solicitud=$1', [solicitud])).rows[0];
   assert.equal(sol.id_clinica, null);
   assert.equal(sol.estado, 'aprobada');
@@ -235,14 +239,23 @@ test('eliminación 030: borra documentos y archivos, conserva historial y bloque
   assert.deepEqual((await db.query(
     'SELECT id_documento FROM clinicas_documentos WHERE clave_almacenamiento=$1', [docFallo.clave])).rows, []);
   assert.ok((await fs.stat(path.join(carpeta, docFallo.clave))).isDirectory(), 'el fallo de unlink queda sin afirmar como eliminado');
+  assert.deepEqual((await db.query(
+    'SELECT clave_almacenamiento FROM clinicas_documentos_pendientes_eliminacion WHERE clave_almacenamiento=$1', [docFallo.clave])).rows,
+    [{ clave_almacenamiento: docFallo.clave }], 'el fallo tras el COMMIT queda registrado para reintentar');
+  await fs.rm(path.join(carpeta, docFallo.clave), { recursive: true });
+  await fs.writeFile(path.join(carpeta, docFallo.clave), 'sintetico');
+  assert.equal(await procesarArchivosPendientes(db, preparar), 0);
+  await assert.rejects(fs.stat(path.join(carpeta, docFallo.clave)), { code: 'ENOENT' });
+  assert.deepEqual((await db.query(
+    'SELECT clave_almacenamiento FROM clinicas_documentos_pendientes_eliminacion WHERE clave_almacenamiento=$1', [docFallo.clave])).rows, []);
 });
 
-test('migrador: reversión local 030→019 y reaplicación conservan la decisión de instalación', async t => {
+test('migrador: reversión local 031→019 y reaplicación conservan la decisión de instalación', async t => {
   const { nombre, db } = await nueva(t); exito(ejecutar(nombre, 'oficial'));
   const antes = (await db.query('SELECT * FROM schema_migrations_decisiones')).rows;
-  for (let i = 0; i < 11; i++) exito(ejecutar(nombre, undefined, 'down'));
+  for (let i = 0; i < 12; i++) exito(ejecutar(nombre, undefined, 'down'));
   assert.equal((await db.query('SELECT max(version) v FROM schema_migrations')).rows[0].v, '019');
   exito(ejecutar(nombre));
-  assert.equal((await db.query('SELECT max(version) v FROM schema_migrations')).rows[0].v, '030');
+  assert.equal((await db.query('SELECT max(version) v FROM schema_migrations')).rows[0].v, '031');
   assert.deepEqual((await db.query('SELECT * FROM schema_migrations_decisiones')).rows, antes);
 });

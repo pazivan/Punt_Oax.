@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS clinicas_documentos_pendientes_eliminacion;

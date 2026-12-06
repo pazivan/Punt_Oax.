@@ -13,10 +13,10 @@ export default function EliminarClinica({ idClinica, nombre, onEliminada }) {
     if (procesando || !confirmado) return
     setProcesando(true); setError('')
     try {
-      await enviarConSesion(idClinica ? `/api/admin/clinicas/${encodeURIComponent(idClinica)}` : '/api/clinicas/mi-cuenta', {
+      const datos = await enviarConSesion(idClinica ? `/api/admin/clinicas/${encodeURIComponent(idClinica)}` : '/api/clinicas/mi-cuenta', {
         method: 'DELETE', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ password }),
       })
-      onEliminada()
+      onEliminada(typeof datos?.advertencia === 'string' ? datos.advertencia : '')
     } catch (fallo) { setError(fallo.message || 'No se pudo eliminar la clínica.') }
     finally { setProcesando(false) }
   }

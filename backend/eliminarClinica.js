@@ -3,6 +3,39 @@ const path = require("node:path");
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+async function procesarArchivosPendientes(pool, prepararCarpetaDocumentos) {
+  const { rows } = await pool.query('SELECT clave_almacenamiento FROM clinicas_documentos_pendientes_eliminacion ORDER BY creado_en, clave_almacenamiento');
+  if (!rows.length) return 0;
+  if (typeof prepararCarpetaDocumentos !== 'function') return rows.length;
+  let carpeta;
+  try {
+    carpeta = await prepararCarpetaDocumentos();
+  } catch (error) {
+    console.error('No se pudo preparar la carpeta privada de documentos:', error.message);
+    return rows.length;
+  }
+  let restantes = 0;
+  for (const fila of rows) {
+    const clave = String(fila.clave_almacenamiento);
+    try {
+      await fs.unlink(path.join(carpeta, clave));
+    } catch (error) {
+      if (error.code !== 'ENOENT') {
+        restantes++;
+        console.error(`No se pudo eliminar el archivo privado ${clave}:`, error.message);
+        continue;
+      }
+    }
+    try {
+      await pool.query('DELETE FROM clinicas_documentos_pendientes_eliminacion WHERE clave_almacenamiento=$1', [clave]);
+    } catch (error) {
+      restantes++;
+      console.error(`No se pudo retirar el registro pendiente del archivo ${clave}:`, error.message);
+    }
+  }
+  return restantes;
+}
+
 async function eliminarClinica(pool, { idClinica, actor, password, verificarPassword, prepararCarpetaDocumentos }) {
   if (!UUID.test(idClinica || '')) return { status: 400, body: { error: 'Identificador de clínica no válido.' } };
   if (!['clinica', 'administrador'].includes(actor?.rol) || (actor.rol === 'clinica' && actor.id !== idClinica)) {
@@ -40,33 +73,19 @@ async function eliminarClinica(pool, { idClinica, actor, password, verificarPass
     }
     const documentos = await client.query('SELECT clave_almacenamiento FROM clinicas_documentos WHERE id_clinica=$1 FOR UPDATE', [idClinica]);
     const clavesDocumentos = documentos.rows.map((fila) => String(fila.clave_almacenamiento));
+    if (clavesDocumentos.length) {
+      await client.query('INSERT INTO clinicas_documentos_pendientes_eliminacion(clave_almacenamiento) SELECT unnest($1::uuid[]) ON CONFLICT (clave_almacenamiento) DO NOTHING', [clavesDocumentos]);
+    }
     await client.query("DELETE FROM desafios_correo WHERE rol='clinica' AND cuenta_id=$1", [idClinica]);
     await client.query("DELETE FROM sesiones_activas WHERE rol='clinica' AND cuenta_id=$1", [idClinica]);
     await client.query('DELETE FROM clinicas WHERE id_clinica=$1', [idClinica]);
     await client.query('COMMIT');
     let archivosNoEliminados = 0;
-    if (clavesDocumentos.length) {
-      if (typeof prepararCarpetaDocumentos !== 'function') {
-        archivosNoEliminados = clavesDocumentos.length;
-      } else {
-        try {
-          const carpeta = await prepararCarpetaDocumentos();
-          for (const clave of clavesDocumentos) {
-            if (!UUID.test(clave)) { archivosNoEliminados++; continue; }
-            try {
-              await fs.unlink(path.join(carpeta, clave));
-            } catch (error) {
-              if (error.code !== 'ENOENT') {
-                archivosNoEliminados++;
-                console.error('No se pudo eliminar el archivo privado de un documento:', error.message);
-              }
-            }
-          }
-        } catch (error) {
-          archivosNoEliminados = clavesDocumentos.length;
-          console.error('No se pudo eliminar los archivos privados de documentos:', error.message);
-        }
-      }
+    try {
+      archivosNoEliminados = await procesarArchivosPendientes(pool, prepararCarpetaDocumentos);
+    } catch (error) {
+      archivosNoEliminados = clavesDocumentos.length;
+      console.error('No se pudieron procesar los archivos pendientes de documentos:', error.message);
     }
     const cuerpo = { mensaje: 'La clínica se eliminó permanentemente.' };
     if (archivosNoEliminados) {
@@ -75,6 +94,7 @@ async function eliminarClinica(pool, { idClinica, actor, password, verificarPass
     return { status: 200, body: cuerpo };
   } catch (error) {
     await client.query('ROLLBACK').catch(() => {});
+    await procesarArchivosPendientes(pool, prepararCarpetaDocumentos).catch(() => {});
     if (['23503', '40001', '40P01'].includes(error.code)) return { status: 409, body: { error: 'No se puede eliminar la clínica porque tiene datos vinculados o cambió durante la operación. Vuelve a intentarlo o consulta a administración.' } };
     throw error;
   } finally { client.release(); }
@@ -92,7 +112,10 @@ function registrarEliminacionClinica(app, { pool, autenticarToken, requerirRol, 
       return res.status(500).json({ error: 'No se pudo eliminar la clínica.' });
     }
   };
+  procesarArchivosPendientes(pool, prepararCarpetaDocumentos)
+    .then((restantes) => { if (restantes) console.error(`Quedan ${restantes} archivo(s) privado(s) de documentos pendientes de eliminación.`); })
+    .catch((error) => console.error('No se pudieron procesar los archivos pendientes de documentos:', error.message));
   app.delete('/api/clinicas/mi-cuenta', autenticarToken, requerirRol(['clinica']), ejecutar);
   app.delete('/api/admin/clinicas/:id', autenticarToken, requerirRol(['administrador']), ejecutar);
 }
-module.exports = { eliminarClinica, registrarEliminacionClinica };
+module.exports = { eliminarClinica, procesarArchivosPendientes, registrarEliminacionClinica };

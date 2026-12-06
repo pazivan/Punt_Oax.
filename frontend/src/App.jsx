@@ -725,7 +725,7 @@ function App() {
         >
           <RutaClinicaAprobada>
             <PanelClinica sesion={sesion} onSalir={salir} />
-            <EliminarClinica onEliminada={() => finalizarSesionLocal({ revocarEnServidor: false, mensaje: 'Tu clínica se eliminó permanentemente.' })} />
+            <EliminarClinica onEliminada={(advertencia) => finalizarSesionLocal({ revocarEnServidor: false, mensaje: advertencia ? `Tu clínica se eliminó permanentemente. ${advertencia}` : 'Tu clínica se eliminó permanentemente.' })} />
           </RutaClinicaAprobada>
         </RutaPrivada>
         {modalConfirmacionSalir}
@@ -785,7 +785,7 @@ function App() {
           rolesPermitidos={[ROLES.CLINICA]}
         >
           <FichaClinica sesion={sesion} onSalir={salir} />
-          <EliminarClinica onEliminada={() => finalizarSesionLocal({ revocarEnServidor: false, mensaje: 'Tu clínica se eliminó permanentemente.' })} />
+          <EliminarClinica onEliminada={(advertencia) => finalizarSesionLocal({ revocarEnServidor: false, mensaje: advertencia ? `Tu clínica se eliminó permanentemente. ${advertencia}` : 'Tu clínica se eliminó permanentemente.' })} />
         </RutaPrivada>
         {modalConfirmacionSalir}
       </>
