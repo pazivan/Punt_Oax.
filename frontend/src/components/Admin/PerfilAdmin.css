@@ -1,0 +1,13 @@
+.admin-perfil-personal { max-width: 760px; padding: 28px; }
+.admin-perfil-personal-cabecera { display: flex; align-items: center; gap: 18px; padding-bottom: 24px; border-bottom: 1px solid #e3eae5; min-width: 0; }
+.admin-perfil-personal-cabecera > div { min-width: 0; overflow-wrap: anywhere; }
+.admin-perfil-personal-cabecera span { color: #647d6f; font-size: 11px; font-weight: 700; letter-spacing: .08em; }
+.admin-perfil-personal-cabecera h2 { margin: 6px 0; color: #143626; font-size: 24px; }
+.admin-perfil-personal-cabecera p, .admin-perfil-personal > p { color: #526b5d; line-height: 1.6; }
+.admin-perfil-personal .admin-perfil-personal-avatar { display: grid; place-items: center; flex: 0 0 64px; height: 64px; border-radius: 50%; background: #d6e6dd; color: #0c3425; font-size: 26px; letter-spacing: 0; }
+.admin-perfil-personal dl { margin: 12px 0 20px; }
+.admin-perfil-personal dl div { padding: 14px 0; border-bottom: 1px solid #edf1ee; }
+.admin-perfil-personal dt { color: #647d6f; font-size: 12px; }
+.admin-perfil-personal dd { margin: 5px 0 0; color: #143626; font-weight: 600; overflow-wrap: anywhere; }
+.admin-perfil-personal > p { margin: 0 0 20px; font-size: 13px; }
+@media (max-width: 670px) { .admin-perfil-personal { padding: 20px; } }
