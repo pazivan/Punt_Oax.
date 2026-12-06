@@ -1,0 +1,11 @@
+.eliminar-clinica { margin: 24px auto; padding: 20px; width: min(100% - 32px, 760px); border: 1px solid #e1b7b3; border-radius: 12px; background: #fff; color: #352924; font: 14px/1.5 var(--sans, sans-serif); }
+.eliminar-clinica h2 { color: #8e302a; margin: 0 0 8px; font-size: 18px; }
+.eliminar-clinica p { margin: 0 0 14px; }
+.eliminar-clinica form { display: grid; gap: 10px; }
+.eliminar-clinica input[type=password] { width: 100%; padding: 10px; border: 1px solid #9aaba1; border-radius: 6px; color: #173427; background: #fff; }
+.eliminar-clinica-confirmar { display: flex; align-items: flex-start; gap: 8px; }
+.eliminar-clinica-acciones { display: flex; flex-wrap: wrap; gap: 10px; }
+.eliminar-clinica button { min-height: 44px; border: 1px solid #8e302a; padding: 9px 14px; border-radius: 8px; background: #fff; color: #8e302a; font: inherit; font-weight: 700; cursor: pointer; }
+.eliminar-clinica button.eliminar-clinica-boton { background: #9a302b; color: #fff; }
+.eliminar-clinica button:disabled { opacity: .55; cursor: not-allowed; }
+.eliminar-clinica-error { color: #8e302a; }

@@ -13,6 +13,7 @@ import ModalConfirmacion from './components/Inicio/ModalConfirmacion.jsx'
 import Conocenos from './components/Conocenos.jsx'
 import FichaClinica from './components/Clinica/FichaClinica.jsx'
 import PanelClinica from './components/Clinica/PanelClinica.jsx'
+import EliminarClinica from './components/Cuenta/EliminarClinica.jsx'
 import MisCitasClinica from './components/Clinica/MisCitasClinica.jsx'
 import AgendaClinica from './components/Clinica/AgendaClinica.jsx'
 import RutaClinicaAprobada from './components/Clinica/RutaClinicaAprobada.jsx'
@@ -724,6 +725,7 @@ function App() {
         >
           <RutaClinicaAprobada>
             <PanelClinica sesion={sesion} onSalir={salir} />
+            <EliminarClinica onEliminada={() => finalizarSesionLocal({ revocarEnServidor: false, mensaje: 'Tu clínica se eliminó permanentemente.' })} />
           </RutaClinicaAprobada>
         </RutaPrivada>
         {modalConfirmacionSalir}
@@ -783,6 +785,7 @@ function App() {
           rolesPermitidos={[ROLES.CLINICA]}
         >
           <FichaClinica sesion={sesion} onSalir={salir} />
+          <EliminarClinica onEliminada={() => finalizarSesionLocal({ revocarEnServidor: false, mensaje: 'Tu clínica se eliminó permanentemente.' })} />
         </RutaPrivada>
         {modalConfirmacionSalir}
       </>
