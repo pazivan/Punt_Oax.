@@ -412,6 +412,11 @@
 .agenda-tipo-franja.is-complementario { color: #715298; font-weight: 600; }
 .agenda-aviso-bloqueo { padding: 10px 12px; border-radius: 8px; color: #90453e; background: #fff3ef; }
 #agenda-generacion { scroll-margin-top: 100px; }
+.agenda-generacion-encabezado { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.agenda-generacion-encabezado .agenda-card-titulo { flex: 1 1 320px; min-width: 0; }
+.agenda-generacion-encabezado .agenda-btn { white-space: normal; }
+.agenda-generacion-encabezado h2:focus-visible,
+#agenda-calendario-titulo:focus-visible { outline: 2px solid #5eaa87; outline-offset: 4px; border-radius: 4px; }
 
 @media (max-width: 680px) {
   .agenda-calendario-mes { border-spacing: 2px 4px; }

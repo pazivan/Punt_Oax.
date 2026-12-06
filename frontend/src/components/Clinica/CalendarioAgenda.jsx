@@ -7,7 +7,7 @@ const fechaLegible = fecha => new Date(`${fecha}T12:00:00Z`).toLocaleDateString(
 
 export default function CalendarioAgenda({
   agenda, mes, fecha, ocupado, consultando, onMes, onFecha, onHoy, onBloquearDia,
-  onDesbloquearDia, onHorarios, onGenerar, onRecargar,
+  onDesbloquearDia, onHorarios, onGenerar, onGenerarPeriodo, onRecargar,
 }) {
   const [seleccion, setSeleccion] = useState([])
   const celdas = celdasMes(mes)
@@ -32,7 +32,7 @@ export default function CalendarioAgenda({
   return (
     <section className="agenda-card agenda-calendario" aria-label="Calendario de agenda">
        <div className="agenda-card-titulo">
-         <h2>Tu calendario de atención</h2>
+         <h2 id="agenda-calendario-titulo" tabIndex={-1}>Tu calendario de atención</h2>
          <p>Selecciona un día para consultar sus horarios o administrar su disponibilidad.</p>
          {!agenda.horarios.length && <p>Los cupos legados conservan su disponibilidad y sus bloqueos.
            Para generar cupos habituales guarda primero un horario; para disponibilidad temporal indica sus tramos.</p>}
@@ -110,6 +110,8 @@ export default function CalendarioAgenda({
           <button type="button" className="agenda-btn agenda-btn--ghost"
             disabled={bloqueado || pasado || detalle.bloqueado || Boolean(detalle.festivo)}
             onClick={() => onGenerar(fecha, 'complementario')}>Añadir disponibilidad temporal</button>
+          <button type="button" className="agenda-btn agenda-btn--ghost" disabled={bloqueado}
+            onClick={onGenerarPeriodo}>Añadir rango de 15 días</button>
           <button type="button" className="agenda-btn agenda-btn--ghost" disabled={bloqueado} onClick={onRecargar}>Actualizar calendario</button>
         </div>
         {!consultando && !detalle.cupos.length && <p className="agenda-vacio">No hay cupos generados para esta fecha.</p>}
