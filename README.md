@@ -1,57 +1,65 @@
 # PuntOax
 
-### Plataforma web de localización de servicios de salud sexual y reproductiva en Oaxaca
+**PuntOax** es una plataforma web para localizar centros que ofrecen servicios de salud sexual y reproductiva en el estado de Oaxaca. Se enfoca principalmente en establecimientos relacionados con la detección y atención de infecciones de transmisión sexual (ITS) y la interrupción legal del embarazo (ILE).
 
-**PuntOax** es un proyecto de desarrollo de software que tiene como objetivo facilitar el acceso a información confiable sobre centros de atención de salud sexual y reproductiva en el estado de Oaxaca, principalmente aquellos que ofrecen servicios de detección de Infecciones de Transmisión Sexual (ITS) e Interrupción Legal del Embarazo (ILE).
+El proyecto nace de una dificultad frecuente: la información sobre estos servicios se encuentra dispersa entre sitios institucionales, directorios y otros medios de consulta. Esto puede complicar la búsqueda de un centro, la identificación de los servicios que ofrece y la obtención de datos prácticos para acudir a él. PuntOax reúne esa información en una plataforma que permite explorar opciones y consultar sus características desde un mismo lugar.
 
-El proyecto surge ante la dificultad de encontrar información clara, actualizada y centralizada sobre estos servicios, ya que frecuentemente se encuentra dispersa entre páginas institucionales, redes sociales y diferentes medios de consulta.
+## Objetivo
 
-## Objetivo del proyecto
+Facilitar que las personas encuentren establecimientos de atención en Oaxaca, conozcan sus servicios y ubicación, y puedan tomar una decisión informada sobre dónde solicitar atención.
 
-Desarrollar una plataforma web interactiva, accesible y confidencial que permita a las personas localizar centros de atención mediante un mapa digital, consultar información verificada y encontrar servicios adecuados a sus necesidades.
+La plataforma también proporciona herramientas para que las clínicas gestionen su información y sus citas, mientras que el área de administración revisa las solicitudes de incorporación y los cambios que requieren aprobación.
 
 ## Funcionalidades principales
 
-- **Mapa interactivo:** visualización geográfica de centros de atención en Oaxaca.
-- **Directorio de centros:** consulta de establecimientos y servicios disponibles.
-- **Búsqueda y filtros:** localización de centros según ubicación y tipo de servicio.
-- **Información detallada:** acceso a direcciones, horarios, contactos y servicios ofrecidos.
-- **Rutas de acceso:** redirección a Google Maps para obtener indicaciones hacia los establecimientos.
-- **Acceso:** mapa, directorio, búsqueda, cercanía y fichas requieren registro,
-  verificación de correo e inicio de sesión. Portada e información general son públicas.
-- **Diseño adaptable:** acceso desde computadoras, tabletas y dispositivos móviles.
+### Búsqueda de centros
 
-## Tecnologías del proyecto
+Las personas con una cuenta pueden explorar establecimientos en un mapa y un directorio. La búsqueda y los filtros ayudan a encontrar opciones según la ubicación y los servicios disponibles.
 
-La plataforma se desarrolla utilizando tecnologías web modernas:
+Cada centro cuenta con una ficha donde se presenta la información registrada, como dirección, horarios, medios de contacto y servicios. Desde la ficha también se pueden abrir indicaciones para llegar mediante un servicio de mapas externo.
 
-- **Frontend:** React y Vite.
-- **Backend:** Node.js y Express.
-- **Base de datos:** PostgreSQL con extensión PostGIS.
-- **Control de versiones:** Git y GitHub.
-- **Gestión del proyecto:** metodología ágil Scrum.
+La portada y las secciones de información general son públicas. Para consultar el mapa, el directorio y las fichas es necesario registrarse, verificar el correo e iniciar sesión.
 
-## Impacto esperado
+### Gestión de citas
 
-PuntOax busca reducir las barreras de acceso a la información sobre salud sexual y reproductiva, facilitando la identificación de servicios disponibles y promoviendo consultas informadas, accesibles y discretas.
+Cuando un centro tiene horarios disponibles para reservar, el usuario puede consultar los espacios, seleccionar uno y confirmar su cita. Después puede revisar sus reservas en «Mis citas» y cancelar las que ya no necesite; al cancelarse, el espacio vuelve a quedar disponible conforme a las reglas de la agenda.
 
-La plataforma tiene un propósito exclusivamente informativo y de localización; no proporciona diagnósticos, consultas médicas ni atención sanitaria directa.
+Las clínicas cuentan con herramientas para consultar y gestionar las citas asociadas a su establecimiento.
 
----
+### Incorporación de clínicas
 
-**Desarrollado por NexoVital Technologies**, equipo de estudiantes de Ingeniería en Sistemas Computacionales del Instituto Tecnológico de Oaxaca.
+Una clínica puede crear su cuenta y completar los datos de su establecimiento, incluidos los servicios, horarios, ubicación y documentos requeridos. Antes de publicarse, la información se envía a revisión.
 
-*Proyecto académico en desarrollo — 2026.*
+El área de administración puede revisar la solicitud, aprobarla o rechazarla con observaciones. La aprobación permite que la ficha del centro aparezca en el catálogo. Los cambios posteriores en la información institucional también pueden requerir una nueva revisión.
 
-## Manual y validación local
+### Información y asistencia
 
-- [Flujos, instalación, privacidad, sesiones y puerta de pruebas](docs/entrega-local-auditada.md).
-- [Inventario, respaldo y recuperación](docs/operacion-y-recuperacion.md).
-- [Registro e inicio de sesión con Google: configuración, seguridad y pruebas](docs/autenticacion-google.md).
+PuntOax incluye contenido de orientación general y un asistente de consulta dentro de la plataforma. Estas herramientas ayudan a encontrar información y a navegar por las funciones del sitio; no sustituyen la atención de profesionales de la salud.
 
-El alta oficial la inicia la propia clínica y requiere aprobación administrativa.
-No existe un registro administrativo persistente de clínicas. Publicar un centro
-no acredita confirmación operativa de sus datos. No se han verificado aquí los
-respaldos ni la versión interna del VPS.
+## Tipos de cuenta
 
-Los administradores pueden crear cuentas de administración desde **Cuentas → Alta de administradores**. La nueva persona recibe un código y debe verificar su correo antes de iniciar sesión. El servicio de correo debe estar configurado; aplica las migraciones antes de habilitar esta función. Las cuentas administrativas existentes conservan su acceso.
+| Cuenta | Función dentro de PuntOax |
+| --- | --- |
+| Usuario | Buscar centros, consultar sus fichas y gestionar sus propias citas. |
+| Clínica | Registrar información del establecimiento, solicitar su publicación y gestionar su agenda. |
+| Administración | Revisar solicitudes de clínicas y supervisar la información y las cuentas correspondientes. |
+
+Cada tipo de cuenta tiene acceso únicamente a las funciones previstas para su rol.
+
+## Tecnologías utilizadas
+
+- **Frontend:** React y Vite para la interfaz web.
+- **Mapa:** Leaflet y React Leaflet para mostrar los establecimientos geográficamente.
+- **Backend:** Node.js y Express para la API y las reglas de la plataforma.
+- **Base de datos:** PostgreSQL y PostGIS para almacenar la información y realizar consultas geográficas.
+- **Ejecución:** Docker Compose para organizar los servicios de la aplicación.
+
+## Alcance de la información
+
+PuntOax facilita la localización de establecimientos y la organización de citas, pero **no ofrece diagnósticos, consultas médicas ni atención sanitaria directa**.
+
+Los datos de un centro pueden cambiar con el tiempo. Su publicación en la plataforma indica que pasó por el proceso de revisión correspondiente; no garantiza que sus horarios, disponibilidad o servicios hayan sido confirmados en tiempo real. Antes de acudir, se recomienda confirmar los detalles directamente con el establecimiento.
+
+## Equipo
+
+PuntOax es un proyecto académico desarrollado por **NexoVital Technologies**, equipo de estudiantes de Ingeniería en Sistemas Computacionales del Instituto Tecnológico de Oaxaca.
