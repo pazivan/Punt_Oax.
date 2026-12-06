@@ -127,10 +127,5 @@ export function obtenerDestinoPostLogin(destinoSolicitado, perfil, sesion) {
     return permitidas.includes(pathname) ? limpia : porDefecto
   }
 
-  if (rol === ROLES.ADMINISTRADOR) {
-    if (pathname === '/admin' || pathname.startsWith('/admin/')) return limpia
-    return porDefecto
-  }
-
   return porDefecto
 }
