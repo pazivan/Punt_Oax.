@@ -23,7 +23,7 @@ export default function EliminarClinica({ idClinica, nombre, onEliminada }) {
   function cerrar() { setAbierto(false); setPassword(''); setConfirmado(false); setError('') }
   return <section className="eliminar-clinica" aria-label="Eliminar clínica">
     <h2>Eliminar clínica</h2>
-    <p>La eliminación es permanente. Solo se permite para clínicas en borrador sin citas, cupos futuros habilitados, solicitudes ni documentos de revisión.</p>
+    <p>La eliminación es permanente. No se puede eliminar si tiene citas o historial de citas, cupos futuros habilitados o una solicitud pendiente de revisión. Los registros históricos y de auditoría se conservan.</p>
     {!abierto ? <button type="button" className="eliminar-clinica-boton" onClick={() => setAbierto(true)}>Eliminar clínica</button> :
       <form onSubmit={eliminar}>
         <p>Vas a eliminar {nombre ? <strong>{nombre}</strong> : 'tu clínica y su cuenta de acceso'}.</p>

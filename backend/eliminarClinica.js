@@ -18,22 +18,19 @@ async function eliminarClinica(pool, { idClinica, actor, password, verificarPass
       await client.query('ROLLBACK');
       return { status: 403, body: { codigo: 'PASSWORD_INCORRECTA', error: 'La contraseña actual no es correcta.' } };
     }
-    const clinica = await client.query('SELECT id_clinica, estado_publicacion FROM clinicas WHERE id_clinica = $1 FOR UPDATE', [idClinica]);
+    const clinica = await client.query('SELECT id_clinica FROM clinicas WHERE id_clinica = $1 FOR UPDATE', [idClinica]);
     if (!clinica.rows[0]) { await client.query('ROLLBACK'); return { status: 404, body: { error: 'Clínica no encontrada.' } }; }
     // Estos bloqueos impiden que se añadan servicios, cupos o citas durante la comprobación.
     await client.query('SELECT id_clinica_servicio FROM clinicas_servicios WHERE id_clinica = $1 FOR UPDATE', [idClinica]);
     await client.query(`SELECT e.id_espacio FROM espacios_disponibles e JOIN clinicas_servicios s ON s.id_clinica_servicio=e.id_clinica_servicio WHERE s.id_clinica=$1 FOR UPDATE OF e`, [idClinica]);
     const { rows: [vinculos] } = await client.query(`SELECT
-      EXISTS (SELECT 1 FROM solicitudes_clinicas WHERE id_clinica=$1) AS solicitudes,
-      EXISTS (SELECT 1 FROM clinicas_documentos WHERE id_clinica=$1) AS documentos,
+      EXISTS (SELECT 1 FROM solicitudes_clinicas WHERE id_clinica=$1 AND estado='pendiente') AS solicitudes_pendientes,
       EXISTS (SELECT 1 FROM citas c JOIN espacios_disponibles e ON e.id_espacio=c.id_espacio JOIN clinicas_servicios s ON s.id_clinica_servicio=e.id_clinica_servicio WHERE s.id_clinica=$1) AS citas,
       EXISTS (SELECT 1 FROM espacios_disponibles e JOIN clinicas_servicios s ON s.id_clinica_servicio=e.id_clinica_servicio WHERE s.id_clinica=$1 AND e.habilitado AND e.fecha_hora_inicio >= now()) AS cupos`, [idClinica]);
     const motivos = [];
-    if (clinica.rows[0].estado_publicacion !== 'borrador') motivos.push('la clínica no está en borrador');
     if (vinculos.citas) motivos.push('tiene citas o historial de citas');
     if (vinculos.cupos) motivos.push('tiene cupos futuros habilitados');
-    if (vinculos.solicitudes) motivos.push('tiene solicitudes de revisión');
-    if (vinculos.documentos) motivos.push('tiene documentos de revisión');
+    if (vinculos.solicitudes_pendientes) motivos.push('tiene una solicitud pendiente de revisión');
     if (motivos.length) {
       await client.query('ROLLBACK');
       return { status: 409, body: { error: `No se puede eliminar: ${motivos.join(', ')}.`, motivos } };
