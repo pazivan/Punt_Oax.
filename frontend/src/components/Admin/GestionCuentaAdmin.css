@@ -1,0 +1,18 @@
+.admin-formulario-cuenta { max-width: 100%; }
+.admin-formulario-cuenta fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.admin-formulario-cuenta label { display: grid; gap: 8px; font-size: 13px; color: var(--admin-texto); margin-bottom: 16px; }
+.admin-formulario-cuenta input { box-sizing: border-box; width: 100%; min-width: 0; min-height: 44px; border: 1px solid #d9e2dc; border-radius: 9px; padding: 10px 12px; background: #fff; color: #173427; font: inherit; }
+.admin-formulario-cuenta input:disabled { background: #f4f7f5; color: #52665a; }
+.admin-formulario-cuenta small, .admin-formulario-ayuda { color: #52665a; font-size: 12px; line-height: 1.6; }
+.admin-formulario-ayuda { margin: 0 0 20px; }
+.admin-formulario-acciones { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 18px; }
+.admin-formulario-error { color: #8e302a; background: #fff4f2; border-radius: 8px; padding: 12px; font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; margin-bottom: 16px; }
+.admin-formulario-exito { display: flex; align-items: flex-start; gap: 8px; color: #236345; font-size: 12px; line-height: 1.6; margin-bottom: 16px; }
+.admin-formulario-exito svg { flex-shrink: 0; margin-top: 2px; }
+.admin-correo-actual { overflow-wrap: anywhere; font-weight: 650; color: #173427; margin-bottom: 12px; }
+.admin-acceso-cuenta > button, .admin-acceso-cuenta > form > button { width: 100%; }
+.admin-acceso-cuenta .admin-formulario-acciones { flex-direction: column; }
+.admin-app .admin-header-acciones { flex-wrap: wrap; }
+@media(max-width:670px) { .admin-formulario-acciones { flex-direction: column; } }
+.admin-acceso-acciones { display: grid; gap: 10px; }
+.admin-acceso-acciones button { width: 100%; }

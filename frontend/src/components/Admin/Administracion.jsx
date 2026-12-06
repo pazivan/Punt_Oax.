@@ -7,7 +7,7 @@ import {
   CheckCircle2, ChevronLeft, ChevronRight, CircleHelp, ClipboardList, Clock3,
   Download, ExternalLink, Eye, EyeOff, FileText, Globe, LayoutDashboard, LoaderCircle,
   LogOut, Mail, Map as MapIcon, MapPin, Menu, Phone, RefreshCw, Search, ShieldCheck,
-  SlidersHorizontal, User, Users, X, XCircle,
+  SlidersHorizontal, User, Users, X, XCircle, Plus, Pencil,
 } from 'lucide-react'
 import {
   cambiarEstadoUsuarioAdmin, cambiarVisibilidadAdmin, consultarCalendarioAdmin,
@@ -15,15 +15,17 @@ import {
   consultarResumenAdmin, consultarSolicitudAdmin, consultarSolicitudesAdmin,
   consultarUsuarioAdmin, consultarUsuariosAdmin, descargarDocumentoAdmin,
   resolverSolicitudAdmin, crearAdministrador, consultarMiPerfilAdmin,
+  consultarEdicionAdmin, crearClinicaAdmin, actualizarClinicaAdmin,
 } from '../../api/admin.js'
 import Paginacion from './Paginacion.jsx'
 import EliminarClinica from '../Cuenta/EliminarClinica.jsx'
+import { AccesoCuentaAdmin, FormularioUsuarioAdmin } from './GestionCuentaAdmin.jsx'
 import MapaCentros from '../Inicio/MapaCentros.jsx'
 import EditorHorarios from '../Clinica/EditorHorarios.jsx'
 import SelectorUbicacionMapa from '../Clinica/SelectorUbicacionMapa.jsx'
 import ReferenciaCorta from '../ReferenciaCorta.jsx'
 import { folioCita } from '../../utils/citasClinica.js'
-import { validarFichaCompleta, validarFormatoFicha } from '../../utils/validacionFicha.js'
+import { validarFormatoFicha } from '../../utils/validacionFicha.js'
 import '../Clinica/AgendaClinica.css'
 import '../Clinica/FichaClinica.css'
 import { describirErrorConsulta } from '../../utils/erroresConsulta.js'
@@ -347,7 +349,7 @@ function ListaSolicitudes({ onSalir }) {
 
   return <>
     <Encabezado titulo={seccion.titulo} descripcion={seccion.descripcion} onSalir={onSalir}
-      acciones={<button type="button" className="admin-btn admin-btn--outline" onClick={recargar} disabled={cargando}><RefreshCw size={17} />Actualizar</button>} />
+      acciones={<><Link className="admin-btn admin-btn--primario" to="/admin/usuarios/nuevo"><Plus size={17} />Crear usuario</Link><button type="button" className="admin-btn admin-btn--outline" onClick={recargar} disabled={cargando}><RefreshCw size={17} />Actualizar</button></>} />
     <div className="admin-cuerpo">
       {esResumen && <div className="admin-bienvenida"><div><span className="admin-eyebrow">GESTIÓN DE CLÍNICAS</span><h2>Solicitudes de incorporación</h2><p>{seccion.introduccion}</p></div><span className="admin-bienvenida-icon"><Building2 size={38} /></span></div>}
       {error && <ErrorCarga error={error} reintentar={recargar} recurso="las solicitudes" />}
@@ -388,6 +390,7 @@ function ListaSolicitudes({ onSalir }) {
 }
 
 function ListaUsuarios({ onSalir }) {
+  const [aviso, setAviso] = useAvisoNavegacion()
   const [usuarios, setUsuarios] = useState([])
   const [total, setTotal] = useState(0)
   const [totalVerificados, setTotalVerificados] = useState(0)
@@ -453,8 +456,9 @@ function ListaUsuarios({ onSalir }) {
     <Encabezado titulo="Usuarios registrados" descripcion="Consulta las cuentas de paciente creadas en PuntOax." onSalir={onSalir}
       acciones={<button type="button" className="admin-btn admin-btn--outline" onClick={recargar} disabled={cargando}><RefreshCw size={17} />Actualizar</button>} />
     <div className="admin-cuerpo">
+      {aviso && <div className="admin-aviso admin-aviso--exito" role="status"><CheckCircle2 size={19} /><p>{aviso}</p><button type="button" className="admin-cerrar" aria-label="Cerrar aviso" onClick={() => setAviso('')}><X size={17} /></button></div>}
       <div className="admin-bienvenida">
-        <div><span className="admin-eyebrow">GESTIÓN DE CUENTAS</span><h2>Cuentas de usuario</h2><p>Listado de solo lectura: no muestra contraseñas ni permite modificar cuentas.</p></div>
+        <div><span className="admin-eyebrow">GESTIÓN DE CUENTAS</span><h2>Cuentas de usuario</h2><p>Consulta, crea y administra las cuentas de paciente desde sus fichas.</p></div>
         <span className="admin-bienvenida-icon"><Users size={38} /></span>
       </div>
       {error && <ErrorCarga error={error} reintentar={recargar} recurso="los usuarios registrados" />}
@@ -677,7 +681,7 @@ function DetalleSolicitud({ idSolicitud, onSalir }) {
   const [detalle, setDetalle] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
-  const [aviso, setAviso] = useState('')
+  const [aviso, setAviso] = useAvisoNavegacion()
   const [accion, setAccion] = useState(null)
   const [observaciones, setObservaciones] = useState('')
   const [errorAccion, setErrorAccion] = useState('')
@@ -849,6 +853,7 @@ function ListaClinicasAdmin({ onSalir }) {
   return <>
     <Encabezado titulo="Clínicas registradas" descripcion="Consulta todas las clínicas almacenadas en la plataforma y gestiona su visibilidad." onSalir={onSalir}
       acciones={<>
+        <Link className="admin-btn admin-btn--primario" to="/admin/clinicas/nueva"><Plus size={17} />Crear clínica</Link>
         <button type="button" className="admin-btn admin-btn--outline" onClick={recargar} disabled={cargando}><RefreshCw size={17} />Actualizar</button>
       </>} />
     <div className="admin-cuerpo">
@@ -891,6 +896,16 @@ function ListaClinicasAdmin({ onSalir }) {
       </>}
     </div>
   </>
+}
+
+function useAvisoNavegacion() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [aviso, setAviso] = useState(() => typeof location.state?.aviso === 'string' ? location.state.aviso : '')
+  useEffect(() => {
+    if (typeof location.state?.aviso === 'string') navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
+  }, [location.pathname, location.search, location.state, navigate])
+  return [aviso, setAviso]
 }
 
 function DetalleClinicaAdmin({ idClinica, onSalir }) {
@@ -967,7 +982,7 @@ function DetalleClinicaAdmin({ idClinica, onSalir }) {
 
   return <>
     <Encabezado titulo="Detalle de clínica" descripcion="Información institucional real almacenada en la base de datos." onSalir={onSalir}
-      acciones={<button type="button" className="admin-btn admin-btn--outline" onClick={cargar} disabled={cargando || procesando}><RefreshCw size={16} />Actualizar</button>} />
+      acciones={<>{clinica && <Link className="admin-btn admin-btn--outline" to={`/admin/clinicas/${clinica.id_clinica}/editar`}><Pencil size={16} />Editar clínica</Link>}<button type="button" className="admin-btn admin-btn--outline" onClick={cargar} disabled={cargando || procesando}><RefreshCw size={16} />Actualizar</button></>} />
     <div className="admin-cuerpo admin-detalle-pagina">
       <button className="admin-volver" type="button" onClick={() => navigate('/admin/clinicas')}><ArrowLeft size={17} />Volver a clínicas</button>
       {error && <ErrorCarga error={error} reintentar={cargar} recurso="la clínica" />}
@@ -1070,6 +1085,7 @@ function DetalleClinicaAdmin({ idClinica, onSalir }) {
                 </Link>
               )}
             </section>
+            <AccesoCuentaAdmin key={clinica.id_clinica} tipo="clinica" id={clinica.id_clinica} correo={clinica.correo_acceso} verificado={clinica.correo_verificado} />
             <EliminarClinica variante="admin" idClinica={clinica.id_clinica} nombre={clinica.nombre} onEliminada={(advertencia) => navigate('/admin/clinicas', { replace: true, state: advertencia ? { aviso: advertencia } : null })} />
           </aside>
         </div>
@@ -1084,7 +1100,7 @@ function DetalleUsuarioAdmin({ idUsuario, onSalir }) {
   const [usuario, setUsuario] = useState(null)
   const [cargando, setCargando] = useState(true)
   const [error, setError] = useState('')
-  const [aviso, setAviso] = useState('')
+  const [aviso, setAviso] = useAvisoNavegacion()
   const [confirmando, setConfirmando] = useState(false)
   const [procesando, setProcesando] = useState(false)
   const [errorAccion, setErrorAccion] = useState('')
@@ -1131,7 +1147,7 @@ function DetalleUsuarioAdmin({ idUsuario, onSalir }) {
 
   return <>
     <Encabezado titulo="Detalle de usuario" descripcion="Información de cuenta de paciente registrada en PuntOax." onSalir={onSalir}
-      acciones={<button type="button" className="admin-btn admin-btn--outline" onClick={cargar} disabled={cargando || procesando}><RefreshCw size={16} />Actualizar</button>} />
+      acciones={<>{usuario && <Link className="admin-btn admin-btn--outline" to={`/admin/usuarios/${usuario.id_usuario}/editar`}><Pencil size={16} />Editar usuario</Link>}<button type="button" className="admin-btn admin-btn--outline" onClick={cargar} disabled={cargando || procesando}><RefreshCw size={16} />Actualizar</button></>} />
     <div className="admin-cuerpo admin-detalle-pagina">
       <button className="admin-volver" type="button" onClick={() => navigate('/admin/usuarios')}><ArrowLeft size={17} />Volver a usuarios</button>
       {error && <ErrorCarga error={error} reintentar={cargar} recurso="el usuario" />}
@@ -1171,6 +1187,8 @@ function DetalleUsuarioAdmin({ idUsuario, onSalir }) {
                 </button>
               </div>
             </section>
+            <AccesoCuentaAdmin key={usuario.id_usuario} tipo="usuario" id={usuario.id_usuario} correo={usuario.correo} verificado={usuario.correo_verificado} />
+            <EliminarClinica variante="admin" tipo="usuario" idUsuario={usuario.id_usuario} nombre={nombreCompleto(usuario) || usuario.correo} onEliminada={() => navigate('/admin/usuarios', { replace: true, state: { aviso: 'Usuario eliminado permanentemente.' } })} />
           </aside>
         </div>
       </>}
@@ -1733,10 +1751,25 @@ const AREAS_CLINICA_ADMIN = [
   { categoria: 'ile', nombre: 'Interrupción Legal del Embarazo (ILE)', ayuda: 'Ej. orientación, valoración y acompañamiento.' },
 ]
 
-function RegistroClinicaAdmin({ onSalir }) {
+function datosFormularioClinica(form) {
+  const { servicios, ubicacion } = form
+  const datos = Object.fromEntries(Object.entries(form).filter(([k]) => !['servicios', 'ubicacion', 'correo_acceso'].includes(k)))
+  if (!datos.municipio && !datos.municipio_clave) { delete datos.municipio; delete datos.municipio_clave }
+  return { ...datos,
+    servicios: Object.entries(servicios).filter(([,v]) => v.seleccionado).map(([categoria,v]) => ({ categoria, detalle: v.detalle, modalidad_atencion: v.modalidad_atencion || null, requisitos: v.requisitos || null })),
+    ...(ubicacion.confirmada ? { latitud: ubicacion.latitud, longitud: ubicacion.longitud } : {}),
+  }
+}
+
+function RegistroClinicaAdmin({ onSalir, idClinica = null }) {
   const navigate = useNavigate()
+  const [revision, setRevision] = useState(null)
+  const baseFicha = useRef(null)
+  const [cargando, setCargando] = useState(Boolean(idClinica))
+  const [procesando, setProcesando] = useState(false)
   const [form, setForm] = useState({
     nombre: '',
+    correo_acceso: '',
     tipo_institucion: '',
     descripcion: '',
     telefono: '',
@@ -1757,55 +1790,79 @@ function RegistroClinicaAdmin({ onSalir }) {
   })
   const [errores, setErrores] = useState({})
   const [avisoValidacion, setAvisoValidacion] = useState('')
+  useEffect(() => {
+    if (!idClinica) return
+    let activo = true
+    consultarEdicionAdmin('clinica', idClinica).then(respuesta => {
+      if (!activo) return
+      const c = respuesta.clinica
+      setRevision(respuesta.revision)
+      setForm(prev => { const siguiente = { ...prev, ...Object.fromEntries(Object.keys(prev).filter(k => !['servicios', 'horarios', 'ubicacion'].includes(k)).map(k => [k, c[k] || ''])),
+        horarios: respuesta.horarios || [],
+        servicios: Object.fromEntries(['its', 'ile'].map(categoria => {
+          const servicio = respuesta.servicios?.find(item => item.categoria === categoria)
+          return [categoria, { seleccionado: Boolean(servicio), detalle: servicio?.detalle_servicio || '', modalidad_atencion: servicio?.modalidad_atencion || '', requisitos: servicio?.requisitos || '' }]
+        })),
+        ubicacion: { latitud: c.latitud, longitud: c.longitud, confirmada: c.latitud != null && c.longitud != null },
+      }; baseFicha.current = datosFormularioClinica(siguiente); return siguiente })
+    }).catch(e => { if (activo) { setAvisoValidacion(e.message); setErrores({ ficha: e.message }) } }).finally(() => { if (activo) setCargando(false) })
+    return () => { activo = false }
+  }, [idClinica])
+
 
   function actualizarCampo(campo, valor) {
     setForm((prev) => ({ ...prev, [campo]: valor }))
     if (errores[campo]) setErrores((prev) => { const next = { ...prev }; delete next[campo]; return next })
   }
 
-  function validarParaRevision(completo = false) {
-    const errs = completo ? validarFichaCompleta(form, 1) : validarFormatoFicha(form)
+  function validarParaRevision() {
+    const errs = validarFormatoFicha(form)
+    if (!form.nombre.trim()) errs.nombre = 'El nombre institucional es obligatorio.'
     setErrores(errs)
-    if (Object.keys(errs).length > 0) {
-      setAvisoValidacion('Revisa los campos marcados antes de continuar.')
-      return false
-    }
-    setAvisoValidacion(
-      'Validación institucional correcta. El alta directa y publicación desde administración queda pendiente de aprobar la migración de auditoría (administrador responsable) y el flujo seguro de activación para la cuenta de la clínica.'
-    )
-    return true
+    setAvisoValidacion(Object.keys(errs).length ? 'Revisa los campos marcados antes de continuar.' : 'Los datos tienen un formato válido.')
+    return !Object.keys(errs).length
   }
 
+  async function guardar(evento) {
+    evento.preventDefault()
+    if (procesando || !validarParaRevision()) return
+    setProcesando(true)
+    try {
+      const ficha = datosFormularioClinica(form)
+      const cambios = idClinica ? Object.fromEntries(Object.entries(ficha).filter(([k,v]) => JSON.stringify(v) !== JSON.stringify(baseFicha.current?.[k]))) : ficha
+      if (idClinica && !Object.keys(cambios).length) { setAvisoValidacion('No hay cambios para guardar.'); return }
+      const respuesta = idClinica ? await actualizarClinicaAdmin(idClinica, { ...cambios, revision }) : await crearClinicaAdmin({ ...ficha, correo_acceso: form.correo_acceso })
+      navigate(`/admin/clinicas/${idClinica || respuesta.id}`, { replace: true, state: { aviso: respuesta.mensaje } })
+    } catch (e) { setAvisoValidacion(e.message); setErrores(e.campos || { ficha: e.message }) }
+    finally { setProcesando(false) }
+  }
+
+  if (cargando) return <Cargando mensaje="Consultando los datos de la clínica…" />
   return <>
-    <Encabezado titulo="Registrar clínica" descripcion="Captura institucional asistida desde administración reutilizando las validaciones y componentes oficiales." onSalir={onSalir}
+    <Encabezado titulo={idClinica ? "Editar clínica" : "Registrar clínica"} descripcion={idClinica ? "Corrige la ficha institucional. Los cambios quedan asociados a tu cuenta de administración." : "Crea la ficha y envía una invitación a su responsable para activar la cuenta."} onSalir={onSalir}
       acciones={<button type="button" className="admin-btn admin-btn--outline" onClick={() => navigate('/admin/clinicas')}><ArrowLeft size={16} />Cancelar</button>} />
     <div className="admin-cuerpo">
-      <div className="admin-aviso admin-aviso--info" role="note">
-        <AlertCircle size={19} aria-hidden="true" />
-        <div>
-          <strong>Vinculación de cuenta responsable y auditoría pendientes de aprobación</strong>
-          <p>Por seguridad, no se crean cuentas con contraseñas predeterminadas ni se marcan correos como verificados sin control real. Puedes capturar y validar los datos institucionales mientras se aprueba el mecanismo de invitación/activación.</p>
-        </div>
-      </div>
+      <div className="admin-aviso admin-aviso--info" role="note"><AlertCircle size={19} aria-hidden="true" /><p>{idClinica ? 'Las solicitudes pendientes deben resolverse antes de editar. Los cambios de ubicación, áreas u horarios se bloquean si hay citas o cupos activos.' : 'La clínica se crea en borrador. Su responsable recibirá un enlace válido por 48 horas para verificar el correo y establecer su contraseña. Después podrá completar la ficha y solicitar su revisión.'}</p></div>
 
       {avisoValidacion && (
-        <div className={`admin-aviso ${Object.keys(errores).length ? 'admin-aviso--error' : 'admin-aviso--exito'}`} role="status">
+        <div className={`admin-aviso ${Object.keys(errores).length ? 'admin-aviso--error' : 'admin-aviso--exito'}`} role={Object.keys(errores).length ? "alert" : "status"}>
           {Object.keys(errores).length ? <AlertCircle size={19} /> : <CheckCircle2 size={19} />}
           <p>{avisoValidacion}</p>
         </div>
       )}
 
-      <form className="admin-detalle-contenido" onSubmit={(e) => { e.preventDefault(); validarParaRevision(true) }} noValidate>
+      <form className="admin-detalle-contenido" onSubmit={guardar}>
         <section className="admin-panel admin-detalle-bloque">
           <div className="admin-seccion-titulo"><Building2 size={19} /><h2>Información institucional</h2></div>
           <div className="ficha-grid">
+            {!idClinica && <label className="ficha-field ficha-field--full"><span>Correo de acceso del responsable *</span><input type="email" required maxLength={255} autoComplete="off" value={form.correo_acceso} onChange={e => actualizarCampo('correo_acceso', e.target.value)} /><small>La invitación se enviará a esta dirección. El responsable elige su propia contraseña.</small></label>}
             <label className="ficha-field">
               <span>Nombre institucional *</span>
               <input type="text" value={form.nombre} onChange={(e) => actualizarCampo('nombre', e.target.value)} maxLength={255} />
               {errores.nombre && <small className="ficha-error">{errores.nombre}</small>}
             </label>
             <label className="ficha-field">
-              <span>Tipo de institución *</span>
+              <span>Tipo de institución</span>
               <select value={form.tipo_institucion} onChange={(e) => actualizarCampo('tipo_institucion', e.target.value)}>
                 <option value="">Selecciona una opción</option>
                 <option value="publica">Pública</option>
@@ -1816,12 +1873,12 @@ function RegistroClinicaAdmin({ onSalir }) {
               {errores.tipo_institucion && <small className="ficha-error">{errores.tipo_institucion}</small>}
             </label>
             <label className="ficha-field">
-              <span>Teléfono de México (+52) *</span>
+              <span>Teléfono de México (+52)</span>
               <CampoTelefono value={form.telefono} onChange={(e) => actualizarCampo('telefono', e.target.value)} />
               {errores.telefono && <small className="ficha-error">{errores.telefono}</small>}
             </label>
             <label className="ficha-field">
-              <span>Correo de contacto *</span>
+              <span>Correo de contacto</span>
               <input type="email" value={form.correo_contacto} onChange={(e) => actualizarCampo('correo_contacto', e.target.value)} maxLength={255} />
               {errores.correo_contacto && <small className="ficha-error">{errores.correo_contacto}</small>}
             </label>
@@ -1831,7 +1888,7 @@ function RegistroClinicaAdmin({ onSalir }) {
               {errores.sitio_web && <small className="ficha-error">{errores.sitio_web}</small>}
             </label>
             <div className="ficha-field">
-              <label htmlFor="admin-municipio">Municipio *</label>
+              <label htmlFor="admin-municipio">Municipio</label>
               <SelectorMunicipio id="admin-municipio" value={form.municipio_clave || form.municipio} onChange={(valor, clave) => {
                 actualizarCampo('municipio', valor)
                 actualizarCampo('municipio_clave', clave)
@@ -1843,17 +1900,17 @@ function RegistroClinicaAdmin({ onSalir }) {
               <input type="text" value={form.localidad} onChange={(e) => actualizarCampo('localidad', e.target.value)} maxLength={100} />
             </label>
             <label className="ficha-field">
-              <span>Código postal *</span>
+              <span>Código postal</span>
               <input type="text" value={form.codigo_postal} onChange={(e) => actualizarCampo('codigo_postal', e.target.value)} maxLength={5} />
               {errores.codigo_postal && <small className="ficha-error">{errores.codigo_postal}</small>}
             </label>
             <label className="ficha-field ficha-field--full">
-              <span>Dirección *</span>
+              <span>Dirección</span>
               <input type="text" value={form.direccion} onChange={(e) => actualizarCampo('direccion', e.target.value)} maxLength={500} />
               {errores.direccion && <small className="ficha-error">{errores.direccion}</small>}
             </label>
             <label className="ficha-field ficha-field--full">
-              <span>Descripción institucional *</span>
+              <span>Descripción institucional</span>
               <textarea rows={3} value={form.descripcion} onChange={(e) => actualizarCampo('descripcion', e.target.value)} maxLength={2000} />
               {errores.descripcion && <small className="ficha-error">{errores.descripcion}</small>}
             </label>
@@ -1912,6 +1969,7 @@ function RegistroClinicaAdmin({ onSalir }) {
                         <option value="de_pago">De pago</option>
                         <option value="mixta">Mixta</option>
                       </select>
+                      <label className="ficha-field"><span>Requisitos para acudir (opcional)</span><textarea rows={2} maxLength={2000} value={actual.requisitos || ''} onChange={e => setForm(prev => ({ ...prev, servicios: { ...prev.servicios, [area.categoria]: { ...prev.servicios[area.categoria], requisitos: e.target.value } } }))} /></label>
                     </>
                   )}
                   {errores[`servicio_${area.categoria}`] && <small className="ficha-error">{errores[`servicio_${area.categoria}`]}</small>}
@@ -1945,11 +2003,11 @@ function RegistroClinicaAdmin({ onSalir }) {
         </section>
 
         <div className="admin-modal-acciones" style={{ justifyContent: 'flex-start' }}>
-          <button type="button" className="admin-btn admin-btn--outline" onClick={() => validarParaRevision(false)}>
+          <button type="button" className="admin-btn admin-btn--outline" onClick={validarParaRevision} disabled={procesando}>
             Validar formato
           </button>
-          <button type="submit" className="admin-btn admin-btn--primario">
-            Validar ficha completa
+          <button type="submit" className="admin-btn admin-btn--primario" disabled={procesando || (Boolean(idClinica) && revision === null)}>
+            {procesando ? 'Guardando…' : idClinica ? 'Guardar cambios' : 'Crear y enviar invitación'}
           </button>
           <button type="button" className="admin-btn admin-btn--outline" onClick={() => navigate('/admin/clinicas')}>
             Cancelar
@@ -2007,10 +2065,12 @@ export default function Administracion({
   listaClinicas = false,
   vistaAdmin = null,
 }) {
-  const enDetalle = Boolean(idSolicitud || idClinica || idUsuario || vistaAdmin === 'nueva-clinica')
+  const enDetalle = Boolean(idSolicitud || idClinica || idUsuario || ['nueva-clinica', 'nuevo-usuario'].includes(vistaAdmin))
   return <div className="admin-app"><Lateral perfil={sesion} onSalir={onSalir} detalle={enDetalle} />
     <div className="admin-contenedor"><main className="admin-main">
       {vistaAdmin === 'perfil' ? <PerfilAdmin key={sesion?.token} sesion={sesion} onSalir={onSalir} />
+        : ['nuevo-usuario', 'editar-usuario'].includes(vistaAdmin) ? <><Encabezado titulo={idUsuario ? 'Editar usuario' : 'Crear usuario'} descripcion="Administra los datos de contacto de la cuenta." onSalir={onSalir} /><FormularioUsuarioAdmin key={idUsuario || 'nuevo'} idUsuario={idUsuario} /></>
+        : vistaAdmin === 'editar-clinica' ? <RegistroClinicaAdmin key={idClinica} idClinica={idClinica} onSalir={onSalir} />
         : listaUsuarios ? <ListaUsuarios onSalir={onSalir} />
         : listaClinicas ? <ListaClinicasAdmin onSalir={onSalir} />
         : vistaAdmin === 'nueva-clinica' ? <RegistroClinicaAdmin onSalir={onSalir} />

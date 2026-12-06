@@ -32,10 +32,10 @@ function marcoCorreo(contenido) {
       <div style="padding:32px;line-height:1.65">${contenido}</div>
     </div></body></html>`;
 }
-function plantilla(titulo, mensaje, accion) {
+function plantilla(titulo, mensaje, accion, etiquetaAccion = 'Restablecer contraseña') {
   const texto = `${titulo}\n\n${mensaje}\n\n${accion || ''}\n\nSi no solicitaste esto, ignora este correo.\nPuntOax`;
   const accionHtml = accion?.startsWith('https://')
-    ? `<a href="${escapar(accion)}">Restablecer contraseña</a>`
+    ? `<a href="${escapar(accion)}">${escapar(etiquetaAccion)}</a>`
     : escapar(accion || '');
   return { subject: `PuntOax · ${titulo}`, textContent: texto,
     htmlContent: marcoCorreo(`<h1 style="margin-top:0">${escapar(titulo)}</h1><p>${escapar(mensaje)}</p><p>${accionHtml}</p><p>Si no solicitaste esto, ignora este correo.</p><p>PuntOax</p>`) };

@@ -1,5 +1,7 @@
 const fs = require("node:fs/promises");
 const path = require("node:path");
+const { finCitaSql } = require('./estadosAtencion');
+const { registrarAccionAdmin } = require('./auditoriaAdmin');
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -83,10 +85,10 @@ async function eliminarClinica(pool, { idClinica, actor, password, verificarPass
     await client.query(`SELECT e.id_espacio FROM espacios_disponibles e JOIN clinicas_servicios s ON s.id_clinica_servicio=e.id_clinica_servicio WHERE s.id_clinica=$1 FOR UPDATE OF e`, [idClinica]);
     const { rows: [vinculos] } = await client.query(`SELECT
       EXISTS (SELECT 1 FROM solicitudes_clinicas WHERE id_clinica=$1 AND estado='pendiente') AS solicitudes_pendientes,
-      EXISTS (SELECT 1 FROM citas c JOIN espacios_disponibles e ON e.id_espacio=c.id_espacio JOIN clinicas_servicios s ON s.id_clinica_servicio=e.id_clinica_servicio WHERE s.id_clinica=$1) AS citas,
-      EXISTS (SELECT 1 FROM espacios_disponibles e JOIN clinicas_servicios s ON s.id_clinica_servicio=e.id_clinica_servicio WHERE s.id_clinica=$1 AND e.habilitado AND e.fecha_hora_inicio >= now()) AS cupos`, [idClinica]);
+      EXISTS (SELECT 1 FROM citas c JOIN espacios_disponibles e ON e.id_espacio=c.id_espacio JOIN clinicas_servicios s ON s.id_clinica_servicio=e.id_clinica_servicio WHERE s.id_clinica=$1 AND c.estado='confirmada') AS citas,
+      EXISTS (SELECT 1 FROM espacios_disponibles e JOIN clinicas_servicios s ON s.id_clinica_servicio=e.id_clinica_servicio WHERE s.id_clinica=$1 AND e.habilitado AND ${finCitaSql('e.fecha_hora_inicio')} > now()) AS cupos`, [idClinica]);
     const motivos = [];
-    if (vinculos.citas) motivos.push('tiene citas o historial de citas');
+    if (vinculos.citas) motivos.push('tiene citas activas');
     if (vinculos.cupos) motivos.push('tiene cupos futuros habilitados');
     if (vinculos.solicitudes_pendientes) motivos.push('tiene una solicitud pendiente de revisión');
     if (motivos.length) {
@@ -100,7 +102,12 @@ async function eliminarClinica(pool, { idClinica, actor, password, verificarPass
     }
     await client.query("DELETE FROM desafios_correo WHERE rol='clinica' AND cuenta_id=$1", [idClinica]);
     await client.query("DELETE FROM sesiones_activas WHERE rol='clinica' AND cuenta_id=$1", [idClinica]);
+    await client.query("DELETE FROM enlaces_cuentas_admin WHERE rol='clinica' AND cuenta_id=$1", [idClinica]);
+    await client.query(`DELETE FROM citas WHERE id_espacio IN (
+      SELECT e.id_espacio FROM espacios_disponibles e JOIN clinicas_servicios s
+      ON s.id_clinica_servicio=e.id_clinica_servicio WHERE s.id_clinica=$1)`, [idClinica]);
     await client.query('DELETE FROM clinicas WHERE id_clinica=$1', [idClinica]);
+    if (actor.rol === 'administrador') await registrarAccionAdmin(client,actor.id,'clinica',idClinica,'eliminar');
     commitIntentado = true;
     await client.query('COMMIT');
     return respuestaEliminada(await procesarYContar(pool, prepararCarpetaDocumentos, clavesDocumentos));

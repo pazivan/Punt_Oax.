@@ -118,3 +118,15 @@ export function crearAdministrador(datos) {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
   })
 }
+
+const rutaCuenta = (tipo, id = '') => `/api/admin/${tipo === 'clinica' ? 'clinicas' : 'usuarios'}${id ? `/${encodeURIComponent(id)}` : ''}`
+const enviarDatosAdmin = (ruta, method, datos) => enviarConSesion(ruta, {
+  method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
+})
+export const consultarEdicionAdmin = (tipo, id) => enviarConSesion(`${rutaCuenta(tipo, id)}/edicion`)
+export const crearClinicaAdmin = datos => enviarDatosAdmin(rutaCuenta('clinica'), 'POST', datos)
+export const actualizarClinicaAdmin = (id, datos) => enviarDatosAdmin(rutaCuenta('clinica', id), 'PATCH', datos)
+export const crearUsuarioAdmin = datos => enviarDatosAdmin(rutaCuenta('usuario'), 'POST', datos)
+export const actualizarUsuarioAdmin = (id, datos) => enviarDatosAdmin(rutaCuenta('usuario', id), 'PATCH', datos)
+export const reenviarInvitacionAdmin = (tipo, id) => enviarDatosAdmin(`${rutaCuenta(tipo, id)}/invitacion`, 'POST', {})
+export const cambiarCorreoAdmin = (tipo, id, datos) => enviarDatosAdmin(`${rutaCuenta(tipo, id)}/correo`, 'POST', datos)

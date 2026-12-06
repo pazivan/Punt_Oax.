@@ -23,6 +23,7 @@ const { registrarRutasNotificaciones, versionAvisoSql } = require("./notificacio
 const { registrarRutasAdminClinicas } = require("./adminClinicas");
 const { registrarRutasAdminUsuarios } = require("./adminUsuarios");
 const { registrarEliminacionClinica } = require("./eliminarClinica");
+const { registrarGestionCuentasAdmin } = require("./gestionCuentasAdmin");
 const { registrarRutasAdminAdministradores } = require("./adminAdministradores");
 const { registrarRutasAdminSupervision } = require("./adminSupervision");
 const { registrarRutasAsistente } = require("./asistenteIA");
@@ -2033,6 +2034,9 @@ registrarRutasAdminClinicas(app, { pool, autenticarToken, requerirRol, prepararC
 // Listado de usuarios registrados para el administrador (solo lectura).
 registrarRutasAdminUsuarios(app, { pool, autenticarToken, requerirRol });
 registrarEliminacionClinica(app, { pool, autenticarToken, requerirRol, verificarPassword, limiteIp: limiteCorreo, prepararCarpetaDocumentos });
+registrarGestionCuentasAdmin(app, { pool, autenticarToken, requerirRol, hashearPassword, verificarPassword,
+  validarPassword, proveedor: proveedorCorreo, limiteIp: limiteCorreo,
+  validarEntradaFicha, cargarFicha, guardarServicios, guardarHorarios, nombresServicios: NOMBRES_PRINCIPALES });
 registrarRutasAdminAdministradores(app, { pool, autenticarToken, requerirRol, hashearPassword, enviarDesafio, proveedor: proveedorCorreo, limiteIp: limiteCorreo });
 
 // Supervisión administrativa de resumen, citas y calendarios.

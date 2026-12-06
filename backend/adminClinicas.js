@@ -1,3 +1,4 @@
+const { registrarAccionAdmin } = require('./auditoriaAdmin');
 /**
  * Revisión de clínicas por el administrador (Sprint 7 · Kelly · issue #66)
  * Control de acceso y restricción de acciones por rol (Sprint 7 · Jonathan · issue #69 · Punto 4.7.4)
@@ -215,7 +216,7 @@ async function consultarSolicitud(db, idSolicitud) {
 // ------------------------------------------------------------------
 // 3. Aprobar o rechazar una solicitud
 // ------------------------------------------------------------------
-async function resolverSolicitud(pool, idSolicitud, cuerpo) {
+async function resolverSolicitud(pool, idSolicitud, cuerpo, adminId = null) {
   const porUuid = esUuid(idSolicitud);
   const porCodigo = !porUuid && esCodigoSolicitud(idSolicitud);
   if (!porUuid && !porCodigo) return respuesta(400, { error: "Identificador de solicitud no válido." });
@@ -428,6 +429,7 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
         [nuevoEstado, actual.id_clinica]
       );
     }
+    await registrarAccionAdmin(db,adminId,'clinica',actual.id_clinica,decision === 'aprobar' ? 'aprobar_solicitud' : 'rechazar_solicitud');
     return respuesta(200, {
       mensaje: decision === "aprobar"
         ? (esActualizacionAprobada
@@ -447,7 +449,7 @@ async function resolverSolicitud(pool, idSolicitud, cuerpo) {
 // ------------------------------------------------------------------
 // 4. Ocultar o volver a mostrar una clínica publicada
 // ------------------------------------------------------------------
-async function cambiarVisibilidad(pool, idClinica, cuerpo) {
+async function cambiarVisibilidad(pool, idClinica, cuerpo, adminId = null) {
   const porUuid = esUuid(idClinica);
   const porCodigo = !porUuid && esCodigoClinica(idClinica);
   if (!porUuid && !porCodigo) return respuesta(400, { error: "Identificador de clínica no válido." });
@@ -480,6 +482,7 @@ async function cambiarVisibilidad(pool, idClinica, cuerpo) {
        RETURNING id_clinica, codigo_referencia, nombre, estado_publicacion`,
       [hacia, idClinicaReal]
     );
+    await registrarAccionAdmin(db,adminId,'clinica',idClinicaReal,accion);
     return respuesta(200, {
       mensaje: accion === "ocultar"
         ? "La clínica se ocultó del directorio público."
@@ -707,10 +710,10 @@ function registrarRutasAdminClinicas(app, { pool, autenticarToken, requerirRol, 
     manejar("consultar la solicitud", (req) => consultarSolicitud(pool, req.params.id)));
 
   app.patch("/api/admin/solicitudes/:id", ...soloAdmin,
-    manejar("resolver la solicitud", (req) => resolverSolicitud(pool, req.params.id, req.body)));
+    manejar("resolver la solicitud", (req) => resolverSolicitud(pool, req.params.id, req.body, req.usuario?.id)));
 
   app.patch("/api/admin/clinicas/:id/visibilidad", ...soloAdmin,
-    manejar("cambiar la visibilidad de la clínica", (req) => cambiarVisibilidad(pool, req.params.id, req.body)));
+    manejar("cambiar la visibilidad de la clínica", (req) => cambiarVisibilidad(pool, req.params.id, req.body, req.usuario?.id)));
 
   app.get("/api/admin/clinicas", ...soloAdmin,
     manejar("consultar las clínicas", (req) => listarClinicas(pool, {

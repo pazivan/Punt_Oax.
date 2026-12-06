@@ -3,6 +3,7 @@ import { Navigate, useLocation, useNavigate } from 'react-router-dom'
 import Login from './components/Auth/Login.jsx'
 import Register from './components/Auth/Register.jsx'
 import CorreoCuenta from './components/Auth/CorreoCuenta.jsx'
+import ConfirmarCuenta from './components/Auth/ConfirmarCuenta.jsx'
 import Inicio from './components/Inicio/Inicio.jsx'
 import MiPerfil from './components/Inicio/MiPerfil.jsx'
 import EncabezadoUsuario from './components/Inicio/EncabezadoUsuario.jsx'
@@ -528,6 +529,7 @@ function App() {
     onCambiarCorreo={() => { borrarVerificacionPendiente(); setVerificacionPendiente(null) }} />
   if (pathname === '/recuperar') return <CorreoCuenta modo="solicitar" />
   if (pathname === '/restablecer') return <CorreoCuenta modo="restablecer" />
+  if (pathname === '/confirmar-cuenta') return <ConfirmarCuenta />
 
   if (pathname === '/registro') {
     return <Register
@@ -792,9 +794,10 @@ function App() {
     )
   }
 
-   // El alta institucional pertenece a la propia clínica; preservar enlaces antiguos.
-   if (pathname === '/admin/clinicas/nueva') return <Navigate to="/admin/clinicas" replace />
-   const esNuevaClinica = false
+  const esNuevaClinica = pathname === '/admin/clinicas/nueva'
+  const esNuevoUsuario = pathname === '/admin/usuarios/nuevo'
+  const editaClinica = /^\/admin\/clinicas\/[^/]+\/editar$/.test(pathname)
+  const editaUsuario = /^\/admin\/usuarios\/[^/]+\/editar$/.test(pathname)
   const esRutaAdmin =
     pathname === '/admin' ||
     pathname === '/admin/perfil' ||
@@ -802,6 +805,7 @@ function App() {
     pathname === '/admin/administradores' ||
     pathname === '/admin/clinicas' ||
     esNuevaClinica ||
+    esNuevoUsuario || editaClinica || editaUsuario ||
     pathname === '/admin/citas' ||
     pathname === '/admin/calendarios' ||
     pathname === '/admin/mapa' ||
@@ -811,9 +815,9 @@ function App() {
 
   if (esRutaAdmin) {
     const idSolicitud = /^\/admin\/solicitudes\/[^/]+$/.test(pathname) ? pathname.split('/')[3] : null
-    const idClinica = !esNuevaClinica && /^\/admin\/clinicas\/[^/]+$/.test(pathname) ? pathname.split('/')[3] : null
-    const idUsuario = /^\/admin\/usuarios\/[^/]+$/.test(pathname) ? pathname.split('/')[3] : null
-    const vistaAdmin = pathname === '/admin/perfil' ? 'perfil' : esNuevaClinica
+    const idClinica = !esNuevaClinica && (editaClinica || /^\/admin\/clinicas\/[^/]+$/.test(pathname)) ? pathname.split('/')[3] : null
+    const idUsuario = !esNuevoUsuario && (editaUsuario || /^\/admin\/usuarios\/[^/]+$/.test(pathname)) ? pathname.split('/')[3] : null
+    const vistaAdmin = esNuevoUsuario ? 'nuevo-usuario' : editaUsuario ? 'editar-usuario' : editaClinica ? 'editar-clinica' : pathname === '/admin/perfil' ? 'perfil' : esNuevaClinica
       ? 'nueva-clinica'
       : pathname === '/admin/administradores'
         ? 'administradores'

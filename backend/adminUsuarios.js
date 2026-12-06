@@ -1,9 +1,10 @@
+const { registrarAccionAdmin } = require('./auditoriaAdmin');
 /**
  * Listado de usuarios registrados para el panel de administración.
  *
  *   GET /api/admin/usuarios   (solo rol administrador)
  *
- * El listado es de solo lectura y devuelve únicamente datos de contacto y
+ * El listado devuelve únicamente datos de contacto y
  * estado de la cuenta. Nunca incluye password_hash ni google_sub: solo los
  * indicadores booleanos de cómo puede iniciar sesión la persona.
  */
@@ -109,26 +110,34 @@ async function cambiarEstadoUsuario(pool, idUsuario, cuerpo, idAdminActual) {
     return { status: 409, body: { error: "No puedes desactivar tu propia cuenta." } };
   }
 
-  const { rows } = await pool.query(
-    `UPDATE usuarios
-        SET activo = $1,
-            version_sesion = CASE WHEN $1 = FALSE THEN version_sesion + 1 ELSE version_sesion END
-      WHERE id_usuario = $2
-      RETURNING ${COLUMNAS_PUBLICAS}, 'usuario'::text AS rol`,
-    [cuerpo.activo, idUsuario]
-  );
-  if (!rows[0]) {
-    return { status: 404, body: { error: "Usuario no encontrado." } };
-  }
-  return {
-    status: 200,
-    body: {
-      mensaje: cuerpo.activo
-        ? "La cuenta de usuario fue reactivada."
-        : "La cuenta de usuario fue desactivada. Sus sesiones activas quedaron cerradas.",
-      usuario: rows[0],
-    },
-  };
+  const db = await pool.connect();
+  try {
+    await db.query('BEGIN');
+    const { rows } = await db.query(
+      `UPDATE usuarios
+          SET activo = $1,
+              version_sesion = CASE WHEN $1 = FALSE THEN version_sesion + 1 ELSE version_sesion END
+        WHERE id_usuario = $2
+        RETURNING ${COLUMNAS_PUBLICAS}, 'usuario'::text AS rol`,
+      [cuerpo.activo, idUsuario]
+    );
+    if (!rows[0]) {
+      await db.query('ROLLBACK');
+      return { status: 404, body: { error: "Usuario no encontrado." } };
+    }
+    await registrarAccionAdmin(db,idAdminActual,'usuario',idUsuario,cuerpo.activo ? 'reactivar' : 'desactivar');
+    await db.query('COMMIT');
+    return {
+      status: 200,
+      body: {
+        mensaje: cuerpo.activo
+          ? "La cuenta de usuario fue reactivada."
+          : "La cuenta de usuario fue desactivada. Sus sesiones activas quedaron cerradas.",
+        usuario: rows[0],
+      },
+    };
+  } catch (error) { await db.query('ROLLBACK').catch(() => {}); throw error; }
+  finally { db.release(); }
 }
 
 function registrarRutasAdminUsuarios(app, { pool, autenticarToken, requerirRol }) {
