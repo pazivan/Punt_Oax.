@@ -780,6 +780,14 @@ const FILTROS_CLINICAS = [
 ]
 
 function ListaClinicasAdmin({ onSalir }) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [aviso, setAviso] = useState(() => (typeof location.state?.aviso === 'string' ? location.state.aviso : ''))
+  useEffect(() => {
+    if (typeof location.state?.aviso === 'string') {
+      navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
+    }
+  }, [location.pathname, location.search, location.state, navigate])
   const [parametros, setParametros] = useSearchParams()
   const solicitado = parametros.get('estado') || 'todas'
   const filtro = FILTROS_CLINICAS.some((f) => f.valor === solicitado) ? solicitado : 'todas'
@@ -844,6 +852,7 @@ function ListaClinicasAdmin({ onSalir }) {
         <button type="button" className="admin-btn admin-btn--outline" onClick={recargar} disabled={cargando}><RefreshCw size={17} />Actualizar</button>
       </>} />
     <div className="admin-cuerpo">
+      {aviso && <div className="admin-aviso admin-aviso--exito" role="status"><CheckCircle2 size={19} /><p>{aviso}</p><button type="button" className="admin-cerrar" aria-label="Cerrar aviso" onClick={() => setAviso('')}><X size={17} /></button></div>}
       {error && <ErrorCarga error={error} reintentar={recargar} recurso="las clínicas registradas" />}
       {!error && <>
         <section className="admin-resumen" aria-label="Resumen de clínicas">
@@ -963,7 +972,7 @@ function DetalleClinicaAdmin({ idClinica, onSalir }) {
       <button className="admin-volver" type="button" onClick={() => navigate('/admin/clinicas')}><ArrowLeft size={17} />Volver a clínicas</button>
       {error && <ErrorCarga error={error} reintentar={cargar} recurso="la clínica" />}
       {cargando && !detalle ? <Cargando mensaje="Cargando información de la clínica…" /> : clinica && <>
-        <EliminarClinica idClinica={clinica.id_clinica} nombre={clinica.nombre} onEliminada={(advertencia) => { if (advertencia) { setAviso(advertencia); return } navigate('/admin/clinicas', { replace: true }) }} />
+        <EliminarClinica idClinica={clinica.id_clinica} nombre={clinica.nombre} onEliminada={(advertencia) => navigate('/admin/clinicas', { replace: true, state: advertencia ? { aviso: advertencia } : null })} />
         <div className="admin-detalle-hero"><div className="admin-detalle-icon"><Building2 size={31} /></div><div className="admin-detalle-hero-texto"><span className="admin-eyebrow">FICHA INSTITUCIONAL</span><h2>{texto(clinica.nombre)}</h2><div className="admin-detalle-meta"><span><MapPin size={15} />{texto(clinica.municipio)}</span><span><CalendarDays size={15} />Registro: {fecha(clinica.fecha_registro)}</span></div></div><Estado estado={clinica.estado_publicacion} /></div>
         {aviso && <div className="admin-aviso admin-aviso--exito" role="status"><CheckCircle2 size={19} /><p>{aviso}</p><button type="button" className="admin-cerrar" aria-label="Cerrar aviso" onClick={() => setAviso('')}><X size={17} /></button></div>}
         <div className="admin-detalle-grid">

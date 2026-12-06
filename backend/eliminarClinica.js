@@ -39,22 +39,12 @@ async function procesarArchivosPendientes(pool, prepararCarpetaDocumentos, clave
   return restantes;
 }
 
-async function contarPendientes(pool, claves) {
-  if (!claves.length) return 0;
-  const { rows } = await pool.query('SELECT count(*)::int AS total FROM clinicas_documentos_pendientes_eliminacion WHERE clave_almacenamiento = ANY($1::uuid[])', [claves]);
-  return rows[0]?.total ?? claves.length;
-}
-
 async function procesarYContar(pool, prepararCarpetaDocumentos, claves) {
   try {
     return await procesarArchivosPendientes(pool, prepararCarpetaDocumentos, claves);
   } catch (error) {
     console.error('No se pudieron procesar los archivos pendientes de documentos:', error.message);
-    try {
-      return await contarPendientes(pool, claves);
-    } catch {
-      return claves.length;
-    }
+    return claves.length;
   }
 }
 

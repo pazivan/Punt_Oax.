@@ -80,6 +80,10 @@ for (const aplicada of [false, true]) {
     const { nombre, db } = await nueva(t); await anterior(db, aplicada);
     const c = (await db.query(`INSERT INTO clinicas(nombre,municipio_clave,estado_publicacion,telefono,correo_contacto)
       VALUES('Centro sintético existente','20067','aprobada','+529511234567','centro@example.invalid') RETURNING id_clinica`)).rows[0].id_clinica;
+    const legacy = (await db.query(`INSERT INTO clinicas(nombre,municipio_clave,municipio,tipo_institucion,estado_publicacion,telefono,correo_contacto)
+      VALUES('Clínica legacy sintética','20067','Oaxaca de Juárez','publica','aprobada','+529511234568','legacy@example.invalid') RETURNING id_clinica`)).rows[0].id_clinica;
+    const legacySolicitud = (await db.query(
+      `INSERT INTO solicitudes_clinicas(id_clinica,estado,datos_ficha) VALUES($1,'aprobada','{}') RETURNING id_solicitud`, [legacy])).rows[0].id_solicitud;
     const u = (await db.query("INSERT INTO usuarios(correo,password_hash) VALUES('persona@example.invalid',repeat('x',60)) RETURNING id_usuario")).rows[0].id_usuario;
     const cs = (await db.query("INSERT INTO clinicas_servicios(id_clinica,id_servicio,requisitos) SELECT $1,id_servicio,'Requisito sintético' FROM servicios LIMIT 1 RETURNING id_clinica_servicio", [c])).rows[0].id_clinica_servicio;
     for (const [i, estado] of ['confirmada', 'cancelada', 'completada', 'no_asistio'].entries()) {
@@ -116,6 +120,23 @@ for (const aplicada of [false, true]) {
     }
     exito(ejecutar(nombre));
     assert.deepEqual(await referencias(), codigos, 'reaplicar no sustituye referencias ni UUID');
+    const legacyTrasMigrar = (await db.query('SELECT datos_ficha FROM solicitudes_clinicas WHERE id_solicitud=$1', [legacySolicitud])).rows[0].datos_ficha;
+    assert.equal(legacyTrasMigrar.clinica?.nombre, 'Clínica legacy sintética');
+    assert.equal(legacyTrasMigrar.clinica?.municipio, 'Oaxaca de Juárez');
+    assert.equal(legacyTrasMigrar.clinica?.tipo_institucion, 'publica');
+    assert.equal(legacyTrasMigrar.clinica?.correo_contacto, 'legacy@example.invalid');
+    assert.equal(legacyTrasMigrar.clinica?.telefono, '+529511234568');
+    assert.match(legacyTrasMigrar.clinica?.codigo_referencia ?? '', /^CLN-[23456789ABCDEFGHJKMNPQRSTUVWXYZ]{6}$/);
+    await db.query(`UPDATE clinicas SET correo_acceso='legacy-acceso@example.invalid', password_hash=repeat('x',60) WHERE id_clinica=$1`, [legacy]);
+    const eliminadaLegacy = await eliminarClinica(db, {
+      idClinica: legacy, actor: { rol: 'clinica', id: legacy }, password: 'secreta-sintetica',
+      verificarPassword: async () => true, prepararCarpetaDocumentos: async () => os.tmpdir(),
+    });
+    assert.equal(eliminadaLegacy.status, 200, JSON.stringify(eliminadaLegacy.body));
+    assert.equal((await db.query('SELECT id_clinica FROM solicitudes_clinicas WHERE id_solicitud=$1', [legacySolicitud])).rows[0].id_clinica, null);
+    const detalleLegacy = await consultarSolicitud(db, legacySolicitud);
+    assert.equal(detalleLegacy.status, 200);
+    assert.equal(detalleLegacy.body.solicitud.nombre_clinica, 'Clínica legacy sintética');
   });
 }
 
@@ -171,9 +192,19 @@ test('eliminación 030-031: borra documentos y archivos, conserva historial y bl
     `INSERT INTO migracion_municipios_reporte(id_clinica,municipio_original,municipio_clave,resultado)
      VALUES($1,'Municipio sintético','20067','coincidencia_normalizada') RETURNING id_reporte`, [principal])).rows[0].id_reporte;
 
+  const claveAjena = randomUUID();
+  await db.query('INSERT INTO clinicas_documentos_pendientes_eliminacion(clave_almacenamiento) VALUES($1)', [claveAjena]);
+  await fs.mkdir(path.join(carpeta, claveAjena));
+
   const eliminada = await intentar(principal);
   assert.equal(eliminada.status, 200, JSON.stringify(eliminada.body));
   assert.equal(eliminada.body.advertencia, undefined);
+  assert.deepEqual((await db.query(
+    'SELECT clave_almacenamiento FROM clinicas_documentos_pendientes_eliminacion WHERE clave_almacenamiento=$1', [claveAjena])).rows,
+    [{ clave_almacenamiento: claveAjena }], 'un pendiente ajeno no se atribuye a esta clínica ni se borra');
+  assert.ok((await fs.stat(path.join(carpeta, claveAjena))).isDirectory(), 'el archivo ajeno fallido queda intacto');
+  await fs.rm(path.join(carpeta, claveAjena), { recursive: true });
+  await db.query('DELETE FROM clinicas_documentos_pendientes_eliminacion WHERE clave_almacenamiento=$1', [claveAjena]);
   assert.equal((await db.query('SELECT 1 FROM clinicas WHERE id_clinica=$1', [principal])).rows.length, 0);
   assert.deepEqual((await db.query(
     'SELECT id_documento FROM clinicas_documentos WHERE clave_almacenamiento = ANY($1::uuid[])',

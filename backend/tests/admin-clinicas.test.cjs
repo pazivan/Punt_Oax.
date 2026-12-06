@@ -1,6 +1,11 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const os = require("node:os");
+const path = require("node:path");
+const { randomUUID } = require("node:crypto");
 const { registrarRutasAdminClinicas, resolverSolicitud, cambiarVisibilidad, listarSolicitudes } = require("../adminClinicas");
+const { eliminarClinica } = require("../eliminarClinica");
 
 const autenticarToken = function autenticarToken() {};
 const requerirRol = (roles) => Object.assign(function rol() {}, { roles });
@@ -314,4 +319,50 @@ test("#161: resolverSolicitud usa desactivación lógica limpiando textos obsole
   assert.equal(rechazada.status, 200);
   assert.equal(sqlEjecutados.some((q) => /clinicas_servicios/.test(q.sql)), false);
   assert.equal(sqlEjecutados.some((q) => /UPDATE clinicas/.test(q.sql)), false);
+});
+
+test("eliminarClinica responde 200 acotado cuando el ACK de COMMIT se pierde pero la clínica ya no existe", async (t) => {
+  const carpeta = await fs.mkdtemp(path.join(os.tmpdir(), "puntoax-commit-ack-"));
+  t.after(async () => { await fs.rm(carpeta, { recursive: true, force: true }); });
+  const idClinica = randomUUID();
+  const clave = randomUUID();
+  await fs.writeFile(path.join(carpeta, clave), "sintetico");
+  let pendienteRetirado = false;
+  const client = {
+    async query(sql) {
+      if (sql === "COMMIT") throw new Error("ACK de COMMIT perdido");
+      if (/password_hash FROM clinicas/.test(sql)) return { rows: [{ password_hash: "x".repeat(60) }] };
+      if (/SELECT id_clinica FROM clinicas.*FOR UPDATE/.test(sql)) return { rows: [{ id_clinica: idClinica }] };
+      if (/solicitudes_pendientes/.test(sql)) return { rows: [{ solicitudes_pendientes: false, citas: false, cupos: false }] };
+      if (/FROM clinicas_documentos WHERE/.test(sql)) return { rows: [{ clave_almacenamiento: clave }] };
+      return { rows: [] };
+    },
+    release() {},
+  };
+  const pool = {
+    connect: async () => client,
+    async query(sql) {
+      if (/FROM clinicas_documentos_pendientes_eliminacion WHERE clave_almacenamiento = ANY/.test(sql)) {
+        return { rows: [{ clave_almacenamiento: clave }] };
+      }
+      if (/DELETE FROM clinicas_documentos_pendientes_eliminacion/.test(sql)) {
+        pendienteRetirado = true;
+        return { rows: [] };
+      }
+      if (/SELECT 1 FROM clinicas/.test(sql)) return { rows: [] };
+      return { rows: [] };
+    },
+  };
+  const res = await eliminarClinica(pool, {
+    idClinica,
+    actor: { rol: "clinica", id: idClinica },
+    password: "secreta-sintetica",
+    verificarPassword: async () => true,
+    prepararCarpetaDocumentos: async () => carpeta,
+  });
+  assert.equal(res.status, 200, JSON.stringify(res.body));
+  assert.equal(res.body.advertencia, undefined);
+  assert.match(res.body.mensaje, /eliminó permanentemente/);
+  assert.equal(pendienteRetirado, true);
+  await assert.rejects(fs.stat(path.join(carpeta, clave)), { code: "ENOENT" });
 });
