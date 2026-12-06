@@ -40,6 +40,15 @@ function plantilla(titulo, mensaje, accion) {
   return { subject: `PuntOax · ${titulo}`, textContent: texto,
     htmlContent: marcoCorreo(`<h1 style="margin-top:0">${escapar(titulo)}</h1><p>${escapar(mensaje)}</p><p>${accionHtml}</p><p>Si no solicitaste esto, ignora este correo.</p><p>PuntOax</p>`) };
 }
+function plantillaVerificacionAdministrador(correo, codigo) {
+  const enlace = `${URL_APP.replace(/\/$/, '')}/verificar-correo?rol=administrador&correo=${encodeURIComponent(correo)}`;
+  const mensaje = 'Se creó una cuenta de administración en PuntOax para este correo. Usa este código para verificarla; vence en 10 minutos.';
+  return {
+    subject: 'PuntOax · Verifica tu cuenta de administración',
+    textContent: `${mensaje}\n\nCódigo: ${codigo}\n\nVerificar mi correo: ${enlace}\n\nSi no esperabas esta cuenta, ignora este correo.\nPuntOax`,
+    htmlContent: marcoCorreo(`<h1 style="margin-top:0">Verifica tu cuenta de administración</h1><p>${escapar(mensaje)}</p><p><strong>Código: ${escapar(codigo)}</strong></p><p><a href="${escapar(enlace)}" style="display:inline-block;padding:12px 20px;background:#103328;color:#fff;border-radius:8px;text-decoration:none">Verificar mi correo</a></p><p>Si no esperabas esta cuenta, ignora este correo.</p><p>PuntOax</p>`),
+  };
+}
 const BIENVENIDAS = {
   usuario: {
     subject: '¡Bienvenido a PuntOax!',
@@ -181,7 +190,9 @@ function registrarRutasCorreo(app, { pool, hashearPassword, validarPassword, pro
         ultimo_envio=now()`,
       [datos.rol, cuenta.id, tipo, hash, vigente ? anterior.envios + 1 : 1]);
       const contenido = tipo === 'verificacion'
-        ? plantilla('Verifica tu correo', 'Tu código vence en 10 minutos.', `Código: ${secreto}`)
+        ? datos.rol === 'administrador'
+          ? plantillaVerificacionAdministrador(cuenta.correo, secreto)
+          : plantilla('Verifica tu correo', 'Tu código vence en 10 minutos.', `Código: ${secreto}`)
         : plantilla('Restablece tu contraseña', 'Este enlace vence en 10 minutos.',
           `${URL_APP.replace(/\/$/, '')}/restablecer?rol=${datos.rol}&correo=${encodeURIComponent(cuenta.correo)}&token=${secreto}`);
       await proveedor.enviar(cuenta.correo, contenido);
@@ -267,4 +278,4 @@ function registrarRutasCorreo(app, { pool, hashearPassword, validarPassword, pro
   return { enviarDesafio, proveedor, limiteIp };
 }
 
-module.exports = { registrarRutasCorreo, crearProveedor, plantilla, plantillaBienvenida, permitido };
+module.exports = { registrarRutasCorreo, crearProveedor, plantilla, plantillaVerificacionAdministrador, plantillaBienvenida, permitido };
