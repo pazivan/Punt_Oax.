@@ -5,7 +5,7 @@ const os = require("node:os");
 const path = require("node:path");
 const { randomUUID } = require("node:crypto");
 const { registrarRutasAdminClinicas, resolverSolicitud, cambiarVisibilidad, listarSolicitudes } = require("../adminClinicas");
-const { eliminarClinica } = require("../eliminarClinica");
+const { eliminarClinica, registrarEliminacionClinica } = require("../eliminarClinica");
 
 const autenticarToken = function autenticarToken() {};
 const requerirRol = (roles) => Object.assign(function rol() {}, { roles });
@@ -13,7 +13,7 @@ const requerirRol = (roles) => Object.assign(function rol() {}, { roles });
 function appFalsa() {
   const rutas = {};
   const agregar = (metodo) => (ruta, ...manejadores) => { rutas[`${metodo} ${ruta}`] = manejadores; };
-  return { rutas, get: agregar("GET"), post: agregar("POST"), patch: agregar("PATCH") };
+  return { rutas, get: agregar("GET"), post: agregar("POST"), patch: agregar("PATCH"), delete: agregar("DELETE") };
 }
 
 test("todas las rutas de revisión exigen sesión y rol administrador", () => {
@@ -365,4 +365,69 @@ test("eliminarClinica responde 200 acotado cuando el ACK de COMMIT se pierde per
   assert.match(res.body.mensaje, /eliminó permanentemente/);
   assert.equal(pendienteRetirado, true);
   await assert.rejects(fs.stat(path.join(carpeta, clave)), { code: "ENOENT" });
+});
+
+test("eliminarClinica no responde éxito cuando el COMMIT se pierde y la clínica aún existe", async (t) => {
+  const carpeta = await fs.mkdtemp(path.join(os.tmpdir(), "puntoax-commit-fallo-"));
+  t.after(async () => { await fs.rm(carpeta, { recursive: true, force: true }); });
+  const idClinica = randomUUID();
+  const clave = randomUUID();
+  await fs.writeFile(path.join(carpeta, clave), "sintetico");
+  let pendienteRetirado = false;
+  const client = {
+    async query(sql) {
+      if (sql === "COMMIT") throw new Error("ACK de COMMIT perdido");
+      if (/password_hash FROM clinicas/.test(sql)) return { rows: [{ password_hash: "x".repeat(60) }] };
+      if (/SELECT id_clinica FROM clinicas.*FOR UPDATE/.test(sql)) return { rows: [{ id_clinica: idClinica }] };
+      if (/solicitudes_pendientes/.test(sql)) return { rows: [{ solicitudes_pendientes: false, citas: false, cupos: false }] };
+      if (/FROM clinicas_documentos WHERE/.test(sql)) return { rows: [{ clave_almacenamiento: clave }] };
+      return { rows: [] };
+    },
+    release() {},
+  };
+  const pool = {
+    connect: async () => client,
+    async query(sql) {
+      if (/FROM clinicas_documentos_pendientes_eliminacion WHERE clave_almacenamiento = ANY/.test(sql)) {
+        return { rows: [{ clave_almacenamiento: clave }] };
+      }
+      if (/DELETE FROM clinicas_documentos_pendientes_eliminacion/.test(sql)) {
+        pendienteRetirado = true;
+        return { rows: [] };
+      }
+      if (/SELECT 1 FROM clinicas/.test(sql)) return { rows: [{ uno: 1 }] };
+      return { rows: [] };
+    },
+  };
+  await assert.rejects(eliminarClinica(pool, {
+    idClinica,
+    actor: { rol: "clinica", id: idClinica },
+    password: "secreta-sintetica",
+    verificarPassword: async () => true,
+    prepararCarpetaDocumentos: async () => carpeta,
+  }), /ACK de COMMIT perdido/);
+  assert.equal(pendienteRetirado, false, 'sin clínica eliminada no se retiran los archivos como éxito');
+  assert.ok((await fs.stat(path.join(carpeta, clave))).size > 0);
+});
+
+test("eliminar clínica: rutas registradas exigen sesión y el rol de cada actor", async () => {
+  const app = appFalsa();
+  registrarEliminacionClinica(app, {
+    pool: { query: async () => ({ rows: [] }) },
+    autenticarToken,
+    requerirRol,
+    verificarPassword: async () => true,
+    limiteIp: async () => true,
+    prepararCarpetaDocumentos: async () => "/tmp",
+  });
+  const esperadas = [
+    ["DELETE /api/clinicas/mi-cuenta", ["clinica"]],
+    ["DELETE /api/admin/clinicas/:id", ["administrador"]],
+  ];
+  assert.deepEqual(Object.keys(app.rutas).sort(), esperadas.map(([ruta]) => ruta).sort());
+  for (const [ruta, roles] of esperadas) {
+    const [primero, segundo] = app.rutas[ruta];
+    assert.equal(primero, autenticarToken, `${ruta} debe pedir token`);
+    assert.deepEqual(segundo.roles, roles, `${ruta} debe pedir rol ${roles.join(", ")}`);
+  }
 });

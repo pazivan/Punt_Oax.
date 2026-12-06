@@ -174,8 +174,8 @@ test('eliminación 030-031: borra documentos y archivos, conserva historial y bl
     if (archivo) await fs.writeFile(path.join(carpeta, clave), contenido);
     return { id: fila.id_documento, clave };
   };
-  const intentar = (id) => eliminarClinica(db, {
-    idClinica: id, actor: { rol: 'clinica', id }, password: 'secreta-sintetica',
+  const intentar = (id, { actor = { rol: 'clinica', id }, password = 'secreta-sintetica' } = {}) => eliminarClinica(db, {
+    idClinica: id, actor, password,
     verificarPassword: verificar, prepararCarpetaDocumentos: preparar,
   });
   const servicioDe = async (id) => (await db.query(
@@ -259,6 +259,40 @@ test('eliminación 030-031: borra documentos y archivos, conserva historial y bl
   assert.equal(bloqueoPendiente.status, 409);
   assert.ok(bloqueoPendiente.body.motivos.some((m) => m.includes('pendiente')));
   assert.equal((await db.query('SELECT 1 FROM clinicas WHERE id_clinica=$1', [conPendiente])).rows.length, 1);
+
+  const conClaveMala = await crearClinica('clave-mala');
+  const docClaveMala = await crearDocumento(conClaveMala);
+  const claveMala = await intentar(conClaveMala, { password: 'incorrecta-sintetica' });
+  assert.equal(claveMala.status, 403);
+  assert.equal(claveMala.body.codigo, 'PASSWORD_INCORRECTA');
+  assert.equal((await db.query('SELECT 1 FROM clinicas WHERE id_clinica=$1', [conClaveMala])).rows.length, 1);
+  assert.ok((await fs.stat(path.join(carpeta, docClaveMala.clave))).size > 0, 'una contraseña incorrecta no borra documentos');
+
+  const intrusa = await crearClinica('intrusa');
+  const victima = await crearClinica('victima');
+  const docVictima = await crearDocumento(victima);
+  const ajena = await intentar(victima, { actor: { rol: 'clinica', id: intrusa } });
+  assert.equal(ajena.status, 403);
+  assert.equal((await db.query('SELECT 1 FROM clinicas WHERE id_clinica=$1', [victima])).rows.length, 1);
+  assert.equal((await db.query('SELECT 1 FROM clinicas WHERE id_clinica=$1', [intrusa])).rows.length, 1);
+  assert.ok((await fs.stat(path.join(carpeta, docVictima.clave))).size > 0, 'otra clínica no puede eliminar esta cuenta');
+
+  const administrador = (await db.query(
+    `INSERT INTO administradores(nombre,correo,password_hash) VALUES('Admin eliminación','admin-eliminacion@example.invalid',$1) RETURNING id_administrador`,
+    [hashSintetico])).rows[0].id_administrador;
+  const porAdmin = await crearClinica('por-admin');
+  const docPorAdmin = await crearDocumento(porAdmin);
+  const adminClaveMala = await intentar(porAdmin, { actor: { rol: 'administrador', id: administrador }, password: 'incorrecta-sintetica' });
+  assert.equal(adminClaveMala.status, 403);
+  assert.equal(adminClaveMala.body.codigo, 'PASSWORD_INCORRECTA');
+  assert.equal((await db.query('SELECT 1 FROM clinicas WHERE id_clinica=$1', [porAdmin])).rows.length, 1);
+  const porAdminOk = await intentar(porAdmin, { actor: { rol: 'administrador', id: administrador } });
+  assert.equal(porAdminOk.status, 200, JSON.stringify(porAdminOk.body));
+  assert.equal(porAdminOk.body.advertencia, undefined);
+  assert.equal((await db.query('SELECT 1 FROM clinicas WHERE id_clinica=$1', [porAdmin])).rows.length, 0);
+  assert.equal((await db.query(
+    'SELECT id_documento FROM clinicas_documentos WHERE clave_almacenamiento=$1', [docPorAdmin.clave])).rows.length, 0);
+  await assert.rejects(fs.stat(path.join(carpeta, docPorAdmin.clave)), { code: 'ENOENT' });
 
   const conFallo = await crearClinica('fallo');
   const docFallo = await crearDocumento(conFallo, { archivo: false });

@@ -113,8 +113,6 @@ async function eliminarClinica(pool, { idClinica, actor, password, verificarPass
       } catch (errorComprobacion) {
         console.error('No se pudo comprobar si la clínica se eliminó:', errorComprobacion.message);
       }
-    } else {
-      await procesarArchivosPendientes(pool, prepararCarpetaDocumentos).catch(() => {});
     }
     if (['23503', '40001', '40P01'].includes(error.code)) return { status: 409, body: { error: 'No se puede eliminar la clínica porque tiene datos vinculados o cambió durante la operación. Vuelve a intentarlo o consulta a administración.' } };
     throw error;
