@@ -34,7 +34,7 @@
     "test:asistente:integration": "node --test tests/asistente.integracion.cjs",
     "test:asistente:carga": "node --test tests/asistente-carga.test.cjs",
     "asistente:modelos": "node scripts/verificar-modelos-gemini.js",
-    "lint": "eslint googleAuth.js tests/google-*.cjs agendaClinica.js generadorCupos.js cuposAgenda.js estadosAtencion.js asistente*.js geminiProveedor.js scripts/verificar-modelos-gemini.js tests/asistente*.cjs comparacionFicha.js datosClinica.js enlacesInformacion.js adminClinicas.js notificaciones.js tests/notificaciones*.cjs tests/salida-*.cjs tests/generador-cupos*.cjs tests/estados-*.cjs tests/resumen-*.cjs tests/operaciones-*.cjs tests/fixtures/*.cjs tests/requisitos-*.cjs tests/revision-clinica*.cjs eslint.config.cjs && node --check servidor.js && npm run lint:auditoria",
+    "lint": "eslint googleAuth.js tests/google-*.cjs agendaClinica.js generadorCupos.js cuposAgenda.js estadosAtencion.js asistente*.js geminiProveedor.js scripts/verificar-modelos-gemini.js tests/asistente*.cjs comparacionFicha.js datosClinica.js enlacesInformacion.js adminClinicas.js eliminarClinica.js tests/admin-clinicas.test.cjs tests/identificadores-cortos.test.cjs notificaciones.js tests/notificaciones*.cjs tests/salida-*.cjs tests/generador-cupos*.cjs tests/estados-*.cjs tests/resumen-*.cjs tests/operaciones-*.cjs tests/fixtures/*.cjs tests/requisitos-*.cjs tests/revision-clinica*.cjs eslint.config.cjs && node --check servidor.js && npm run lint:auditoria",
     "import:filtracion": "node scripts/importar-filtracion.js --archivo data/filtracion.csv",
     "import:ile": "node scripts/importar-filtracion.js --archivo data/aborto-coordenadas.csv --catalogo-ile",
     "migrate": "node scripts/migrador.js up",

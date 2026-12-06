@@ -5,7 +5,7 @@ module.exports = [{
   // Autenticación, agenda y política de revisión de clínicas.
   files: ['googleAuth.js', 'tests/google-*.cjs', 'agendaClinica.js', 'generadorCupos.js', 'cuposAgenda.js', 'estadosAtencion.js', 'tests/estados-*.cjs',
     'asistente*.js', 'geminiProveedor.js', 'scripts/verificar-modelos-gemini.js', 'tests/asistente*.cjs',
-    'comparacionFicha.js', 'datosClinica.js', 'enlacesInformacion.js', 'adminClinicas.js', 'notificaciones.js', 'tests/notificaciones*.cjs', 'tests/salida-*.cjs',
+    'comparacionFicha.js', 'datosClinica.js', 'enlacesInformacion.js', 'adminClinicas.js', 'eliminarClinica.js', 'tests/admin-clinicas.test.cjs', 'tests/identificadores-cortos.test.cjs', 'notificaciones.js', 'tests/notificaciones*.cjs', 'tests/salida-*.cjs',
     'tests/generador-cupos*.cjs', 'tests/resumen-*.cjs', 'tests/operaciones-*.cjs', 'tests/fixtures/*.cjs', 'tests/requisitos-*.cjs', 'tests/revision-clinica*.cjs', 'eslint.config.cjs',
     'citas.js', 'horarios.js', 'citasClinica.js', 'cancelacionesClinica.js', 'cercaniaPostgis.js', 'adminSupervision.js',
     'validacionesCitas.js', 'servidor.js', 'presupuestoAgenda.js', 'scripts/migrador.js', 'scripts/deshabilitar-cupos-nocturnos.js',

@@ -27,7 +27,7 @@ erDiagram
     usuarios ||--o{ citas : "agenda"
     clinicas ||--o{ clinicas_servicios : "ofrece"
     clinicas ||--o{ horarios_atencion : "establece"
-    clinicas ||--o{ solicitudes_clinicas : "postula"
+    clinicas |o--o{ solicitudes_clinicas : "postula"
     servicios ||--o{ clinicas_servicios : "esta_disponible_en"
     clinicas_servicios ||--o{ espacios_disponibles : "genera_turnos"
     espacios_disponibles ||--o| citas : "es_reservado_en"
@@ -116,7 +116,7 @@ erDiagram
 
     solicitudes_clinicas {
         uuid id_solicitud PK "gen_random_uuid()"
-        uuid id_clinica FK "clinicas.id_clinica"
+        uuid id_clinica FK "clinicas.id_clinica; NULL tras eliminar la clínica"
         varchar estado "pendiente / aprobada / rechazada"
         timestamptz fecha_solicitud "DEFAULT now()"
         text observaciones

@@ -32,6 +32,10 @@ Una clínica puede crear su cuenta y completar los datos de su establecimiento, 
 
 El área de administración puede revisar la solicitud, aprobarla o rechazarla con observaciones. La aprobación permite que la ficha del centro aparezca en el catálogo. Los cambios posteriores en la información institucional también pueden requerir una nueva revisión.
 
+### Eliminación de clínicas
+
+La clínica puede eliminar permanentemente su cuenta, y un administrador puede eliminar una clínica; en ambos casos se exige la contraseña actual de quien inicia la operación. La eliminación se bloquea si la clínica tiene citas o historial de citas, cupos futuros habilitados o una solicitud pendiente de revisión. Al completarse se eliminan la cuenta y los documentos —si un archivo privado no puede retirarse, se avisa y queda registrado para reintentarlo—, mientras que las solicitudes y los registros de auditoría se conservan como historial. Si la elimina la propia clínica, su sesión se cierra.
+
 ### Información y asistencia
 
 PuntOax incluye contenido de orientación general y un asistente de consulta dentro de la plataforma. Estas herramientas ayudan a encontrar información y a navegar por las funciones del sitio; no sustituyen la atención de profesionales de la salud.
