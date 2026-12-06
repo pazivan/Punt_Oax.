@@ -1,9 +1,9 @@
 /**
  * Validaciones compartidas del registro y del contacto de las cuentas.
  *
- * Se aplican al crear cuentas nuevas (usuario y clínica) y a los campos de
- * contacto que se editan después. El inicio de sesión NO cambia: las cuentas
- * que ya existen siguen entrando con la contraseña que registraron.
+ * Se aplican al crear cuentas nuevas (usuario, clínica y administración) y a
+ * los campos de contacto que se editan después. El inicio de sesión NO cambia:
+ * las cuentas que ya existen siguen entrando con la contraseña que registraron.
  *
  * Reglas:
  *  - Contraseña: mínimo 8 caracteres, máximo 72 bytes (límite de bcrypt),
