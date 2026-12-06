@@ -1,4 +1,5 @@
 const { registrarAccionAdmin } = require('./auditoriaAdmin');
+const { permitido, plantillaResolucionClinica } = require('./correo');
 /**
  * Revisión de clínicas por el administrador (Sprint 7 · Kelly · issue #66)
  * Control de acceso y restricción de acciones por rol (Sprint 7 · Jonathan · issue #69 · Punto 4.7.4)
@@ -650,7 +651,40 @@ async function consultarClinica(db, idClinica) {
 // ------------------------------------------------------------------
 // Registro de rutas en Express
 // ------------------------------------------------------------------
-function registrarRutasAdminClinicas(app, { pool, autenticarToken, requerirRol, prepararCarpetaDocumentos }) {
+async function notificarResolucion(pool, resultado, proveedor) {
+  // resolverSolicitud ya confirmó la transacción. Nunca revertir el dictamen por el correo.
+  if (resultado.status !== 200) return resultado;
+  let enviado = false;
+  try {
+    if (proveedor?.listo()) {
+      const { rows } = await pool.query(
+        `SELECT c.nombre, c.correo_acceso, c.correo_verificado_en, c.estado_publicacion,
+                sc.tipo_solicitud, sc.datos_ficha->>'tipo_solicitud' AS tipo_snapshot
+         FROM solicitudes_clinicas sc
+         JOIN clinicas c ON c.id_clinica=sc.id_clinica
+         WHERE sc.id_solicitud=$1 AND sc.estado=$2`,
+        [resultado.body.solicitud.id_solicitud, resultado.body.solicitud.estado]
+      );
+      const cuenta = rows[0];
+      if (cuenta?.correo_verificado_en && permitido(cuenta.correo_acceso)) {
+        await proveedor.enviar(cuenta.correo_acceso, plantillaResolucionClinica({
+          solicitud: resultado.body.solicitud, clinica: cuenta,
+          tipoSolicitud: cuenta.tipo_snapshot || cuenta.tipo_solicitud,
+        }));
+        enviado = true;
+      }
+    }
+  } catch {
+    // Los errores del proveedor pueden contener credenciales; no imprimirlos.
+  }
+  resultado.body.notificacion_correo = enviado ? 'enviado' : 'no_enviado';
+  resultado.body.mensaje += enviado
+    ? ' Se envió el aviso al correo de acceso de la clínica.'
+    : ' La resolución quedó guardada, pero no se pudo enviar el correo. La clínica puede consultar el resultado en Mis solicitudes y en la campanita.';
+  return resultado;
+}
+
+function registrarRutasAdminClinicas(app, { pool, autenticarToken, requerirRol, prepararCarpetaDocumentos, proveedorCorreo }) {
   const soloAdmin = [autenticarToken, requerirRol(["administrador"])];
   const manejar = (etiqueta, accion) => async (req, res) => {
     try {
@@ -710,7 +744,10 @@ function registrarRutasAdminClinicas(app, { pool, autenticarToken, requerirRol, 
     manejar("consultar la solicitud", (req) => consultarSolicitud(pool, req.params.id)));
 
   app.patch("/api/admin/solicitudes/:id", ...soloAdmin,
-    manejar("resolver la solicitud", (req) => resolverSolicitud(pool, req.params.id, req.body, req.usuario?.id)));
+    manejar("resolver la solicitud", async (req) => {
+      const resultado = await resolverSolicitud(pool, req.params.id, req.body, req.usuario?.id);
+      return notificarResolucion(pool, resultado, proveedorCorreo);
+    }));
 
   app.patch("/api/admin/clinicas/:id/visibilidad", ...soloAdmin,
     manejar("cambiar la visibilidad de la clínica", (req) => cambiarVisibilidad(pool, req.params.id, req.body, req.usuario?.id)));

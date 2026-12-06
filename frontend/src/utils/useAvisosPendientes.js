@@ -4,7 +4,7 @@ import { lotesAvisos } from './avisosNotificaciones.js'
 
 export default function useAvisosPendientes(sesion) {
   const identidad = `${sesion?.tipo}:${sesion?.cuenta?.id}:${sesion?.token}`
-  const habilitado = ['usuario', 'clinica'].includes(sesion?.tipo)
+  const habilitado = ['usuario', 'clinica', 'administrador'].includes(sesion?.tipo)
   const [estado, setEstado] = useState(null)
   const control = useRef(null)
 

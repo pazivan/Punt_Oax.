@@ -1,12 +1,14 @@
 import { filtrarCitas } from './citasClinica.js'
 
 // Solo referencias de los registros realmente cargados y renderizados en el panel.
-export function avisosMostrados({ citas = [], solicitudes = [] }, ahora = Date.now()) {
+export function avisosMostrados({ citas = [], solicitudes = [], solicitudesAdministracion = [] }, ahora = Date.now()) {
   return [
     ...citas.filter(c => c.estado === 'cancelada' && c.aviso_cancelacion_en)
       .map(c => ({ tipo: 'cancelacion', id: c.id_cita, version: c.aviso_cancelacion_version })),
     ...filtrarCitas(citas, 'proximas', ahora)
       .map(c => ({ tipo: 'recordatorio', id: c.id_cita, version: c.recordatorio_version })),
+    ...solicitudesAdministracion.filter(s => s.estado === 'pendiente')
+      .map(s => ({ tipo: 'solicitud', id: s.id_solicitud, version: s.aviso_version })),
     ...solicitudes.filter(s => ['aprobada', 'rechazada'].includes(s.estado))
       .map(s => ({ tipo: 'resolucion', id: s.id_solicitud, version: s.resolucion_version })),
   ].filter(a => a.id && a.version)

@@ -2036,11 +2036,11 @@ app.get(
 );
 
    // Rutas de citas (Sprint 6 · issue #56). Ver backend/citas.js
-    registrarRutasCitas(app, { pool, autenticarToken, requerirRol });
+    registrarRutasCitas(app, { pool, autenticarToken, requerirRol, proveedorCorreo });
 registrarRutasNotificaciones(app, { pool, autenticarToken, requerirRol });
    
    // Revisión de clínicas por el administrador (Sprint 7 · issue #66). Ver backend/adminClinicas.js
-registrarRutasAdminClinicas(app, { pool, autenticarToken, requerirRol, prepararCarpetaDocumentos });
+registrarRutasAdminClinicas(app, { pool, autenticarToken, requerirRol, prepararCarpetaDocumentos, proveedorCorreo });
 
 // Listado de usuarios registrados para el administrador (solo lectura).
 registrarRutasAdminUsuarios(app, { pool, autenticarToken, requerirRol });

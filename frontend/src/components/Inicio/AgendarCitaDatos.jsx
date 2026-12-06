@@ -919,6 +919,8 @@ export default function AgendarCitaDatos({
                         )}
                       </div>
 
+                      <p className="agendar-aviso-disponibilidad" role="note">Aquí aparecen clínicas aprobadas con al menos un cupo futuro disponible. Después podrás elegir entre sus servicios y fechas con disponibilidad. Si no encuentras una clínica, consulta su ficha en el mapa: tener un horario registrado no significa que haya publicado cupos.</p>
+
                       {/* Fila 1: Nombre(s) * y Apellidos * */}
                       <div className="agendar-form-row">
                         <div className="agendar-field-group">

@@ -388,7 +388,6 @@ export default function MapaCentros({
       <main className="mapa-main">
         <div className="mapa-background-wrap">
           <div className="mapa-container">
-            <p role="note">Catálogo en pruebas: las clínicas mostradas pueden ser ejemplos; confirma sus datos antes de acudir.</p>
             {/* Encabezado (width: 1184px, height: 116px) */}
             <section className="mapa-heading-block" aria-labelledby="mapa-heading-title">
               <span className="mapa-eyebrow-text">DIRECTORIO DE ATENCIÓN</span>

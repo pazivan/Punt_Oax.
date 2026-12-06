@@ -6269,3 +6269,10 @@ html {
 .selector-municipio .mapa-dropdown-popover { max-width: 100%; min-width: 0; z-index: 1250; }
 .selector-municipio .mapa-dropdown-menu { max-height: min(280px, 42vh); }
 .selector-municipio .mapa-dropdown-search-input { min-height: 38px; font-size: 14px; }
+
+/* Los enlaces de cancelación conservan la paleta también después de visitarlos. */
+.notif-enlace-disponibilidad,
+.notif-enlace-disponibilidad:visited { color: #103328; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.notif-enlace-disponibilidad:hover { color: #25614C; }
+.notif-enlace-disponibilidad:focus-visible { outline: 2px solid #103328; outline-offset: 3px; border-radius: 3px; }
+.agendar-aviso-disponibilidad { margin: 0 0 22px; padding: 14px 16px; border: 1px solid #D6E6E0; border-radius: 10px; background: #F0F7F3; color: #30584B; font-size: 13px; line-height: 1.7; }

@@ -1,0 +1,1 @@
+DROP TABLE avisos_administracion_vistos;

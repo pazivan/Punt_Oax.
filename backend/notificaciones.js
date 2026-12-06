@@ -5,6 +5,14 @@ const versionAvisoSql = campo =>
   `to_char(${campo} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 
 async function contarPendientes(db, id, rol) {
+  if (rol === 'administrador') {
+    const { rows: [fila] } = await db.query(`SELECT count(*)::int AS pendientes
+      FROM solicitudes_clinicas sc JOIN clinicas c ON c.id_clinica=sc.id_clinica
+      WHERE sc.estado='pendiente' AND NOT EXISTS (
+        SELECT 1 FROM avisos_administracion_vistos v WHERE v.administrador_id=$1
+          AND v.id_solicitud=sc.id_solicitud AND v.visto_para=sc.fecha_solicitud)`, [id]);
+    return fila.pendientes;
+  }
   if (rol === 'usuario') {
     const { rows: [fila] } = await db.query(`SELECT count(*)::int AS pendientes FROM citas ci
       JOIN espacios_disponibles ed ON ed.id_espacio=ci.id_espacio
@@ -27,7 +35,7 @@ function validarAvisos(avisos, rol) {
     if (!aviso || !esUuid(aviso.id) || typeof aviso.version !== 'string' ||
         !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(aviso.version) ||
         !Number.isFinite(Date.parse(aviso.version))) return 400;
-    if (!(rol === 'usuario' ? ['recordatorio', 'cancelacion'] : ['resolucion']).includes(aviso.tipo)) return 403;
+    if (!({ usuario: ['recordatorio', 'cancelacion'], clinica: ['resolucion'], administrador: ['solicitud'] }[rol] || []).includes(aviso.tipo)) return 403;
   }
   return null;
 }
@@ -42,7 +50,14 @@ async function reconocerAvisos(pool, id, rol, avisos) {
     const unicos = [...new Map(avisos.map(a => [`${a.tipo}:${a.id}`, a])).values()]
       .sort((a, b) => `${a.tipo}:${a.id}`.localeCompare(`${b.tipo}:${b.id}`));
     for (const a of unicos) {
-      if (a.tipo === 'recordatorio') {
+      if (a.tipo === 'solicitud') {
+        await db.query(`INSERT INTO avisos_administracion_vistos(administrador_id,id_solicitud,visto_para)
+          SELECT $2,sc.id_solicitud,sc.fecha_solicitud FROM solicitudes_clinicas sc
+          JOIN clinicas c ON c.id_clinica=sc.id_clinica
+          WHERE sc.id_solicitud=$1 AND sc.estado='pendiente' AND ${versionAvisoSql('sc.fecha_solicitud')}=$3
+          ON CONFLICT(administrador_id,id_solicitud) DO UPDATE SET visto_para=EXCLUDED.visto_para`,
+        [a.id, id, a.version]);
+      } else if (a.tipo === 'recordatorio') {
         await db.query(`UPDATE citas ci SET recordatorio_visto_para=ed.fecha_hora_inicio
           FROM espacios_disponibles ed WHERE ci.id_espacio=ed.id_espacio AND ci.id_cita=$1
           AND ci.id_usuario=$2 AND ci.estado='confirmada' AND ed.fecha_hora_inicio >= clock_timestamp()
@@ -71,7 +86,7 @@ async function reconocerAvisos(pool, id, rol, avisos) {
 }
 
 function registrarRutasNotificaciones(app, { pool, autenticarToken, requerirRol }) {
-  const permisos = [autenticarToken, requerirRol(['usuario', 'clinica'])];
+  const permisos = [autenticarToken, requerirRol(['usuario', 'clinica', 'administrador'])];
   const manejar = accion => async (req, res) => {
     res.set('Cache-Control', 'no-store');
     try {
@@ -82,6 +97,19 @@ function registrarRutasNotificaciones(app, { pool, autenticarToken, requerirRol 
       return res.status(500).json({ error: 'No se pudo actualizar el estado de los avisos.' });
     }
   };
+  app.get('/api/notificaciones/solicitudes', autenticarToken, requerirRol(['administrador']), manejar(async req => {
+    const { rows } = await pool.query(`SELECT sc.id_solicitud,sc.codigo_referencia,sc.estado,
+      COALESCE(sc.datos_ficha->>'tipo_solicitud',sc.tipo_solicitud,'postulacion') AS tipo_solicitud,
+      sc.fecha_solicitud,c.nombre AS nombre_clinica,
+      ${versionAvisoSql('sc.fecha_solicitud')} AS aviso_version,
+      (v.visto_para IS NOT DISTINCT FROM sc.fecha_solicitud) AS visto
+      FROM solicitudes_clinicas sc JOIN clinicas c ON c.id_clinica=sc.id_clinica
+      LEFT JOIN avisos_administracion_vistos v ON v.id_solicitud=sc.id_solicitud AND v.administrador_id=$1
+      WHERE sc.estado='pendiente'
+      ORDER BY (v.visto_para IS NOT DISTINCT FROM sc.fecha_solicitud),sc.fecha_solicitud DESC,sc.id_solicitud DESC
+      LIMIT 30`, [req.usuario.id]);
+    return { status: 200, body: { solicitudes: rows } };
+  }));
   app.get('/api/notificaciones/pendientes', ...permisos, manejar(async req => ({
     status: 200, body: { pendientes: await contarPendientes(pool, req.usuario.id, req.usuario.rol) },
   })));

@@ -569,6 +569,10 @@ export function consultarMisSolicitudesClinica({ segundoPlano = false } = {}) {
   return enviarConSesion('/api/clinicas/mi-ficha/solicitudes', { segundoPlano })
 }
 
+export function consultarSolicitudesAvisosAdmin() {
+  return enviarConSesion('/api/notificaciones/solicitudes', { segundoPlano: true, cache: 'no-store' })
+}
+
 export function consultarAvisosPendientes() {
   return enviarConSesion('/api/notificaciones/pendientes', { segundoPlano: true, cache: 'no-store' })
 }

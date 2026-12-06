@@ -92,6 +92,63 @@ function plantillaBienvenida(rol) {
       '<p><strong>Equipo PuntOax</strong></p>'),
   };
 }
+function plantillaResolucionClinica({ solicitud, clinica, tipoSolicitud }) {
+  if (!['aprobada', 'rechazada'].includes(solicitud?.estado)) throw new Error('Resolución no válida');
+  const aprobada = solicitud.estado === 'aprobada';
+  const actualizacion = ['actualizacion_informacion', 'actualizacion_ubicacion'].includes(tipoSolicitud);
+  const categoria = actualizacion ? 'Solicitud de actualización' : 'Postulación de clínica';
+  const titulo = `${categoria} ${aprobada ? 'aprobada' : 'rechazada'}`;
+  const suspendida = clinica.estado_publicacion === 'suspendida';
+  let mensaje;
+  if (actualizacion) {
+    mensaje = aprobada
+      ? `Los cambios de tu solicitud de actualización fueron aprobados.${suspendida ? ' Tu clínica permanece suspendida y no aparece en el directorio.' : ' La información aprobada ya está disponible en tu panel de clínica.'}`
+      : 'Tu solicitud de actualización fue rechazada. La información anterior de tu clínica se conserva. Revisa las observaciones para corregir y enviar una nueva solicitud.';
+  } else {
+    mensaje = aprobada
+      ? (suspendida ? 'Tu postulación fue aprobada. Tu clínica permanece suspendida y no aparece en el directorio de PuntOax.' : 'Tu postulación fue aprobada. Ya puedes entrar al panel de clínica y tu centro aparece en el directorio de PuntOax.')
+      : 'Tu postulación fue rechazada. Tu ficha está desbloqueada para que revises las observaciones, corrijas los datos y vuelvas a enviarla. No hay límite de reintentos.';
+  }
+  const enlace = new URL(clinica.estado_publicacion === 'aprobada' ? '/panel-clinica' : '/mi-clinica', URL_APP);
+  if (enlace.protocol !== 'https:' || enlace.username || enlace.password) throw new Error('Dirección de la aplicación no válida');
+  enlace.searchParams.set('vista', 'solicitudes');
+  enlace.searchParams.set('solicitud', solicitud.id_solicitud);
+  const referencia = solicitud.codigo_referencia || solicitud.id_solicitud;
+  const nombre = clinica.nombre || 'Tu clínica';
+  const observaciones = solicitud.observaciones || 'La revisión se resolvió sin observaciones adicionales.';
+  return {
+    subject: `PuntOax · ${titulo}`,
+    textContent: `${titulo}\n\n${nombre}\nReferencia: ${referencia}\n\n${mensaje}\n\nObservaciones del administrador:\n${observaciones}\n\nVer mi solicitud: ${enlace.href}\n\nInicia sesión con tu cuenta de clínica para consultar el detalle.\nEquipo PuntOax`,
+    htmlContent: marcoCorreo(`<h1 style="font-size:24px;margin-top:0;overflow-wrap:anywhere">${escapar(titulo)}</h1>` +
+      `<p style="overflow-wrap:anywhere"><strong>${escapar(nombre)}</strong><br>Referencia: ${escapar(referencia)}</p><p>${escapar(mensaje)}</p>` +
+      `<div style="padding:16px;background:#f3f7f4;border-radius:8px;margin:24px 0"><strong>Observaciones del administrador</strong><p style="white-space:pre-line;overflow-wrap:anywhere;margin-bottom:0">${escapar(observaciones)}</p></div>` +
+      `<p><a href="${escapar(enlace.href)}" style="display:inline-block;padding:12px 20px;background:#103328;color:#fff;border-radius:8px;text-decoration:none">Ver mi solicitud</a></p>` +
+      '<p>Inicia sesión con tu cuenta de clínica para consultar el detalle.</p><p><strong>Equipo PuntOax</strong></p>'),
+  };
+}
+
+function plantillaNuevaCitaClinica({ cita, clinica }) {
+  const fecha = new Date(cita.fecha_hora_inicio);
+  if (Number.isNaN(fecha.getTime())) throw new Error('Fecha de cita no válida');
+  const horario = new Intl.DateTimeFormat('es-MX', {
+    dateStyle: 'full', timeStyle: 'short', timeZone: 'America/Mexico_City',
+  }).format(fecha);
+  const enlace = new URL('/mi-clinica/citas', URL_APP);
+  if (enlace.protocol !== 'https:' || enlace.username || enlace.password) throw new Error('Dirección de la aplicación no válida');
+  const referencia = cita.codigo_referencia || cita.id_cita;
+  const nombre = clinica.nombre || 'Tu clínica';
+  const mensaje = 'Un paciente confirmó una nueva cita en tu clínica. Entra a tu panel para consultar los datos de la reserva.';
+  return {
+    subject: 'PuntOax · Nueva cita confirmada',
+    textContent: `Nueva cita confirmada\n\n${nombre}\n\n${mensaje}\n\nReferencia: ${referencia}\nFecha y hora: ${horario} (hora de Oaxaca)\n\nVer mis citas: ${enlace.href}\n\nInicia sesión con tu cuenta de clínica. El panel muestra el estado actual de cada cita.\nEquipo PuntOax`,
+    htmlContent: marcoCorreo('<h1 style="font-size:24px;margin-top:0">Nueva cita confirmada</h1>' +
+      `<p style="overflow-wrap:anywhere"><strong>${escapar(nombre)}</strong></p><p>${escapar(mensaje)}</p>` +
+      `<div style="padding:16px;background:#f3f7f4;border-radius:8px;margin:24px 0;overflow-wrap:anywhere"><p style="margin-top:0"><strong>Referencia:</strong> ${escapar(referencia)}</p><p style="margin-bottom:0"><strong>Fecha y hora:</strong> ${escapar(horario)} (hora de Oaxaca)</p></div>` +
+      `<p><a href="${escapar(enlace.href)}" style="display:inline-block;padding:12px 20px;background:#103328;color:#fff;border-radius:8px;text-decoration:none">Ver mis citas</a></p>` +
+      '<p>Inicia sesión con tu cuenta de clínica. El panel muestra el estado actual de cada cita.</p><p><strong>Equipo PuntOax</strong></p>'),
+  };
+}
+
 function crearProveedor() {
   // Solo se permite el simulador en una base de pruebas local explícita.
   if (process.env.PUNTOAX_MAIL_PROVIDER === 'mock' &&
@@ -278,4 +335,4 @@ function registrarRutasCorreo(app, { pool, hashearPassword, validarPassword, pro
   return { enviarDesafio, proveedor, limiteIp };
 }
 
-module.exports = { registrarRutasCorreo, crearProveedor, plantilla, plantillaVerificacionAdministrador, plantillaBienvenida, permitido };
+module.exports = { registrarRutasCorreo, crearProveedor, plantilla, plantillaVerificacionAdministrador, plantillaBienvenida, plantillaResolucionClinica, plantillaNuevaCitaClinica, permitido };

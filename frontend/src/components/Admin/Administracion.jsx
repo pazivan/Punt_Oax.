@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useCallback, useEffect, useRef, useState } from 'react'
 import SelectorMunicipio from '../Clinica/SelectorMunicipio.jsx'
 import CampoTelefono from '../CampoTelefono.jsx'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
@@ -18,6 +18,7 @@ import {
   consultarEdicionAdmin, crearClinicaAdmin, actualizarClinicaAdmin,
 } from '../../api/admin.js'
 import Paginacion from './Paginacion.jsx'
+import CampanaNotificaciones from '../Inicio/CampanaNotificaciones.jsx'
 import EliminarClinica from '../Cuenta/EliminarClinica.jsx'
 import { AccesoCuentaAdmin, FormularioUsuarioAdmin } from './GestionCuentaAdmin.jsx'
 import MapaCentros from '../Inicio/MapaCentros.jsx'
@@ -232,10 +233,13 @@ function PerfilAdmin({ sesion, onSalir }) {
           <Link className="admin-btn admin-btn--primario" to="/admin">Ir al resumen general <ArrowRight size={16} /></Link></>}
     </section></div></>
 }
+const SesionAdministracion = createContext(null)
+
 function Encabezado({ titulo, descripcion, onSalir, acciones }) {
+  const sesion = useContext(SesionAdministracion)
   return <header className="admin-header">
     <div><div className="admin-header-marca">ADMINISTRACIÓN / PUNTOAX</div><h1>{titulo}</h1><p>{descripcion}</p></div>
-    <div className="admin-header-acciones">{acciones}<button onClick={onSalir} type="button" className="admin-salir-movil" aria-label="Cerrar sesión" title="Cerrar sesión"><LogOut size={19} /></button><span className="admin-avatar" aria-hidden="true"><ShieldCheck size={19} /></span></div>
+    <div className="admin-header-acciones">{sesion && <CampanaNotificaciones sesion={sesion} />}{acciones}<button onClick={onSalir} type="button" className="admin-salir-movil" aria-label="Cerrar sesión" title="Cerrar sesión"><LogOut size={19} /></button><span className="admin-avatar" aria-hidden="true"><ShieldCheck size={19} /></span></div>
   </header>
 }
 function Resumen({ resumenGeneral, resumenSolicitudes }) {
@@ -349,7 +353,7 @@ function ListaSolicitudes({ onSalir }) {
 
   return <>
     <Encabezado titulo={seccion.titulo} descripcion={seccion.descripcion} onSalir={onSalir}
-      acciones={<><Link className="admin-btn admin-btn--primario" to="/admin/usuarios/nuevo"><Plus size={17} />Crear usuario</Link><button type="button" className="admin-btn admin-btn--outline" onClick={recargar} disabled={cargando}><RefreshCw size={17} />Actualizar</button></>} />
+      acciones={<button type="button" className="admin-btn admin-btn--outline" onClick={recargar} disabled={cargando}><RefreshCw size={17} />Actualizar</button>} />
     <div className="admin-cuerpo">
       {esResumen && <div className="admin-bienvenida"><div><span className="admin-eyebrow">GESTIÓN DE CLÍNICAS</span><h2>Solicitudes de incorporación</h2><p>{seccion.introduccion}</p></div><span className="admin-bienvenida-icon"><Building2 size={38} /></span></div>}
       {error && <ErrorCarga error={error} reintentar={recargar} recurso="las solicitudes" />}
@@ -454,7 +458,7 @@ function ListaUsuarios({ onSalir }) {
 
   return <>
     <Encabezado titulo="Usuarios registrados" descripcion="Consulta las cuentas de paciente creadas en PuntOax." onSalir={onSalir}
-      acciones={<button type="button" className="admin-btn admin-btn--outline" onClick={recargar} disabled={cargando}><RefreshCw size={17} />Actualizar</button>} />
+      acciones={<><Link className="admin-btn admin-btn--primario" to="/admin/usuarios/nuevo"><Plus size={17} />Crear usuario</Link><button type="button" className="admin-btn admin-btn--outline" onClick={recargar} disabled={cargando}><RefreshCw size={17} />Actualizar</button></>} />
     <div className="admin-cuerpo">
       {aviso && <div className="admin-aviso admin-aviso--exito" role="status"><CheckCircle2 size={19} /><p>{aviso}</p><button type="button" className="admin-cerrar" aria-label="Cerrar aviso" onClick={() => setAviso('')}><X size={17} /></button></div>}
       <div className="admin-bienvenida">
@@ -2066,7 +2070,7 @@ export default function Administracion({
   vistaAdmin = null,
 }) {
   const enDetalle = Boolean(idSolicitud || idClinica || idUsuario || ['nueva-clinica', 'nuevo-usuario'].includes(vistaAdmin))
-  return <div className="admin-app"><Lateral perfil={sesion} onSalir={onSalir} detalle={enDetalle} />
+  return <SesionAdministracion.Provider value={sesion}><div className="admin-app"><Lateral perfil={sesion} onSalir={onSalir} detalle={enDetalle} />
     <div className="admin-contenedor"><main className="admin-main">
       {vistaAdmin === 'perfil' ? <PerfilAdmin key={sesion?.token} sesion={sesion} onSalir={onSalir} />
         : ['nuevo-usuario', 'editar-usuario'].includes(vistaAdmin) ? <><Encabezado titulo={idUsuario ? 'Editar usuario' : 'Crear usuario'} descripcion="Administra los datos de contacto de la cuenta." onSalir={onSalir} /><FormularioUsuarioAdmin key={idUsuario || 'nuevo'} idUsuario={idUsuario} /></>
@@ -2083,5 +2087,5 @@ export default function Administracion({
         : idSolicitud ? <DetalleSolicitud key={idSolicitud} idSolicitud={idSolicitud} onSalir={onSalir} />
         : <ListaSolicitudes onSalir={onSalir} />}
     </main><footer className="admin-footer">© 2026 PuntOax · Panel de administración · Oaxaca</footer></div>
-  </div>
+  </div></SesionAdministracion.Provider>
 }

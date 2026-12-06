@@ -36,6 +36,7 @@ const {
 } = require("../frontend/src/utils/referencias.mjs");
 const { versionAvisoSql } = require("./notificaciones");
 const { sumarDias } = require("./generadorCupos");
+const { permitido, plantillaNuevaCitaClinica } = require("./correo");
 
 const ESTADOS = Array.from(ESTADOS_VALIDOS);
 const ESTADOS_CLINICA = Array.from(ESTADOS_PERMITIDOS_CLINICA);
@@ -532,7 +533,36 @@ async function consultarHistorialAtencion(pool, idClinica, idCita) {
 // ------------------------------------------------------------------
 // Registro de rutas en Express
 // ------------------------------------------------------------------
-function registrarRutasCitas(app, { pool, autenticarToken, requerirRol }) {
+async function notificarNuevaCita(pool, resultado, proveedor) {
+  // Solo el 201 corresponde a una reserva nueva ya confirmada en la base.
+  // Recuperar una operación repetida devuelve 200 y no debe reenviar el aviso.
+  if (resultado.status !== 201) return resultado;
+  let enviado = false;
+  try {
+    if (proveedor?.listo()) {
+      const { rows: [datos] } = await pool.query(
+        `SELECT ci.id_cita, ci.codigo_referencia, ed.fecha_hora_inicio,
+                cl.nombre, cl.correo_acceso, cl.correo_verificado_en
+         FROM citas ci
+         JOIN espacios_disponibles ed ON ed.id_espacio=ci.id_espacio
+         JOIN clinicas_servicios cs ON cs.id_clinica_servicio=ed.id_clinica_servicio
+         JOIN clinicas cl ON cl.id_clinica=cs.id_clinica
+         WHERE ci.id_cita=$1 AND cl.id_clinica=$2 AND ci.estado='confirmada'`,
+        [resultado.body.cita.id_cita, resultado.body.cita.id_clinica]
+      );
+      if (datos?.correo_verificado_en && permitido(datos.correo_acceso)) {
+        await proveedor.enviar(datos.correo_acceso, plantillaNuevaCitaClinica({ cita: datos, clinica: datos }));
+        enviado = true;
+      }
+    }
+  } catch {
+    // La reserva se conserva aunque falle el correo. No imprimir datos del proveedor.
+  }
+  resultado.body.notificacion_clinica = enviado ? 'enviada' : 'no_enviada';
+  return resultado;
+}
+
+function registrarRutasCitas(app, { pool, autenticarToken, requerirRol, proveedorCorreo }) {
   const manejar = (etiqueta, accion) => async (req, res) => {
     try {
       const { status, body } = await accion(req);
@@ -555,7 +585,10 @@ function registrarRutasCitas(app, { pool, autenticarToken, requerirRol }) {
       })));
 
   app.post("/api/citas", ...soloUsuario,
-    manejar("registrar la cita", (req) => solicitarCita(pool, req.usuario.id, req.body)));
+    manejar("registrar la cita", async (req) => {
+      const resultado = await solicitarCita(pool, req.usuario.id, req.body);
+      return notificarNuevaCita(pool, resultado, proveedorCorreo);
+    }));
 
   app.get("/api/citas", ...soloUsuario,
     manejar("consultar tus citas", (req) =>
