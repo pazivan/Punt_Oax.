@@ -1882,6 +1882,20 @@ app.get("/api/auth/perfil", autenticarToken, (req, res) => {
   });
 });
 
+app.get("/api/auth/perfil-administrador", autenticarToken, requerirRol(["administrador"]), async (req, res) => {
+  try {
+    const { rows } = await pool.query(
+      "SELECT id_administrador AS id, nombre, correo FROM administradores WHERE id_administrador = $1",
+      [req.usuario.id]
+    );
+    if (!rows[0]) return res.status(404).json({ error: "Cuenta no encontrada." });
+    return res.json({ administrador: rows[0] });
+  } catch (error) {
+    console.error("Error al consultar perfil de administrador:", error.message);
+    return res.status(500).json({ error: "No se pudo consultar tu perfil." });
+  }
+});
+
 app.patch("/api/auth/perfil", autenticarToken, requerirRol(["usuario"]), async (req, res) => {
   const { nombre, apellidos, telefono } = req.body || {};
   const errorDatos = errorNombre(nombre) || errorNombre(apellidos, { apellidos: true });

@@ -14,7 +14,7 @@ import {
   consultarCitasAdmin, consultarClinicaAdmin, consultarClinicasAdmin,
   consultarResumenAdmin, consultarSolicitudAdmin, consultarSolicitudesAdmin,
   consultarUsuarioAdmin, consultarUsuariosAdmin, descargarDocumentoAdmin,
-  resolverSolicitudAdmin, crearAdministrador,
+  resolverSolicitudAdmin, crearAdministrador, consultarMiPerfilAdmin,
 } from '../../api/admin.js'
 import Paginacion from './Paginacion.jsx'
 import MapaCentros from '../Inicio/MapaCentros.jsx'
@@ -28,6 +28,7 @@ import L from 'leaflet'
 import { MapContainer, Marker, Popup, TileLayer } from 'react-leaflet'
 import 'leaflet/dist/leaflet.css'
 import './Administracion.css'
+import './PerfilAdmin.css'
 import { useDialogFocus } from '../../utils/useDialogFocus.js'
 
 const ETIQUETAS_TIPO_SOLICITUD = {
@@ -121,12 +122,14 @@ function Lateral({ perfil, onSalir, detalle }) {
   const location = useLocation()
   const estado = new URLSearchParams(location.search).get('estado')
   const enAdministradores = location.pathname === '/admin/administradores'
+  const enPerfil = location.pathname === '/admin/perfil'
   const enUsuarios = location.pathname === '/admin/usuarios'
   const enClinicas = location.pathname === '/admin/clinicas'
   const enCitas = location.pathname === '/admin/citas'
   const enCalendarios = location.pathname === '/admin/calendarios'
   const enMapa = location.pathname === '/admin/mapa'
   const seccionActiva = detalle ? ''
+    : enPerfil ? 'perfil'
     : enAdministradores ? 'administradores'
     : enUsuarios ? 'usuarios'
     : enClinicas ? 'clinicas'
@@ -138,6 +141,7 @@ function Lateral({ perfil, onSalir, detalle }) {
     {
       titulo: 'RESUMEN',
       opciones: [
+        { valor: 'perfil', destino: '/admin/perfil', titulo: 'Mi perfil', Icono: User },
         { valor: 'resumen', destino: '/admin', titulo: 'Resumen general', Icono: LayoutDashboard },
       ],
     },
@@ -186,6 +190,27 @@ function Lateral({ perfil, onSalir, detalle }) {
       <button type="button" className="admin-aside-enlace admin-aside-salir" onClick={onSalir}><LogOut size={18} />Cerrar sesión</button>
     </div>
   </aside>
+}
+function PerfilAdmin({ sesion, onSalir }) {
+  const [cuenta, setCuenta] = useState(null)
+  const [error, setError] = useState('')
+  const [intento, setIntento] = useState(0)
+  useEffect(() => {
+    let activo = true
+    consultarMiPerfilAdmin().then((datos) => {
+      if (activo) { setCuenta(datos.administrador); setError('') }
+    }).catch((fallo) => { if (activo) setError(fallo.message || 'No se pudo consultar tu perfil.') })
+    return () => { activo = false }
+  }, [sesion?.token, intento])
+  return <><Encabezado titulo="Mi perfil" descripcion="Tu cuenta personal de administración." onSalir={onSalir} />
+    <div className="admin-cuerpo"><section className="admin-panel admin-perfil-personal">
+      {error ? <ErrorCarga error={error} recurso="tu perfil" reintentar={() => { setError(''); setIntento((n) => n + 1) }} />
+        : !cuenta ? <Cargando mensaje="Consultando tu perfil…" />
+        : <><div className="admin-perfil-personal-cabecera"><span className="admin-perfil-personal-avatar" aria-hidden="true">{(cuenta.nombre || cuenta.correo || 'A').slice(0, 1).toUpperCase()}</span><div><span>CUENTA DE ADMINISTRACIÓN</span><h2>{cuenta.nombre}</h2><p>{cuenta.correo}</p></div></div>
+          <dl><div><dt>Nombre</dt><dd>{cuenta.nombre}</dd></div><div><dt>Correo de acceso</dt><dd>{cuenta.correo}</dd></div><div><dt>Rol</dt><dd>Administrador</dd></div></dl>
+          <p>Esta es tu cuenta personal. Las herramientas y el resumen de administración son compartidos por el equipo.</p>
+          <Link className="admin-btn admin-btn--primario" to="/admin">Ir al resumen general <ArrowRight size={16} /></Link></>}
+    </section></div></>
 }
 function Encabezado({ titulo, descripcion, onSalir, acciones }) {
   return <header className="admin-header">
@@ -1936,7 +1961,8 @@ export default function Administracion({
   const enDetalle = Boolean(idSolicitud || idClinica || idUsuario || vistaAdmin === 'nueva-clinica')
   return <div className="admin-app"><Lateral perfil={sesion} onSalir={onSalir} detalle={enDetalle} />
     <div className="admin-contenedor"><main className="admin-main">
-      {listaUsuarios ? <ListaUsuarios onSalir={onSalir} />
+      {vistaAdmin === 'perfil' ? <PerfilAdmin key={sesion?.token} sesion={sesion} onSalir={onSalir} />
+        : listaUsuarios ? <ListaUsuarios onSalir={onSalir} />
         : listaClinicas ? <ListaClinicasAdmin onSalir={onSalir} />
         : vistaAdmin === 'nueva-clinica' ? <RegistroClinicaAdmin onSalir={onSalir} />
         : vistaAdmin === 'administradores' ? <AltaAdministrador onSalir={onSalir} />

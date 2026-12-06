@@ -770,6 +770,7 @@ function App() {
    const esNuevaClinica = false
   const esRutaAdmin =
     pathname === '/admin' ||
+    pathname === '/admin/perfil' ||
     pathname === '/admin/usuarios' ||
     pathname === '/admin/administradores' ||
     pathname === '/admin/clinicas' ||
@@ -785,7 +786,7 @@ function App() {
     const idSolicitud = /^\/admin\/solicitudes\/[^/]+$/.test(pathname) ? pathname.split('/')[3] : null
     const idClinica = !esNuevaClinica && /^\/admin\/clinicas\/[^/]+$/.test(pathname) ? pathname.split('/')[3] : null
     const idUsuario = /^\/admin\/usuarios\/[^/]+$/.test(pathname) ? pathname.split('/')[3] : null
-    const vistaAdmin = esNuevaClinica
+    const vistaAdmin = pathname === '/admin/perfil' ? 'perfil' : esNuevaClinica
       ? 'nueva-clinica'
       : pathname === '/admin/administradores'
         ? 'administradores'

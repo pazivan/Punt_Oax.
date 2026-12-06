@@ -40,7 +40,7 @@ export function esClinicaAprobada(perfil, sesion) {
 export function obtenerDestinoPorRol(perfil, sesion) {
   const rol = perfil?.rol || sesion?.tipo
   if (!rol) return '/login'
-  if (rol === ROLES.ADMINISTRADOR) return '/admin'
+  if (rol === ROLES.ADMINISTRADOR) return '/admin/perfil'
   if (rol === ROLES.CLINICA) {
     return esClinicaAprobada(perfil, sesion) ? '/panel-clinica' : '/mi-clinica'
   }
