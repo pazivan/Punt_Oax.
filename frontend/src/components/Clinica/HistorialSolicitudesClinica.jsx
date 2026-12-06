@@ -13,6 +13,7 @@ import {
 } from 'lucide-react'
 import { consultarMisSolicitudesClinica } from '../../api/auth'
 import ReferenciaCorta from '../ReferenciaCorta.jsx'
+import DetalleFichaEnviada from './DetalleFichaEnviada.jsx'
 
 const ETIQUETAS_TIPO = {
   postulacion: 'Postulación inicial',
@@ -45,6 +46,7 @@ function formatearFecha(valor) {
 export default function HistorialSolicitudesClinica({
   solicitudSeleccionadaId = null,
   recargaTrigger = 0,
+  onActualizar,
 }) {
   const [solicitudes, setSolicitudes] = useState([])
   const [cargando, setCargando] = useState(true)
@@ -96,6 +98,7 @@ export default function HistorialSolicitudesClinica({
             setCargando(true)
             setError('')
             setIntento((v) => v + 1)
+            onActualizar?.()
           }}
           disabled={cargando}
         >
@@ -239,6 +242,7 @@ export default function HistorialSolicitudesClinica({
                             : 'El administrador resolvió la solicitud sin comentarios adicionales.'}
                       </p>
                     </div>
+                    {sol.ficha_enviada && <details className="ficha-enviada-desplegable"><summary>Ver ficha enviada</summary><DetalleFichaEnviada ficha={sol.ficha_enviada} /></details>}
                   </div>
                 )}
               </article>

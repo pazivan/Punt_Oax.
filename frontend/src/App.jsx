@@ -249,6 +249,16 @@ function App() {
     return () => { activo = false }
   }, [sesionToken, pathname, reintentoPerfil])
 
+  const accederPanelAprobado = useCallback(async () => {
+    const datos = await consultarPerfil({ segundoPlano: true })
+    if (leerSesion()?.token !== sesionToken || datos.usuarioAutenticado?.rol !== ROLES.CLINICA || datos.usuarioAutenticado?.estado_publicacion !== 'aprobada') {
+      throw new Error('No se pudo verificar la aprobación de la clínica.')
+    }
+    setPerfil(datos.usuarioAutenticado)
+    setErrorPerfil('')
+    navigate('/panel-clinica?vista=solicitudes', { replace: true })
+  }, [sesionToken, navigate])
+
   const reintentarVerificacionPerfil = errorPerfilReintentar ? () => {
     setErrorPerfil('')
     setVerificandoPerfil(true)
@@ -790,6 +800,7 @@ function App() {
             sesion={sesion}
             onSalir={salir}
             onEliminarCuenta={(advertencia) => finalizarSesionLocal({ revocarEnServidor: false, mensaje: advertencia ? `Tu clínica se eliminó permanentemente. ${advertencia}` : 'Tu clínica se eliminó permanentemente.' })}
+            onAccederPanel={accederPanelAprobado}
             onCancelarRegistro={(advertencia) => finalizarSesionLocal({
               revocarEnServidor: false,
               mensaje: `Se canceló tu registro de clínica y se eliminó su cuenta. Ya puedes registrarte como usuario.${advertencia ? ` ${advertencia}` : ''}`,

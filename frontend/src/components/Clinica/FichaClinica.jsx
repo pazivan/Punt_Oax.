@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Link, useSearchParams } from 'react-router-dom'
 import CampoTelefono from '../CampoTelefono.jsx'
 import SelectorMunicipio from './SelectorMunicipio.jsx'
 import {
@@ -34,7 +35,7 @@ import { evaluarCoherenciaUbicacion } from '../../utils/coherenciaUbicacion.mjs'
 import { describirErrorConsulta } from '../../utils/erroresConsulta.js'
 import './FichaClinica.css'
 import EncabezadoClinica from './EncabezadoClinica.jsx'
-import PanelClinica from './PanelClinica.jsx'
+import DetalleFichaEnviada from './DetalleFichaEnviada.jsx'
 import SelectorUbicacionMapa from './SelectorUbicacionMapa.jsx'
 import EditorHorarios from './EditorHorarios.jsx'
 import RequisitosServicio from './RequisitosServicio.jsx'
@@ -124,18 +125,27 @@ function ErrorCampo({ errores, campo }) {
   )
 }
 
-function CabeceraClinica({ sesion, onSalir, estadoPublicacion }) {
+function CabeceraClinica({ sesion, onSalir, estadoPublicacion, recargaSolicitudes, onActualizarEstado }) {
   return (
     <EncabezadoClinica
       sesion={sesion}
       onSalir={onSalir}
       modoPostulacion
+      recargaSolicitudes={recargaSolicitudes}
+      onActualizarEstado={onActualizarEstado}
       estadoPublicacion={estadoPublicacion}
     />
   )
 }
 
-export default function FichaClinica({ sesion, onSalir, onCancelarRegistro, onEliminarCuenta }) {
+export default function FichaClinica({ sesion, onSalir, onCancelarRegistro, onEliminarCuenta, onAccederPanel }) {
+  const [searchParams, setSearchParams] = useSearchParams()
+  const vistaSolicitudes = searchParams.get('vista') === 'solicitudes'
+  const [recargaSolicitudes, setRecargaSolicitudes] = useState(0)
+  const [errorSeguimiento, setErrorSeguimiento] = useState('')
+  const [errorAcceso, setErrorAcceso] = useState('')
+  const [accediendo, setAccediendo] = useState(false)
+  const consultaSeguimiento = useRef({ secuencia: 0 })
   const [ficha, setFicha] = useState(null)
   const [form, setForm] = useState(null)
   const [cargando, setCargando] = useState(true)
@@ -153,7 +163,7 @@ export default function FichaClinica({ sesion, onSalir, onCancelarRegistro, onEl
   const entradaArchivos = useRef(null)
   const enviandoPostulacion = useRef(false)
 
-  function aplicarFicha(datos) {
+  const aplicarFicha = useCallback((datos) => {
     setFicha(datos)
     setForm(estadoInicialDesdeFicha(datos))
     setFaltantes(Array.isArray(datos.faltantes) ? datos.faltantes : [])
@@ -162,7 +172,7 @@ export default function FichaClinica({ sesion, onSalir, onCancelarRegistro, onEl
     if (datos?.clinica?.estado_publicacion !== 'aprobada') {
       sessionStorage.removeItem('puntoax_panel_aprobado')
     }
-  }
+  }, [])
 
   async function cargarFicha() {
     setCargando(true)
@@ -178,18 +188,80 @@ export default function FichaClinica({ sesion, onSalir, onCancelarRegistro, onEl
 
   useEffect(() => {
     let activo = true
+    const control = consultaSeguimiento.current
+    const consulta = ++control.secuencia
     consultarMiFicha()
       .then((datos) => {
-        if (activo) aplicarFicha(datos)
+        if (activo && consulta === control.secuencia) aplicarFicha(datos)
       })
       .catch((err) => {
-        if (activo) setErrorCarga(err)
+        if (activo && consulta === control.secuencia) setErrorCarga(err)
       })
       .finally(() => {
         if (activo) setCargando(false)
       })
     return () => { activo = false }
-  }, [])
+  }, [aplicarFicha])
+
+  const firmaEstado = JSON.stringify([ficha?.clinica?.estado_publicacion, ficha?.clinica?.puede_editar,
+    ficha?.postulacion?.id_solicitud, ficha?.postulacion?.estado, ficha?.postulacion?.fecha_resolucion])
+  const editable = Boolean(ficha?.clinica?.puede_editar)
+  const ocupada = guardando || subiendo || postulando
+  const refrescarFicha = useCallback(async () => {
+    if (ocupada) return
+    const control = consultaSeguimiento.current
+    const consulta = ++control.secuencia
+    try {
+      const datos = await consultarMiFicha({ segundoPlano: true })
+      if (consulta !== control.secuencia) return
+      const firmaNueva = JSON.stringify([datos.clinica?.estado_publicacion, datos.clinica?.puede_editar,
+        datos.postulacion?.id_solicitud, datos.postulacion?.estado, datos.postulacion?.fecha_resolucion])
+      if (firmaNueva !== firmaEstado) {
+        // Conservar las correcciones sin guardar si la ficha continúa editable.
+        if (!editable || !datos.clinica?.puede_editar) aplicarFicha(datos)
+        else setFicha(datos)
+        setRecargaSolicitudes(valor => valor + 1)
+        setConfirmacionAbierta(false)
+      }
+      setErrorSeguimiento('')
+    } catch {
+      if (consulta === control.secuencia) setErrorSeguimiento('No pudimos comprobar el estado más reciente. Puedes volver a intentarlo con Actualizar estado.')
+    }
+  }, [firmaEstado, editable, ocupada, aplicarFicha])
+
+  const tieneFicha = Boolean(ficha)
+  useEffect(() => {
+    if (cargando || !tieneFicha) return undefined
+    const control = consultaSeguimiento.current
+    const visible = () => {
+      if (document.visibilityState !== 'hidden') refrescarFicha()
+    }
+    const intervalo = setInterval(visible, 30000)
+    window.addEventListener('focus', visible)
+    document.addEventListener('visibilitychange', visible)
+    return () => {
+      ++control.secuencia
+      clearInterval(intervalo)
+      window.removeEventListener('focus', visible)
+      document.removeEventListener('visibilitychange', visible)
+    }
+  }, [cargando, tieneFicha, refrescarFicha])
+
+  const accederPanel = useCallback(async () => {
+    setAccediendo(true)
+    setErrorAcceso('')
+    try {
+      if (!onAccederPanel) throw new Error('Acceso no disponible')
+      await onAccederPanel()
+    } catch {
+      setErrorAcceso('Tu clínica fue aprobada. No pudimos actualizar el acceso; inténtalo de nuevo con Entrar al panel.')
+    } finally { setAccediendo(false) }
+  }, [onAccederPanel])
+
+  const aprobada = ficha?.clinica?.estado_publicacion === 'aprobada'
+  useEffect(() => {
+    if (aprobada) accederPanel()
+  }, [aprobada, accederPanel])
 
   const faltantesActuales = useMemo(
     () => (form ? listarPendientes(form, ficha?.documentos || [], form.ubicacion) : []),
@@ -199,7 +271,7 @@ export default function FichaClinica({ sesion, onSalir, onCancelarRegistro, onEl
   if (cargando) {
     return (
       <div className="ficha-page">
-        <CabeceraClinica sesion={sesion} onSalir={onSalir} />
+        <CabeceraClinica onActualizarEstado={refrescarFicha} recargaSolicitudes={recargaSolicitudes} sesion={sesion} onSalir={onSalir} />
         <main className="ficha-loading" role="status">
           <span className="ficha-spinner" aria-hidden="true" />
           <p>Cargando la ficha de tu clínica…</p>
@@ -212,7 +284,7 @@ export default function FichaClinica({ sesion, onSalir, onCancelarRegistro, onEl
     const aviso = describirErrorConsulta(errorCarga, 'tu ficha')
     return (
       <div className="ficha-page">
-        <CabeceraClinica sesion={sesion} onSalir={onSalir} />
+        <CabeceraClinica onActualizarEstado={refrescarFicha} recargaSolicitudes={recargaSolicitudes} sesion={sesion} onSalir={onSalir} />
         <main className="ficha-state-card" role="alert">
           <AlertTriangle size={30} aria-hidden="true" />
           <h1>{aviso.titulo}</h1>
@@ -226,83 +298,44 @@ export default function FichaClinica({ sesion, onSalir, onCancelarRegistro, onEl
     )
   }
 
-  // Las sedes aprobadas ya tienen ficha publicada: abren el PanelClinica.
-  if (ficha?.clinica?.estado_publicacion === 'aprobada') {
-    return <>
-      <PanelClinica sesion={sesion} onSalir={onSalir} />
-      {onEliminarCuenta && <EliminarClinica onEliminada={onEliminarCuenta} />}
-    </>
+  if (aprobada) {
+    return <div className="ficha-page"><CabeceraClinica onActualizarEstado={refrescarFicha} recargaSolicitudes={recargaSolicitudes} sesion={sesion} onSalir={onSalir} />
+      <main className="ficha-state-card"><CheckCircle2 size={36} aria-hidden="true" /><h1>Tu clínica fue aprobada</h1>
+        <p role="status">{errorAcceso || 'Estamos actualizando tu acceso al panel de clínica. No necesitas volver a iniciar sesión.'}</p>
+        <button type="button" className="ficha-btn-primary" onClick={accederPanel} disabled={accediendo}>{accediendo ? 'Abriendo panel…' : 'Entrar al panel'}</button>
+      </main></div>
   }
 
   const pendiente = ficha?.postulacion?.estado === 'pendiente'
     || ficha?.clinica?.estado_ficha === 'pendiente_revision'
     || ficha?.clinica?.estado_publicacion === 'pendiente'
 
-  if (pendiente) {
-    return (
-      <div className="ficha-page">
-        <CabeceraClinica
-          sesion={sesion}
-          onSalir={onSalir}
-          estadoPublicacion={ficha?.clinica?.estado_publicacion}
-        />
-        <main className="ficha-pending" id="postulacion">
-          <div className="ficha-pending-icon" aria-hidden="true">
-            <CheckCircle2 size={40} />
-          </div>
-          <span className="ficha-eyebrow">POSTULACIÓN ENVIADA</span>
-          <h1>Tu postulación fue enviada correctamente</h1>
-          <p className="ficha-pending-copy">
-            La ficha de <strong>{ficha.clinica?.nombre}</strong> está pendiente de revisión.
-            No necesitas enviarla de nuevo.
-          </p>
-          <dl className="ficha-pending-details">
-            <div>
-              <dt>Referencia de postulación</dt>
-              <dd>
-                <ReferenciaCorta
-                  codigo={ficha.postulacion?.codigo_referencia}
-                  uuid={ficha.postulacion?.id_solicitud}
-                  compacto
-                />
-              </dd>
-            </div>
-            <div>
-              <dt>Referencia de clínica</dt>
-              <dd>
-                <ReferenciaCorta
-                  codigo={ficha.clinica?.codigo_referencia}
-                  uuid={ficha.clinica?.id_clinica}
-                  compacto
-                />
-              </dd>
-            </div>
-            <div>
-              <dt>Estado</dt>
-              <dd>Pendiente de revisión</dd>
-            </div>
-            <div>
-              <dt>Fecha de envío</dt>
-              <dd>{formatearFecha(ficha.postulacion?.fecha_solicitud) || 'Registrada'}</dd>
-            </div>
-            <div>
-              <dt>Publicación</dt>
-              <dd>No aparece en el mapa ni en el directorio hasta ser aprobada.</dd>
-            </div>
-          </dl>
-          <p className="ficha-pending-note">
-            La revisión administrativa, las notificaciones y la edición autorizada
-            se habilitarán en una etapa posterior.
-          </p>
-          <div className="ficha-pending-actions">
-            <button type="button" className="ficha-btn-primary" onClick={onSalir}>Cerrar sesión</button>
-          </div>
-          <div style={{ marginTop: '24px', width: '100%', textAlign: 'left' }}>
-            <HistorialSolicitudesClinica />
-          </div>
-        </main>
-      </div>
-    )
+  const navegacion = <nav className="ficha-pestanas" aria-label="Secciones de postulación">
+    <Link to="/mi-clinica" aria-current={!vistaSolicitudes ? 'page' : undefined}><FileText size={17} aria-hidden="true" />Mi ficha</Link>
+    <Link to="/mi-clinica?vista=solicitudes" aria-current={vistaSolicitudes ? 'page' : undefined}><Clock3 size={17} aria-hidden="true" />Mis solicitudes</Link>
+  </nav>
+  const estadoSeguimiento = <div className="ficha-seguimiento" role="status">
+    <div><strong>{pendiente ? 'Tu postulación está pendiente de revisión' : ficha.postulacion?.estado === 'rechazada' ? 'Tu solicitud fue rechazada. Ya puedes corregir tu ficha.' : 'Tu ficha está en borrador'}</strong>
+      <p>{pendiente ? 'Puedes consultar lo que enviaste. Los datos se desbloquearán si necesitas hacer correcciones.' : ficha.postulacion?.estado === 'rechazada' ? ficha.postulacion.observaciones || 'Revisa las observaciones y vuelve a enviar cuando hayas terminado.' : 'Guarda tus datos y envía la postulación cuando estén completos.'}</p>
+      {errorSeguimiento && <p className="eliminar-clinica-error">{errorSeguimiento}</p>}
+    </div>
+    <button type="button" className="ficha-btn-secondary" onClick={refrescarFicha} disabled={ocupada}>Actualizar estado</button>
+  </div>
+
+  if (pendiente || vistaSolicitudes) {
+    return <div className="ficha-page">
+      <CabeceraClinica onActualizarEstado={refrescarFicha} recargaSolicitudes={recargaSolicitudes} sesion={sesion} onSalir={onSalir} estadoPublicacion={ficha?.clinica?.estado_publicacion} />
+      <main className="ficha-main" id="postulacion">
+        <section className="ficha-hero"><div><span className="ficha-eyebrow">MI POSTULACIÓN</span><h1>{vistaSolicitudes ? 'Mis solicitudes' : 'Mi ficha enviada'}</h1><p>Consulta tu información y el seguimiento de la revisión.</p></div></section>
+        {navegacion}
+        {estadoSeguimiento}
+        {vistaSolicitudes ? <>
+          {!pendiente && editable && <div className="ficha-retomar"><p>{ficha.postulacion?.estado === 'rechazada' ? 'Tu información está desbloqueada. Puedes corregirla y volver a postular, sin límite de reintentos.' : 'Puedes continuar con los datos de tu borrador.'}</p><Link className="ficha-btn-primary" to="/mi-clinica">{ficha.postulacion?.estado === 'rechazada' ? 'Corregir mi ficha' : 'Continuar mi ficha'}</Link></div>}
+          <HistorialSolicitudesClinica recargaTrigger={recargaSolicitudes} solicitudSeleccionadaId={searchParams.get('solicitud')} onActualizar={refrescarFicha} />
+          {pendiente && <Link className="ficha-btn-secondary" to="/mi-clinica">Consultar mi ficha enviada</Link>}
+        </> : <DetalleFichaEnviada ficha={ficha} />}
+      </main>
+    </div>
   }
 
   if (!ficha?.clinica?.puede_editar) {
@@ -310,7 +343,7 @@ export default function FichaClinica({ sesion, onSalir, onCancelarRegistro, onEl
     const rechazada = ficha?.clinica?.estado_publicacion === 'rechazada'
     return (
       <div className="ficha-page">
-        <CabeceraClinica
+        <CabeceraClinica onActualizarEstado={refrescarFicha} recargaSolicitudes={recargaSolicitudes}
           sesion={sesion}
           onSalir={onSalir}
           estadoPublicacion={ficha?.clinica?.estado_publicacion}
@@ -654,6 +687,7 @@ export default function FichaClinica({ sesion, onSalir, onCancelarRegistro, onEl
       const respuesta = await enviarPostulacionClinica()
       setConfirmacionAbierta(false)
       setMensaje(respuesta.mensaje)
+      setSearchParams({ vista: 'solicitudes' }, { replace: true })
       // El envío ya fue aceptado, aunque la consulta posterior falle.
       setFicha((actual) => ({
         ...actual,
@@ -689,7 +723,7 @@ export default function FichaClinica({ sesion, onSalir, onCancelarRegistro, onEl
 
   return (
     <div className="ficha-page">
-      <CabeceraClinica
+      <CabeceraClinica onActualizarEstado={refrescarFicha} recargaSolicitudes={recargaSolicitudes}
         sesion={sesion}
         onSalir={onSalir}
         estadoPublicacion={ficha.clinica?.estado_publicacion}
@@ -715,6 +749,9 @@ export default function FichaClinica({ sesion, onSalir, onCancelarRegistro, onEl
             )}
           </div>
         </section>
+
+        {navegacion}
+        {errorSeguimiento && <p role="status" className="ficha-alert ficha-alert-warning">{errorSeguimiento}</p>}
 
         {rechazada && (
           <div className="ficha-alert ficha-alert-warning" role="status">
@@ -1223,6 +1260,7 @@ export default function FichaClinica({ sesion, onSalir, onCancelarRegistro, onEl
                 </dd>
               </div>
             </dl>
+            {rechazada && <p className="ficha-alert ficha-alert-warning">Antes de reenviar, revisa las observaciones del rechazo y confirma que atendiste las correcciones. No hay límite de reintentos.</p>}
             <p className="ficha-modal-note">
               Al enviar, la ficha quedará pendiente de revisión y no podrás modificarla
               mientras dure el proceso. Enviarla no aprueba ni publica tu clínica.

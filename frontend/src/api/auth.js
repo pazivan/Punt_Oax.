@@ -525,8 +525,8 @@ export async function solicitarCita(idEspacio, datosContacto = {}) {
   return respuesta
 }
 
-export function consultarMiFicha() {
-  return enviarConSesion('/api/clinicas/mi-ficha')
+export function consultarMiFicha({ segundoPlano = false } = {}) {
+  return enviarConSesion('/api/clinicas/mi-ficha', { segundoPlano, cache: 'no-store' })
 }
 
 export function consultarPerfilClinica() {

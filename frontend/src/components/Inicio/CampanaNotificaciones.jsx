@@ -37,7 +37,7 @@ function detectarMovilNotif() {
  * En móvil se presenta como panel centrado en portal para evitar recortes laterales
  * o interferencias con el encabezado y el asistente IA.
  */
-export default function CampanaNotificaciones({ sesion, citasPreCargadas = null, enPostulacion = false }) {
+export default function CampanaNotificaciones({ sesion, citasPreCargadas = null, enPostulacion = false, recargaTrigger = 0, onActualizar }) {
   const esUsuarioNormal = !sesion?.tipo || sesion?.tipo === 'usuario';
   const esClinica = sesion?.tipo === 'clinica';
   const cuentaId = sesion?.cuenta?.id;
@@ -136,7 +136,7 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
     return () => {
       activo = false;
     };
-  }, [esUsuarioNormal, esClinica, citasPreCargadas, abierto, cuentaId, identidad]);
+  }, [esUsuarioNormal, esClinica, citasPreCargadas, abierto, cuentaId, identidad, recargaTrigger]);
 
   // El efecto corre después de presentar el panel cargado. No reconoce precargas,
   // páginas no recibidas ni avisos posteriores a esta respuesta.
@@ -228,7 +228,7 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
 
   if (esClinica) {
     const totalResueltas = solicitudesResueltas.length;
-    const destinoBase = enPostulacion ? '/mi-clinica' : '/panel-clinica?vista=solicitudes';
+    const destinoBase = enPostulacion ? '/mi-clinica?vista=solicitudes' : '/panel-clinica?vista=solicitudes';
     return (
       <div className="notif-wrapper" ref={contenedorRef}>
         <button
@@ -237,6 +237,7 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
           className={`notif-bell-btn${abierto ? ' is-open' : ''}`}
           onClick={() => {
             if (!abierto) {
+               onActualizar?.();
                setCargando(true);
                setErrorCitas(false);
                setAvisosCargados(null);
@@ -309,7 +310,7 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
                   {solicitudesResueltas.map((sol) => (
                     <li key={sol.id_solicitud} className="notif-item">
                       <Link
-                        to={enPostulacion ? '/mi-clinica' : `/panel-clinica?vista=solicitudes&solicitud=${encodeURIComponent(sol.id_solicitud)}`}
+                        to={enPostulacion ? `/mi-clinica?vista=solicitudes&solicitud=${encodeURIComponent(sol.id_solicitud)}` : `/panel-clinica?vista=solicitudes&solicitud=${encodeURIComponent(sol.id_solicitud)}`}
                         onClick={() => setAbierto(false)}
                         style={{ textDecoration: 'none', color: 'inherit', display: 'block' }}
                       >

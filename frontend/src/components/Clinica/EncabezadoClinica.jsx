@@ -17,6 +17,8 @@ export default function EncabezadoClinica({
   onSalir,
   modoPostulacion = null,
   estadoPublicacion = null,
+  recargaSolicitudes = 0,
+  onActualizarEstado,
   vistaPanel = null,
   onSeleccionarVistaPanel = null,
   vistaCitas = null,
@@ -219,6 +221,7 @@ export default function EncabezadoClinica({
           </div>
 
           <div className="inicio-header-right">
+            <CampanaNotificaciones sesion={sesion} enPostulacion recargaTrigger={recargaSolicitudes} onActualizar={onActualizarEstado} />
             <button
               type="button"
               onClick={onSalir}

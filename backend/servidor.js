@@ -1003,6 +1003,17 @@ app.get(
         campos_modificados: row.campos_modificados || row.datos_ficha?.campos_modificados || [],
         datos_anteriores: row.datos_ficha?.datos_anteriores || null,
         datos_nuevos: row.datos_ficha?.datos_nuevos || null,
+        ficha_enviada: row.datos_ficha?.clinica ? {
+          clinica: Object.fromEntries([
+            'nombre', 'tipo_institucion', 'descripcion', 'telefono', 'correo_contacto', 'sitio_web',
+            'municipio', 'codigo_postal', 'direccion', 'latitud', 'longitud',
+          ].map(campo => [campo, row.datos_ficha.clinica[campo] ?? null])),
+          servicios: row.datos_ficha.servicios || [],
+          horarios: row.datos_ficha.horarios || [],
+          documentos: (row.datos_ficha.documentos || []).map(documento => ({
+            id_documento: documento.id_documento, nombre_original: documento.nombre_original,
+          })),
+        } : null,
       }));
       return res.json({ solicitudes });
     } catch (error) {
