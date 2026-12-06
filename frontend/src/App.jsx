@@ -786,8 +786,15 @@ function App() {
           onReintentar={reintentarVerificacionPerfil}
           rolesPermitidos={[ROLES.CLINICA]}
         >
-          <FichaClinica sesion={sesion} onSalir={salir} />
-          <EliminarClinica onEliminada={(advertencia) => finalizarSesionLocal({ revocarEnServidor: false, mensaje: advertencia ? `Tu clínica se eliminó permanentemente. ${advertencia}` : 'Tu clínica se eliminó permanentemente.' })} />
+          <FichaClinica
+            sesion={sesion}
+            onSalir={salir}
+            onEliminarCuenta={(advertencia) => finalizarSesionLocal({ revocarEnServidor: false, mensaje: advertencia ? `Tu clínica se eliminó permanentemente. ${advertencia}` : 'Tu clínica se eliminó permanentemente.' })}
+            onCancelarRegistro={(advertencia) => finalizarSesionLocal({
+              revocarEnServidor: false,
+              mensaje: `Se canceló tu registro de clínica y se eliminó su cuenta. Ya puedes registrarte como usuario.${advertencia ? ` ${advertencia}` : ''}`,
+            })}
+          />
         </RutaPrivada>
         {modalConfirmacionSalir}
       </>

@@ -1,12 +1,13 @@
 import { useState } from 'react'
-import { Trash2 } from 'lucide-react'
+import { Trash2, XCircle } from 'lucide-react'
 import { enviarConSesion } from '../../api/auth.js'
 import './EliminarClinica.css'
 
-export default function EliminarClinica({ idClinica, idUsuario, nombre, onEliminada, variante = 'cuenta', tipo = 'clinica' }) {
+export default function EliminarClinica({ idClinica, idUsuario, nombre, onEliminada, variante = 'cuenta', tipo = 'clinica', deshabilitado = false }) {
   const integrado = variante === 'admin'
+  const esRegistro = variante === 'registro'
   const esUsuario = tipo === 'usuario'
-  const titulo = esUsuario ? 'Eliminar usuario' : 'Eliminar clínica'
+  const titulo = esRegistro ? 'Cancelar registro de clínica' : esUsuario ? 'Eliminar usuario' : 'Eliminar clínica'
   const condiciones = esUsuario ? 'No se puede eliminar si tiene citas activas. Sus citas finalizadas o canceladas y los datos de la cuenta se eliminarán permanentemente.' : 'No se puede eliminar si tiene citas activas, cupos habilitados en curso o futuros, o una solicitud pendiente de revisión. Las citas finalizadas o canceladas se eliminarán. Los registros administrativos de revisión y auditoría se conservan.'
   const [abierto, setAbierto] = useState(false)
   const [password, setPassword] = useState('')
@@ -15,7 +16,7 @@ export default function EliminarClinica({ idClinica, idUsuario, nombre, onElimin
   const [procesando, setProcesando] = useState(false)
   async function eliminar(evento) {
     evento.preventDefault()
-    if (procesando || !confirmado) return
+    if (procesando || deshabilitado || !confirmado) return
     setProcesando(true); setError('')
     try {
       const ruta = esUsuario ? `/api/admin/usuarios/${encodeURIComponent(idUsuario)}` : idClinica ? `/api/admin/clinicas/${encodeURIComponent(idClinica)}` : '/api/clinicas/mi-cuenta'
@@ -27,18 +28,18 @@ export default function EliminarClinica({ idClinica, idUsuario, nombre, onElimin
     finally { setProcesando(false) }
   }
   function cerrar() { setAbierto(false); setPassword(''); setConfirmado(false); setError('') }
-  return <section className={`eliminar-clinica${integrado ? ' admin-panel eliminar-clinica--admin' : ''}`} aria-label={titulo}>
-    {integrado ? <div className="admin-seccion-titulo"><Trash2 size={19} aria-hidden="true" /><h2>{titulo}</h2></div> : <h2>{titulo}</h2>}
-    {integrado ? <p>{esUsuario ? 'Elimina permanentemente el usuario y su cuenta de acceso.' : 'Elimina permanentemente la clínica, su cuenta de acceso y sus documentos.'} Esta acción no se puede deshacer.</p> : <p>La eliminación es permanente. {condiciones} Sus documentos se eliminarán.</p>}
-    {!abierto ? <button type="button" className="eliminar-clinica-boton" onClick={() => setAbierto(true)}>{titulo}</button> :
+  return <section className={`eliminar-clinica${integrado ? ' admin-panel eliminar-clinica--admin' : esRegistro ? ' eliminar-clinica--registro' : ''}`} aria-label={titulo}>
+    {integrado ? <div className="admin-seccion-titulo"><Trash2 size={19} aria-hidden="true" /><h2>{titulo}</h2></div> : esRegistro ? <div className="eliminar-clinica-registro-titulo"><XCircle size={20} aria-hidden="true" /><h2>{titulo}</h2></div> : <h2>{titulo}</h2>}
+    {esRegistro ? <p>¿Querías registrarte como usuario? Puedes cancelar este registro antes de enviar la postulación. Se eliminarán permanentemente tu cuenta de clínica, el borrador y sus documentos. Después podrás crear una cuenta de usuario con el mismo correo.</p> : integrado ? <p>{esUsuario ? 'Elimina permanentemente el usuario y su cuenta de acceso.' : 'Elimina permanentemente la clínica, su cuenta de acceso y sus documentos.'} Esta acción no se puede deshacer.</p> : <p>La eliminación es permanente. {condiciones} Sus documentos se eliminarán.</p>}
+    {!abierto ? <button type="button" className="eliminar-clinica-boton" disabled={deshabilitado} onClick={() => setAbierto(true)}>{titulo}</button> :
       <form onSubmit={eliminar}>
-        <p>Vas a eliminar {nombre ? <strong>{nombre}</strong> : 'tu clínica y su cuenta de acceso'}.</p>
+        <p>{esRegistro ? 'Vas a cancelar el registro y eliminar ' : 'Vas a eliminar '}{nombre ? <strong>{nombre}</strong> : 'tu clínica y su cuenta de acceso'}.</p>
         {integrado && <p className="eliminar-clinica-condiciones">{condiciones}</p>}
         <label htmlFor="eliminar-clinica-password">{integrado ? 'Tu contraseña de administrador' : 'Tu contraseña actual'}</label>
-        <input id="eliminar-clinica-password" type="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-        <label className="eliminar-clinica-confirmar"><input type="checkbox" checked={confirmado} onChange={(e) => setConfirmado(e.target.checked)} /> Entiendo que esta acción no se puede deshacer.</label>
+        <input id="eliminar-clinica-password" type="password" autoComplete="current-password" required disabled={procesando || deshabilitado} value={password} onChange={(e) => setPassword(e.target.value)} />
+        <label className="eliminar-clinica-confirmar"><input type="checkbox" disabled={procesando || deshabilitado} checked={confirmado} onChange={(e) => setConfirmado(e.target.checked)} /> Entiendo que esta acción no se puede deshacer.</label>
         {error && <p role="alert" className="eliminar-clinica-error">{error}</p>}
-        <div className="eliminar-clinica-acciones"><button type="submit" className="eliminar-clinica-boton" disabled={!confirmado || procesando}>{procesando ? 'Eliminando…' : 'Eliminar permanentemente'}</button><button type="button" disabled={procesando} onClick={cerrar}>Cancelar</button></div>
+        <div className="eliminar-clinica-acciones"><button type="submit" className="eliminar-clinica-boton" disabled={!confirmado || procesando || deshabilitado}>{procesando ? 'Eliminando…' : esRegistro ? 'Sí, cancelar y eliminar cuenta' : 'Eliminar permanentemente'}</button><button type="button" disabled={procesando} onClick={cerrar}>{esRegistro ? 'Seguir con el registro' : 'Cancelar'}</button></div>
       </form>}
   </section>
 }

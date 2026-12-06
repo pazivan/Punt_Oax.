@@ -26,3 +26,30 @@
 .eliminar-clinica--admin input[type=checkbox] { flex-shrink: 0; margin: 3px 0 0; accent-color: #a43e36; }
 .eliminar-clinica--admin .eliminar-clinica-acciones { flex-direction: column; }
 .eliminar-clinica--admin .eliminar-clinica-error { color: #8e302a; }
+
+.eliminar-clinica.eliminar-clinica--registro {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin: 32px 0 0;
+  padding: 24px 28px;
+  border-color: #D6E6E0;
+  border-radius: 14px;
+  color: #414845;
+  font-family: var(--sans, sans-serif);
+}
+.eliminar-clinica-registro-titulo { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; color: #8e302a; }
+.eliminar-clinica--registro h2 { margin: 0; color: #103328; font-size: 17px; font-weight: 600; }
+.eliminar-clinica--registro > p { max-width: 780px; color: #596763; font-size: 13px; line-height: 1.7; }
+.eliminar-clinica--registro > button.eliminar-clinica-boton { background: #fff; color: #8e302a; border-color: #e1b7b3; font-size: 13px; }
+.eliminar-clinica--registro > button.eliminar-clinica-boton:hover:not(:disabled) { background: #fff5f4; }
+.eliminar-clinica--registro form { max-width: 600px; margin-top: 20px; padding-top: 20px; border-top: 1px solid #E4EAE6; gap: 14px; }
+.eliminar-clinica--registro form p { margin-bottom: 0; }
+.eliminar-clinica--registro input[type=password] { box-sizing: border-box; min-width: 0; min-height: 48px; border-color: #D6E6E0; border-radius: 9px; font: inherit; }
+.eliminar-clinica--registro input[type=checkbox] { flex-shrink: 0; margin: 4px 0 0; accent-color: #8e302a; }
+.eliminar-clinica--registro :is(button, input):focus-visible { outline: 2px solid #103328; outline-offset: 3px; }
+@media (max-width: 600px) {
+  .eliminar-clinica.eliminar-clinica--registro { padding: 20px 16px; margin-top: 24px; }
+  .eliminar-clinica--registro button { width: 100%; }
+  .eliminar-clinica--registro .eliminar-clinica-acciones { flex-direction: column; }
+}

@@ -40,6 +40,7 @@ import EditorHorarios from './EditorHorarios.jsx'
 import RequisitosServicio from './RequisitosServicio.jsx'
 import HistorialSolicitudesClinica from './HistorialSolicitudesClinica.jsx'
 import ReferenciaCorta from '../ReferenciaCorta.jsx'
+import EliminarClinica from '../Cuenta/EliminarClinica.jsx'
 import { alternarSeleccionServicio, areasDesdeServicios, MODALIDADES_ATENCION } from '../../utils/servicios.mjs'
 
 const AREAS = [
@@ -134,7 +135,7 @@ function CabeceraClinica({ sesion, onSalir, estadoPublicacion }) {
   )
 }
 
-export default function FichaClinica({ sesion, onSalir }) {
+export default function FichaClinica({ sesion, onSalir, onCancelarRegistro, onEliminarCuenta }) {
   const [ficha, setFicha] = useState(null)
   const [form, setForm] = useState(null)
   const [cargando, setCargando] = useState(true)
@@ -227,10 +228,15 @@ export default function FichaClinica({ sesion, onSalir }) {
 
   // Las sedes aprobadas ya tienen ficha publicada: abren el PanelClinica.
   if (ficha?.clinica?.estado_publicacion === 'aprobada') {
-    return <PanelClinica sesion={sesion} onSalir={onSalir} />
+    return <>
+      <PanelClinica sesion={sesion} onSalir={onSalir} />
+      {onEliminarCuenta && <EliminarClinica onEliminada={onEliminarCuenta} />}
+    </>
   }
 
-  const pendiente = ficha?.postulacion?.estado === 'pendiente' || ficha?.clinica?.estado_ficha === 'pendiente_revision'
+  const pendiente = ficha?.postulacion?.estado === 'pendiente'
+    || ficha?.clinica?.estado_ficha === 'pendiente_revision'
+    || ficha?.clinica?.estado_publicacion === 'pendiente'
 
   if (pendiente) {
     return (
@@ -326,6 +332,7 @@ export default function FichaClinica({ sesion, onSalir }) {
                 : 'La clínica ya no puede modificarse desde este flujo en su estado actual.'}
           </p>
           <button type="button" className="ficha-btn-primary" onClick={onSalir}>Cerrar sesión</button>
+          {onEliminarCuenta && <EliminarClinica onEliminada={onEliminarCuenta} />}
         </main>
       </div>
     )
@@ -647,6 +654,12 @@ export default function FichaClinica({ sesion, onSalir }) {
       const respuesta = await enviarPostulacionClinica()
       setConfirmacionAbierta(false)
       setMensaje(respuesta.mensaje)
+      // El envío ya fue aceptado, aunque la consulta posterior falle.
+      setFicha((actual) => ({
+        ...actual,
+        clinica: { ...actual.clinica, estado_publicacion: 'pendiente', estado_ficha: 'pendiente_revision', puede_editar: false },
+        postulacion: { ...respuesta.solicitud, estado: 'pendiente' },
+      }))
       const actualizada = await consultarMiFicha()
       setFicha(actualizada)
       setFaltantes(Array.isArray(actualizada.faltantes) ? actualizada.faltantes : [])
@@ -1173,6 +1186,13 @@ export default function FichaClinica({ sesion, onSalir }) {
             </div>
           </aside>
         </div>
+        {onCancelarRegistro && (
+          <EliminarClinica
+            variante="registro"
+            onEliminada={onCancelarRegistro}
+            deshabilitado={guardando || subiendo || postulando || confirmacionAbierta}
+          />
+        )}
       </main>
 
       {confirmacionAbierta && (
