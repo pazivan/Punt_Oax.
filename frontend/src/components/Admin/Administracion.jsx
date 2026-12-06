@@ -17,6 +17,7 @@ import {
   resolverSolicitudAdmin, crearAdministrador, consultarMiPerfilAdmin,
 } from '../../api/admin.js'
 import Paginacion from './Paginacion.jsx'
+import EliminarClinica from '../Cuenta/EliminarClinica.jsx'
 import MapaCentros from '../Inicio/MapaCentros.jsx'
 import EditorHorarios from '../Clinica/EditorHorarios.jsx'
 import SelectorUbicacionMapa from '../Clinica/SelectorUbicacionMapa.jsx'
@@ -710,7 +711,7 @@ function DetalleSolicitud({ idSolicitud, onSalir }) {
   const esActualizacion = (solicitud?.datos_ficha?.tipo_solicitud || solicitud?.tipo_solicitud || '').startsWith('actualizacion_')
   const publicado = solicitud?.estado_publicacion
   const estado = solicitud ? estadoEfectivo(solicitud) : null
-  const pendiente = solicitud?.estado === 'pendiente'
+  const pendiente = solicitud?.estado === 'pendiente' && Boolean(solicitud?.id_clinica)
   const permiteVisibilidad = solicitud?.estado === 'aprobada' && ['aprobada', 'suspendida'].includes(publicado)
   const abrir = (tipo) => { setAccion(tipo); setObservaciones(''); setErrorAccion(''); setAviso('') }
   const cerrar = useCallback(() => { if (!ocupado.current) setAccion(null) }, [])
@@ -757,6 +758,7 @@ function DetalleSolicitud({ idSolicitud, onSalir }) {
             {pendiente && <div className="admin-decisiones"><button type="button" className="admin-btn admin-btn--primario" onClick={() => abrir('aprobar')} disabled={procesando}><Check size={18} />{esActualizacion ? 'Aprobar actualización' : 'Aprobar clínica'}</button><button type="button" className="admin-btn admin-btn--peligro-claro" onClick={() => abrir('rechazar')} disabled={procesando}><X size={18} />Rechazar solicitud</button></div>}
             {permiteVisibilidad && <div className="admin-decisiones"><button type="button" className={`admin-btn ${publicado === 'aprobada' ? 'admin-btn--peligro-claro' : 'admin-btn--primario'}`} disabled={procesando} onClick={() => abrir(publicado === 'aprobada' ? 'ocultar' : 'mostrar')}>{publicado === 'aprobada' ? <EyeOff size={18} /> : <Eye size={18} />}{publicado === 'aprobada' ? 'Ocultar del mapa' : 'Volver a mostrar'}</button></div>}
             {solicitud.estado === 'rechazada' && <p className="admin-dictamen-nota">Esta solicitud fue rechazada y ya no puede resolverse de nuevo. La clínica puede corregir y enviar otra solicitud.</p>}
+            {!solicitud.id_clinica && <p className="admin-dictamen-nota">La clínica asociada fue eliminada; esta solicitud se conserva como historial y ya no puede resolverse ni cambiar su visibilidad.</p>}
             {solicitud.observaciones && <div className="admin-observaciones-anteriores"><strong>Motivo registrado de la resolución</strong><p>{solicitud.observaciones}</p></div>}
             <div className="admin-dictamen-pie"><CircleHelp size={17} /><span>Las decisiones se guardan directamente en el servidor y requieren una cuenta administradora.</span></div>
           </section>
@@ -778,6 +780,14 @@ const FILTROS_CLINICAS = [
 ]
 
 function ListaClinicasAdmin({ onSalir }) {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const [aviso, setAviso] = useState(() => (typeof location.state?.aviso === 'string' ? location.state.aviso : ''))
+  useEffect(() => {
+    if (typeof location.state?.aviso === 'string') {
+      navigate(`${location.pathname}${location.search}`, { replace: true, state: null })
+    }
+  }, [location.pathname, location.search, location.state, navigate])
   const [parametros, setParametros] = useSearchParams()
   const solicitado = parametros.get('estado') || 'todas'
   const filtro = FILTROS_CLINICAS.some((f) => f.valor === solicitado) ? solicitado : 'todas'
@@ -842,6 +852,7 @@ function ListaClinicasAdmin({ onSalir }) {
         <button type="button" className="admin-btn admin-btn--outline" onClick={recargar} disabled={cargando}><RefreshCw size={17} />Actualizar</button>
       </>} />
     <div className="admin-cuerpo">
+      {aviso && <div className="admin-aviso admin-aviso--exito" role="status"><CheckCircle2 size={19} /><p>{aviso}</p><button type="button" className="admin-cerrar" aria-label="Cerrar aviso" onClick={() => setAviso('')}><X size={17} /></button></div>}
       {error && <ErrorCarga error={error} reintentar={recargar} recurso="las clínicas registradas" />}
       {!error && <>
         <section className="admin-resumen" aria-label="Resumen de clínicas">
@@ -961,6 +972,7 @@ function DetalleClinicaAdmin({ idClinica, onSalir }) {
       <button className="admin-volver" type="button" onClick={() => navigate('/admin/clinicas')}><ArrowLeft size={17} />Volver a clínicas</button>
       {error && <ErrorCarga error={error} reintentar={cargar} recurso="la clínica" />}
       {cargando && !detalle ? <Cargando mensaje="Cargando información de la clínica…" /> : clinica && <>
+        <EliminarClinica idClinica={clinica.id_clinica} nombre={clinica.nombre} onEliminada={(advertencia) => navigate('/admin/clinicas', { replace: true, state: advertencia ? { aviso: advertencia } : null })} />
         <div className="admin-detalle-hero"><div className="admin-detalle-icon"><Building2 size={31} /></div><div className="admin-detalle-hero-texto"><span className="admin-eyebrow">FICHA INSTITUCIONAL</span><h2>{texto(clinica.nombre)}</h2><div className="admin-detalle-meta"><span><MapPin size={15} />{texto(clinica.municipio)}</span><span><CalendarDays size={15} />Registro: {fecha(clinica.fecha_registro)}</span></div></div><Estado estado={clinica.estado_publicacion} /></div>
         {aviso && <div className="admin-aviso admin-aviso--exito" role="status"><CheckCircle2 size={19} /><p>{aviso}</p><button type="button" className="admin-cerrar" aria-label="Cerrar aviso" onClick={() => setAviso('')}><X size={17} /></button></div>}
         <div className="admin-detalle-grid">
