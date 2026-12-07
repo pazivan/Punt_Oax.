@@ -58,7 +58,22 @@ function respuestaEliminada(archivosNoEliminados) {
   return { status: 200, body: cuerpo };
 }
 
-async function eliminarClinica(pool, { idClinica, actor, password, verificarPassword, prepararCarpetaDocumentos }) {
+async function eliminarClinica(pool, opciones) {
+  // La actividad normal del navegador puede actualizar una sesión mientras se
+  // verifica la contraseña. Repetir la transacción completa usa datos actuales,
+  // conserva todos los bloqueos y vuelve a comprobar contraseña y restricciones.
+  for (let intento = 0; intento < 3; intento++) {
+    try {
+      return await intentarEliminarClinica(pool, opciones);
+    } catch (error) {
+      if (!['40001', '40P01'].includes(error.code)) throw error;
+    }
+  }
+  return { status: 409, body: { codigo: 'ELIMINACION_CONCURRENTE',
+    error: 'La cuenta se está actualizando en otra solicitud. No se eliminó la clínica. Vuelve a intentarlo en unos momentos.' } };
+}
+
+async function intentarEliminarClinica(pool, { idClinica, actor, password, verificarPassword, prepararCarpetaDocumentos }) {
   if (!UUID.test(idClinica || '')) return { status: 400, body: { error: 'Identificador de clínica no válido.' } };
   if (!['clinica', 'administrador'].includes(actor?.rol) || (actor.rol === 'clinica' && actor.id !== idClinica)) {
     return { status: 403, body: { error: 'No tienes permiso para eliminar esta clínica.' } };
@@ -86,7 +101,10 @@ async function eliminarClinica(pool, { idClinica, actor, password, verificarPass
     const { rows: [vinculos] } = await client.query(`SELECT
       EXISTS (SELECT 1 FROM solicitudes_clinicas WHERE id_clinica=$1 AND estado='pendiente') AS solicitudes_pendientes,
       EXISTS (SELECT 1 FROM citas c JOIN espacios_disponibles e ON e.id_espacio=c.id_espacio JOIN clinicas_servicios s ON s.id_clinica_servicio=e.id_clinica_servicio WHERE s.id_clinica=$1 AND c.estado='confirmada') AS citas,
-      EXISTS (SELECT 1 FROM espacios_disponibles e JOIN clinicas_servicios s ON s.id_clinica_servicio=e.id_clinica_servicio WHERE s.id_clinica=$1 AND e.habilitado AND ${finCitaSql('e.fecha_hora_inicio')} > now()) AS cupos`, [idClinica]);
+      EXISTS (SELECT 1 FROM espacios_disponibles e JOIN clinicas_servicios s ON s.id_clinica_servicio=e.id_clinica_servicio
+        WHERE s.id_clinica=$1 AND e.habilitado AND ${finCitaSql('e.fecha_hora_inicio')} > now()
+          AND NOT EXISTS (SELECT 1 FROM clinicas_dias_bloqueados b WHERE b.id_clinica=s.id_clinica
+            AND b.fecha=(e.fecha_hora_inicio AT TIME ZONE 'America/Mexico_City')::date)) AS cupos`, [idClinica]);
     const motivos = [];
     if (vinculos.citas) motivos.push('tiene citas activas');
     if (vinculos.cupos) motivos.push('tiene cupos futuros habilitados');
@@ -121,7 +139,11 @@ async function eliminarClinica(pool, { idClinica, actor, password, verificarPass
         console.error('No se pudo comprobar si la clínica se eliminó:', errorComprobacion.message);
       }
     }
-    if (['23503', '40001', '40P01'].includes(error.code)) return { status: 409, body: { error: 'No se puede eliminar la clínica porque tiene datos vinculados o cambió durante la operación. Vuelve a intentarlo o consulta a administración.' } };
+    if (error.code === '23503') {
+      console.error('Registro vinculado impide eliminar la clínica:', error.constraint);
+      return { status: 409, body: { codigo: 'CLINICA_CON_DATOS_VINCULADOS',
+        error: 'Un registro relacionado impide eliminar la clínica. No se realizó la eliminación; consulta a administración.' } };
+    }
     throw error;
   } finally { client.release(); }
 }
