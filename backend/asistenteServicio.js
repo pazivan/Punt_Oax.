@@ -100,7 +100,7 @@ async function consultarAsistente({
       }
       // Resolver nombres en BD antes de hablar con el proveedor. Nunca se envía
       // el texto original: únicamente intención, municipio oficial, servicio e ID público.
-      if (!plan.args.requisito && (plan.args.nombre || plan.args.id_clinica)) {
+      if (!plan.args.requisito && !plan.args.texto && (plan.args.nombre || plan.args.id_clinica)) {
         const ficha = await ejecutar('obtenerFichaCentro', {
           ...(plan.args.nombre ? { nombre: plan.args.nombre } : { id_clinica: plan.args.id_clinica }),
         });
@@ -110,8 +110,9 @@ async function consultarAsistente({
         if (plan.herramienta === 'buscarCentros') plan.herramienta = 'obtenerFichaCentro';
       }
       const local = async motivo => {
-        metricas.respaldo_local = true;
-        metricas.categoria_error ||= motivo;
+        const limitada = !['consulta_geografica_local', 'consulta_requisitos_local', 'consulta_catalogo_local'].includes(motivo);
+        metricas.respaldo_local = limitada;
+        if (limitada) metricas.categoria_error ||= motivo;
         const nombre = plan.herramienta;
         if (['consultarHorarios', 'consultarDisponibilidad', 'obtenerFichaCentro'].includes(nombre) &&
             !plan.args.id_clinica) {
@@ -132,10 +133,11 @@ async function consultarAsistente({
         const propiedades = herramientas.DECLARACIONES_FUNCIONES.find(d => d.name === nombre).parameters.properties;
         for (const clave of Object.keys(args)) if (!Object.hasOwn(propiedades, clave)) delete args[clave];
         const datos = await ejecutar(nombre, args);
-        return completar(describirResultado(nombre, datos), 'local', true);
+        return completar(describirResultado(nombre, datos), 'local', limitada);
       };
       if (plan.herramienta === 'buscarCentrosCercanos') return local('consulta_geografica_local');
       if (plan.herramienta === 'consultarRequisitos' && plan.args.requisito) return local('consulta_requisitos_local');
+      if (['buscarInformacionCatalogo', 'buscarDisponibilidad', 'consultarDisponibilidad'].includes(plan.herramienta)) return local('consulta_catalogo_local');
       const env = obtenerEnv();
       if (!env.apiKey?.trim()) return local('proveedor_no_configurado');
       if (!modeloValido(env.modelo)) return local('modelo_no_valido');

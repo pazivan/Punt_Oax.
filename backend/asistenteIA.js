@@ -9,6 +9,7 @@
  */
 
 const { fichaPublica } = require("./catalogoPublico");
+const { buscarInformacionCatalogo, buscarDisponibilidad } = require('./asistenteBusqueda');
 const { resolverMunicipio } = require("../frontend/src/utils/municipios.mjs");
 const { listarEspaciosDisponibles, listarCitasUsuario } = require("./citas");
 const {
@@ -58,6 +59,30 @@ const INSTRUCCION_SISTEMA = [
 ].join("\n");
 
 const DECLARACIONES_FUNCIONES = [
+  {
+    name: 'buscarInformacionCatalogo',
+    description: 'Busca menciones de un servicio o frase en los servicios, sus detalles y requisitos de clínicas aprobadas. No deduce prestaciones desde una categoría general.',
+    parameters: { type: 'OBJECT', properties: {
+      texto: { type: 'STRING', description: 'Servicio o frase que se busca literalmente en la información pública registrada.' },
+      municipio: { type: 'STRING', description: 'Nombre oficial del municipio de Oaxaca.' },
+      servicio: { type: 'STRING', enum: ['its', 'ile', 'ambos'], description: 'Área opcional del servicio.' },
+      id_clinica: { type: 'STRING', description: 'UUID opcional de la clínica.' },
+      nombre: { type: 'STRING', description: 'Nombre completo opcional de la clínica.' },
+    } },
+  },
+  {
+    name: 'buscarDisponibilidad',
+    description: 'Busca clínicas aprobadas con cupos realmente reservables en un periodo, sin exigir una clínica concreta ni consultar información privada de pacientes.',
+    parameters: { type: 'OBJECT', properties: {
+      texto: { type: 'STRING', description: 'Servicio específico mencionado en el nombre o detalle del servicio con cupos.' },
+      id_clinica: { type: 'STRING', description: 'UUID opcional de la clínica.' },
+      nombre: { type: 'STRING', description: 'Nombre completo opcional de la clínica.' },
+      desde: { type: 'STRING', description: 'Fecha inicial AAAA-MM-DD en Oaxaca.' },
+      hasta: { type: 'STRING', description: 'Fecha final AAAA-MM-DD en Oaxaca.' },
+      municipio: { type: 'STRING', description: 'Nombre oficial opcional del municipio de Oaxaca.' },
+      servicio: { type: 'STRING', enum: ['its', 'ile', 'ambos'], description: 'Área opcional del servicio.' },
+    } },
+  },
   {
     name: "buscarCentros",
     description:
@@ -882,6 +907,7 @@ async function consultarDisponibilidad(pool, args = {}) {
   return {
     encontrado: true,
     tipo_informacion: "disponibilidad_citas",
+    ...(desde && hasta ? { desde, hasta } : {}),
     zona_horaria: ZONA_HORARIA,
     centro: {
       id_clinica: c.id_clinica,
@@ -1171,6 +1197,8 @@ module.exports = {
   consultarCostos,
   consultarRequisitos,
   consultarDisponibilidad,
+  buscarInformacionCatalogo,
+  buscarDisponibilidad,
   buscarCentrosCercanosAsistente,
   consultarMisCitas,
   consultarMiProximaCita,
