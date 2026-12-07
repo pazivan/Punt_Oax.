@@ -77,16 +77,16 @@ function registrarRutasGoogle(app, {
       });
     }
   };
-  const consumir = async (req, tipo, id) => {
+  const consumir = async (req, tipo, id, retirar = true) => {
     const navegador = cookieNavegador(req);
     if (!navegador || !esSecreto(id) || !esSecreto(req.body?.csrf)) {
       throw fallo(403, 'GOOGLE_CSRF', 'La solicitud no es válida. Vuelve a comenzar.');
     }
-    // DELETE atómico, fuera de la transacción de cuenta: incluso un fallo consume
-    // el desafío. Dos workers no pueden aceptar la misma credencial.
-    const { rows } = await pool.query(`DELETE FROM desafios_google
+    // El canje usa DELETE atómico fuera de la transacción de cuenta: incluso
+    // un fallo consume el desafío. La comprobación visual solo lo consulta.
+    const { rows } = await pool.query(`${retirar ? 'DELETE FROM' : 'SELECT * FROM'} desafios_google
       WHERE id_hash=$1 AND navegador_hash=$2 AND csrf_hash=$3 AND tipo=$4 AND vence_en > now()
-      RETURNING *`, [hash(id), hash(navegador), hash(req.body.csrf), tipo]);
+      ${retirar ? 'RETURNING *' : ''}`, [hash(id), hash(navegador), hash(req.body.csrf), tipo]);
     if (!rows[0]) throw fallo(401, 'GOOGLE_DESAFIO_VENCIDO', 'El intento venció o ya fue utilizado. Vuelve a comenzar.');
     return rows[0];
   };
@@ -192,8 +192,40 @@ function registrarRutasGoogle(app, {
   }));
 
   if (autenticarToken && requerirRol && hashearPassword && validarPassword) {
+    const verificarReciente = async (req, retirar) => {
+      const intento = await consumir(req, 'acceso', req.body?.desafio, retirar);
+      const credential = req.body?.credential;
+      if (typeof credential !== 'string' || credential.length > 16384) {
+        throw fallo(400, 'GOOGLE_TOKEN_REQUERIDO', 'Falta la verificación reciente con Google.');
+      }
+      const identidad = await verificar(credential, clientId);
+      if (!esSecreto(identidad.nonce) || hash(identidad.nonce) !== intento.nonce_hash) {
+        throw fallo(401, 'GOOGLE_NONCE_INVALIDO', 'La credencial no pertenece a este intento. Vuelve a comenzar.');
+      }
+      if (!Number.isFinite(identidad.iat) || Math.floor(Date.now() / 1000) - identidad.iat > 300) {
+        throw fallo(401, 'GOOGLE_REAUTENTICACION_EXPIRADA', 'La verificación con Google ya no es reciente. Confirma tu identidad de nuevo.');
+      }
+      return identidad;
+    };
+    const comprobarIdentidad = (cuenta, identidad) => {
+      if (!cuenta) throw fallo(403, 'SESION_INVALIDA', 'Sesión inválida.');
+      comprobarCuenta(cuenta);
+      if (!cuenta.google_sub) throw fallo(403, 'GOOGLE_NO_VINCULADO', 'Esta cuenta no está vinculada a Google.');
+      if (cuenta.password_hash) throw fallo(409, 'PASSWORD_YA_ESTABLECIDO', 'Tu cuenta ya tiene contraseña local. Usa el cambio de contraseña habitual.');
+      if (identidad.sub !== cuenta.google_sub || identidad.email !== cuenta.correo.trim().toLowerCase()) {
+        throw fallo(403, 'GOOGLE_IDENTIDAD_DISTINTA', 'La verificación de Google no corresponde a la cuenta autenticada.');
+      }
+    };
+    app.post('/api/auth/google/verificar-identidad', autenticarToken, requerirRol(['usuario']), proteger(async (req, res) => {
+      // Solo comprueba la identidad para la interfaz. El cambio de contraseña
+      // vuelve a comprobarla y consume el desafío de manera atómica.
+      const identidad = await verificarReciente(req, false);
+      const { rows: [cuenta] } = await pool.query(`SELECT ${COLUMNAS} FROM usuarios WHERE id_usuario=$1`, [req.usuario.id]);
+      comprobarIdentidad(cuenta, identidad);
+      res.json({ verificado: true });
+    }));
     app.post('/api/auth/google/establecer-password', autenticarToken, requerirRol(['usuario']), proteger(async (req, res) => {
-      const { passwordNueva, passwordConfirmacion, credential, desafio } = req.body || {};
+      const { passwordNueva, passwordConfirmacion } = req.body || {};
       if (typeof passwordNueva !== 'string' || !passwordNueva ||
           typeof passwordConfirmacion !== 'string' || !passwordConfirmacion) {
         throw fallo(400, 'PASSWORD_REQUERIDO', 'Ingresa la nueva contraseña y su confirmación.');
@@ -204,32 +236,10 @@ function registrarRutasGoogle(app, {
         throw fallo(400, 'PASSWORD_NO_COINCIDE', 'La confirmación de la nueva contraseña no coincide.');
       }
 
-      const intento = await consumir(req, 'acceso', desafio);
-      if (typeof credential !== 'string' || credential.length > 16384) {
-        throw fallo(400, 'GOOGLE_TOKEN_REQUERIDO', 'Falta la verificación reciente con Google.');
-      }
-      const identidad = await verificar(credential, clientId);
-      if (!esSecreto(identidad.nonce) || hash(identidad.nonce) !== intento.nonce_hash) {
-        throw fallo(401, 'GOOGLE_NONCE_INVALIDO', 'La credencial no pertenece a este intento. Vuelve a comenzar.');
-      }
-      const ahoraSegundos = Math.floor(Date.now() / 1000);
-      if (!Number.isFinite(identidad.iat) || ahoraSegundos - identidad.iat > 300) {
-        throw fallo(401, 'GOOGLE_REAUTENTICACION_EXPIRADA', 'La verificación con Google ya no es reciente. Confirma tu identidad de nuevo.');
-      }
-
+      const identidad = await verificarReciente(req, true);
       const cuerpo = await transaccion(async (db) => {
         const { rows: [cuenta] } = await db.query(`SELECT ${COLUMNAS} FROM usuarios WHERE id_usuario=$1 FOR UPDATE`, [req.usuario.id]);
-        if (!cuenta) throw fallo(403, 'SESION_INVALIDA', 'Sesión inválida.');
-        comprobarCuenta(cuenta);
-        if (!cuenta.google_sub) {
-          throw fallo(403, 'GOOGLE_NO_VINCULADO', 'Esta cuenta no está vinculada a Google.');
-        }
-        if (cuenta.password_hash) {
-          throw fallo(409, 'PASSWORD_YA_ESTABLECIDO', 'Tu cuenta ya tiene contraseña local. Usa el cambio de contraseña habitual.');
-        }
-        if (identidad.sub !== cuenta.google_sub || identidad.email !== cuenta.correo.trim().toLowerCase()) {
-          throw fallo(403, 'GOOGLE_IDENTIDAD_DISTINTA', 'La verificación de Google no corresponde a la cuenta autenticada.');
-        }
+        comprobarIdentidad(cuenta, identidad);
         const passwordHash = await hashearPassword(passwordNueva);
         await db.query('UPDATE usuarios SET password_hash=$1 WHERE id_usuario=$2', [passwordHash, cuenta.id_usuario]);
         return {

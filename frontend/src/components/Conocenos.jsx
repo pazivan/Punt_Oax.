@@ -1,10 +1,11 @@
+import { obtenerDestinoMapa } from '../utils/permisos.js'
 import { Link } from 'react-router-dom'
 import { ArrowRight, HeartHandshake, MapPin, ShieldCheck } from 'lucide-react'
 import EncabezadoUsuario from './Inicio/EncabezadoUsuario.jsx'
 import EncabezadoClinica from './Clinica/EncabezadoClinica.jsx'
 import './Conocenos.css'
 
-export default function Conocenos({ sesion, onSalir, sinEncabezado = false }) {
+export default function Conocenos({ sesion, perfil, onSalir, sinEncabezado = false }) {
   const usaEncabezadoFijo = Boolean(sesion)
 
   return <div className={`conocenos-page${usaEncabezadoFijo ? ' conocenos-con-encabezado-fijo' : ''}`}>
@@ -33,7 +34,7 @@ export default function Conocenos({ sesion, onSalir, sinEncabezado = false }) {
           <h1>Información para encontrar atención con confianza.</h1>
           <p>PuntOax reúne información sobre centros y servicios de atención de ITS e interrupción legal del embarazo (ILE) en Oaxaca. Inicia sesión para consultar el mapa y las fichas de los centros.</p>
           {sesion ? (
-            <Link to="/mapa" className="conocenos-cta">Explorar el mapa <ArrowRight size={18} aria-hidden="true" /></Link>
+            <Link to={obtenerDestinoMapa(perfil, sesion)} className="conocenos-cta">Explorar el mapa <ArrowRight size={18} aria-hidden="true" /></Link>
           ) : (
             <Link
               to="/login"

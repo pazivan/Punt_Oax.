@@ -130,3 +130,12 @@ export const crearUsuarioAdmin = datos => enviarDatosAdmin(rutaCuenta('usuario')
 export const actualizarUsuarioAdmin = (id, datos) => enviarDatosAdmin(rutaCuenta('usuario', id), 'PATCH', datos)
 export const reenviarInvitacionAdmin = (tipo, id) => enviarDatosAdmin(`${rutaCuenta(tipo, id)}/invitacion`, 'POST', {})
 export const cambiarCorreoAdmin = (tipo, id, datos) => enviarDatosAdmin(`${rutaCuenta(tipo, id)}/correo`, 'POST', datos)
+
+export const consultarAdministradores = () => enviarConSesion('/api/admin/administradores')
+export function gestionarAdministrador(id, accion, datos) {
+  const ruta = `/api/admin/administradores/${encodeURIComponent(id)}${accion === 'principal' ? '/principal' : ''}`
+  return enviarConSesion(ruta, {
+    method: accion === 'principal' ? 'POST' : accion === 'estado' ? 'PATCH' : 'DELETE',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(datos),
+  })
+}

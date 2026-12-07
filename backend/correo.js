@@ -150,6 +150,22 @@ function plantillaNuevaCitaClinica({ cita, clinica }) {
   };
 }
 
+function plantillaCancelacionPaciente(cita) {
+  const referencia = cita.codigo_referencia || cita.id_cita;
+  const horario = new Intl.DateTimeFormat('es-MX', { dateStyle: 'full', timeStyle: 'short', timeZone: 'America/Mexico_City' }).format(new Date(cita.fecha_hora_inicio));
+  const enlace = new URL('/mis-citas', URL_APP);
+  if (enlace.protocol !== 'https:' || enlace.username || enlace.password) throw new Error('Dirección de la aplicación no válida');
+  const mensaje = 'La clínica canceló tu cita. Este horario ya no está reservado para ti. Consulta Mis citas para ver el estado actual y, si lo necesitas, agenda otro horario disponible.';
+  return {
+    subject: 'PuntOax · Tu cita fue cancelada por la clínica',
+    textContent: `Tu cita fue cancelada por la clínica\n\n${cita.nombre_clinica}\nReferencia: ${referencia}\nFecha y hora: ${horario} (hora de Oaxaca)\n\n${mensaje}\n\nVer mis citas: ${enlace.href}\n\nEquipo PuntOax`,
+    htmlContent: marcoCorreo('<h1 style="font-size:24px;margin-top:0">Tu cita fue cancelada por la clínica</h1>' +
+      `<p><strong>${escapar(cita.nombre_clinica)}</strong></p><p>${escapar(mensaje)}</p>` +
+      `<p><strong>Referencia:</strong> ${escapar(referencia)}<br><strong>Fecha y hora:</strong> ${escapar(horario)} (hora de Oaxaca)</p>` +
+      `<p><a href="${escapar(enlace.href)}">Ver mis citas</a></p><p>Inicia sesión con tu cuenta de paciente. Equipo PuntOax</p>`),
+  };
+}
+
 function crearProveedor() {
   // Solo se permite el simulador en una base de pruebas local explícita.
   if (process.env.PUNTOAX_MAIL_PROVIDER === 'mock' &&
@@ -336,4 +352,4 @@ function registrarRutasCorreo(app, { pool, hashearPassword, validarPassword, pro
   return { enviarDesafio, proveedor, limiteIp };
 }
 
-module.exports = { registrarRutasCorreo, crearProveedor, plantilla, plantillaVerificacionAdministrador, plantillaBienvenida, plantillaResolucionClinica, plantillaNuevaCitaClinica, permitido };
+module.exports = { registrarRutasCorreo, crearProveedor, plantilla, plantillaVerificacionAdministrador, plantillaBienvenida, plantillaResolucionClinica, plantillaNuevaCitaClinica, plantillaCancelacionPaciente, permitido };

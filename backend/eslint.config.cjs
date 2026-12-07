@@ -3,7 +3,7 @@ const globals = require('globals');
 
 module.exports = [{
   // Autenticación, agenda y política de revisión de clínicas.
-  files: ['googleAuth.js', 'tests/google-*.cjs', 'agendaClinica.js', 'generadorCupos.js', 'cuposAgenda.js', 'estadosAtencion.js', 'tests/estados-*.cjs',
+  files: ['correosCancelacion.js', 'adminAdministradores.js', 'auth.js', 'tests/admin-administradores.test.cjs', 'googleAuth.js', 'tests/google-*.cjs', 'agendaClinica.js', 'generadorCupos.js', 'cuposAgenda.js', 'estadosAtencion.js', 'tests/estados-*.cjs',
     'asistente*.js', 'geminiProveedor.js', 'scripts/verificar-modelos-gemini.js', 'tests/asistente*.cjs',
     'comparacionFicha.js', 'datosClinica.js', 'enlacesInformacion.js', 'adminClinicas.js', 'gestionCuentasAdmin.js', 'auditoriaAdmin.js', 'eliminarClinica.js', 'adminUsuarios.js', 'correo.js', 'notificaciones.js', 'tests/notificaciones*.cjs', 'tests/salida-*.cjs',
     'tests/generador-cupos*.cjs', 'tests/resumen-*.cjs', 'tests/operaciones-*.cjs', 'tests/fixtures/*.cjs', 'tests/requisitos-*.cjs', 'tests/revision-clinica*.cjs', 'eslint.config.cjs',

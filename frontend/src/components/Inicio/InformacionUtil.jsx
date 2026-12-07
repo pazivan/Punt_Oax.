@@ -1,3 +1,4 @@
+import { obtenerDestinoMapa } from '../../utils/permisos.js'
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -199,7 +200,7 @@ const FUENTES_OFICIALES = [
  * Conserva toda la información jurídica, sanitaria y de derechos original e incorpora
  * el detalle de métodos clínicos de aborto seguro y los tipos de estudios/enfermedades (ITS).
  */
-export default function InformacionUtil({ sesion, onSalir, sinEncabezado = false }) {
+export default function InformacionUtil({ sesion, perfil, onSalir, sinEncabezado = false }) {
   const [apartadoActivo, setApartadoActivo] = useState('panorama');
 
   return (
@@ -655,7 +656,7 @@ export default function InformacionUtil({ sesion, onSalir, sinEncabezado = false
                   </p>
                 </div>
                 {sesion ? (
-                  <Link to="/mapa" className="inicio-hero-cta-link">
+                  <Link to={obtenerDestinoMapa(perfil, sesion)} className="inicio-hero-cta-link">
                     <span className="inicio-hero-cta-text">Ir al mapa de centros</span>
                     <span className="inicio-hero-cta-icon" aria-hidden="true">
                       <ArrowRight size={14} color="#FFFFFF" />

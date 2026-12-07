@@ -2,7 +2,7 @@
 .eliminar-clinica h2 { color: #8e302a; margin: 0 0 8px; font-size: 18px; }
 .eliminar-clinica p { margin: 0 0 14px; }
 .eliminar-clinica form { display: grid; gap: 10px; }
-.eliminar-clinica input[type=password] { width: 100%; padding: 10px; border: 1px solid #9aaba1; border-radius: 6px; color: #173427; background: #fff; }
+.eliminar-clinica .campo-password > input { width: 100%; padding: 10px; border: 1px solid #9aaba1; border-radius: 6px; color: #173427; background: #fff; }
 .eliminar-clinica-confirmar { display: flex; align-items: flex-start; gap: 8px; }
 .eliminar-clinica-acciones { display: flex; flex-wrap: wrap; gap: 10px; }
 .eliminar-clinica button { min-height: 44px; border: 1px solid #8e302a; padding: 9px 14px; border-radius: 8px; background: #fff; color: #8e302a; font: inherit; font-weight: 700; cursor: pointer; }
@@ -20,7 +20,7 @@
 .eliminar-clinica--perfil > button.eliminar-clinica-boton { align-self: flex-start; background: #fff; color: #8e302a; border-color: #e1b7b3; }
 .eliminar-clinica--perfil > button.eliminar-clinica-boton:hover:not(:disabled) { background: #fff5f4; }
 .eliminar-clinica--perfil form { gap: 16px; }
-.eliminar-clinica--perfil input[type=password] { box-sizing: border-box; min-width: 0; min-height: 48px; border-color: #D6E6E0; border-radius: 9px; font: inherit; }
+.eliminar-clinica--perfil .campo-password > input { box-sizing: border-box; min-width: 0; min-height: 48px; border-color: #D6E6E0; border-radius: 9px; font: inherit; }
 .eliminar-clinica--perfil input[type=checkbox] { flex-shrink: 0; margin: 4px 0 0; accent-color: #8e302a; }
 .eliminar-clinica--perfil :is(button, input):focus-visible { outline: 2px solid #103328; outline-offset: 3px; }
 @media (max-width: 960px) {
@@ -46,7 +46,7 @@
 .eliminar-clinica--admin form p { margin-bottom: 0; }
 .eliminar-clinica--admin .eliminar-clinica-condiciones { background: #f8faf8; border-radius: 8px; padding: 12px; }
 .eliminar-clinica--admin label { font-size: 12px; line-height: 1.6; }
-.eliminar-clinica--admin input[type=password] { box-sizing: border-box; min-width: 0; min-height: 44px; border-color: #d9e2dc; border-radius: 9px; font: inherit; }
+.eliminar-clinica--admin .campo-password > input { box-sizing: border-box; min-width: 0; min-height: 44px; border-color: #d9e2dc; border-radius: 9px; font: inherit; }
 .eliminar-clinica--admin input[type=checkbox] { flex-shrink: 0; margin: 3px 0 0; accent-color: #a43e36; }
 .eliminar-clinica--admin .eliminar-clinica-acciones { flex-direction: column; }
 .eliminar-clinica--admin .eliminar-clinica-error { color: #8e302a; }
@@ -69,7 +69,7 @@
 .eliminar-clinica--registro > button.eliminar-clinica-boton:hover:not(:disabled) { background: #fff5f4; }
 .eliminar-clinica--registro form { max-width: 600px; margin-top: 20px; padding-top: 20px; border-top: 1px solid #E4EAE6; gap: 14px; }
 .eliminar-clinica--registro form p { margin-bottom: 0; }
-.eliminar-clinica--registro input[type=password] { box-sizing: border-box; min-width: 0; min-height: 48px; border-color: #D6E6E0; border-radius: 9px; font: inherit; }
+.eliminar-clinica--registro .campo-password > input { box-sizing: border-box; min-width: 0; min-height: 48px; border-color: #D6E6E0; border-radius: 9px; font: inherit; }
 .eliminar-clinica--registro input[type=checkbox] { flex-shrink: 0; margin: 4px 0 0; accent-color: #8e302a; }
 .eliminar-clinica--registro :is(button, input):focus-visible { outline: 2px solid #103328; outline-offset: 3px; }
 @media (max-width: 600px) {

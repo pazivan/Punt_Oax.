@@ -196,7 +196,7 @@ async function verificarTokenEnBD(token, { esActividadUsuario = true, db = pool,
 
   const columnasExtra =
     usuarioDecodificado.rol === "administrador"
-      ? ", correo_verificado_en"
+      ? ", correo_verificado_en, activo, es_principal"
       : usuarioDecodificado.rol === "clinica"
         ? ", correo_verificado_en, estado_publicacion"
         : ", correo_verificado_en, activo, (password_hash IS NOT NULL) AS tiene_password, (google_sub IS NOT NULL) AS tiene_google";
@@ -212,7 +212,7 @@ async function verificarTokenEnBD(token, { esActividadUsuario = true, db = pool,
     err.codigo = "SESION_INVALIDA";
     throw err;
   }
-  if (usuarioDecodificado.rol === "usuario" && rows[0].activo === false) {
+  if (rows[0].activo === false) {
     const err = new Error("Tu cuenta está desactivada. Contacta al administrador.");
     err.status = 403;
     err.codigo = "CUENTA_DESACTIVADA";
@@ -313,6 +313,8 @@ async function verificarTokenEnBD(token, { esActividadUsuario = true, db = pool,
 
   const usuarioResultado = usuarioDecodificado.rol === "clinica"
     ? { ...usuarioDecodificado, estado_publicacion: rows[0].estado_publicacion }
+    : usuarioDecodificado.rol === "administrador"
+      ? { ...usuarioDecodificado, es_principal: Boolean(rows[0].es_principal) }
     : usuarioDecodificado.rol === "usuario" && rows[0].tiene_password !== undefined
       ? {
           ...usuarioDecodificado,

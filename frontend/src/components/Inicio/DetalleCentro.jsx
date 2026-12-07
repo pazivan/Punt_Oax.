@@ -19,6 +19,7 @@ import { horarioCentro, ubicacionConfirmada } from '../../utils/centros.js';
 import { formatearDistanciaKm } from '../../utils/cercania.js';
 import { ETIQUETAS_MODALIDAD, ETIQUETAS_TIPO_INSTITUCION, resumirModalidadClinica } from '../../utils/servicios.mjs';
 import ServicioCentro from './ServicioCentro.jsx';
+import ReferenciaCorta from '../ReferenciaCorta.jsx';
 
 /**
  * DetalleCentro - Ventana "Detalle de centro - PuntoOax" según diseño oficial de Figma (1280x1218),
@@ -141,6 +142,10 @@ export default function DetalleCentro({
               <p className="detalle-heading-subtitle">
                 {`${clinica.municipio || 'No especificado'} · ${clinica.entidad_federativa || 'Oaxaca'}${etiquetaDistancia ? ` · ${etiquetaDistancia}` : ''}`}
               </p>
+              {clinica.codigo_referencia && <div className="detalle-referencia">
+                <span>Referencia de la clínica</span>
+                <ReferenciaCorta codigo={clinica.codigo_referencia} compacto />
+              </div>}
             </div>
           </div>
 

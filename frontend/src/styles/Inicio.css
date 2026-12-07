@@ -1512,7 +1512,7 @@ html {
   align-items: center;
   padding: 80px 0 0;
   width: 100%;
-  min-height: 1130px;
+  min-height: 0;
   background: #F9F9F8;
   align-self: stretch;
   flex: 1;
@@ -1527,7 +1527,7 @@ html {
   padding: 48px 24px;
   width: 100%;
   max-width: 1280px;
-  min-height: 1050px;
+  min-height: 0;
   box-sizing: border-box;
 }
 
@@ -1589,9 +1589,9 @@ html {
   display: flex;
   flex-direction: column;
   align-items: flex-start;
-  padding: 0 0 48px;
+  padding: 0 0 24px;
   width: 100%;
-  min-height: 120px;
+  min-height: 0;
   align-self: stretch;
   box-sizing: border-box;
 }
@@ -1603,8 +1603,18 @@ html {
   padding: 0;
   gap: 4px;
   width: 100%;
-  min-height: 72px;
+  min-height: 0;
   align-self: stretch;
+}
+
+.detalle-referencia {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 8px;
+  font-size: 13px;
+  color: #414845;
 }
 
 .detalle-heading-title {
@@ -1644,7 +1654,7 @@ html {
   align-items: flex-start;
   gap: 48px;
   width: 100%;
-  min-height: 790px;
+  min-height: 0;
   align-self: stretch;
 }
 
@@ -1656,7 +1666,7 @@ html {
   padding: 48px;
   gap: 24px;
   width: 100%;
-  min-height: 790px;
+  min-height: 0;
   background: #FFFFFF;
   box-shadow: 0px 10px 30px rgba(16, 51, 40, 0.06);
   border-radius: 12px;
@@ -1699,7 +1709,7 @@ html {
   padding: 0;
   gap: 8px;
   width: 100%;
-  min-height: 64px;
+  min-height: 0;
   align-self: stretch;
 }
 
@@ -1864,6 +1874,29 @@ html {
   white-space: pre-line;
 }
 
+/* Los datos públicos pueden incluir nombres, correos y enlaces muy largos. */
+.detalle-content-grid > *,
+.detalle-header-top-row > *,
+.detalle-data-box,
+.detalle-data-value > *,
+.detalle-fuentes-lista,
+.detalle-fuente-boton {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.detalle-heading-title,
+.detalle-heading-subtitle,
+.detalle-ubicacion-address,
+.detalle-category-pill,
+.detalle-fuente-boton {
+  overflow-wrap: anywhere;
+}
+
+.detalle-fuente-boton svg {
+  flex-shrink: 0;
+}
+
 /* Center Data Grid */
 .detalle-data-grid-section {
   display: flex;
@@ -1884,7 +1917,7 @@ html {
   padding: 0;
   gap: 16px;
   width: 100%;
-  min-height: 72px;
+  min-height: 0;
   align-self: stretch;
 }
 
@@ -1947,6 +1980,8 @@ html {
   display: flex;
   align-items: center;
   color: #191C1C;
+  display: block;
+  overflow-wrap: anywhere;
 }
 
 /* Before Your Visit Section */
@@ -2026,7 +2061,7 @@ html {
   padding: 48px;
   gap: 24px;
   width: 100%;
-  min-height: 612px;
+  min-height: 0;
   background: #FFFFFF;
   box-shadow: 0px 10px 30px rgba(16, 51, 40, 0.06);
   border-radius: 12px;
@@ -2325,9 +2360,39 @@ html {
     width: auto;
   }
 
+  .detalle-container {
+    gap: 16px;
+    padding: 20px 16px 32px;
+  }
+
+  .detalle-back-margin,
+  .detalle-back-wrap,
+  .detalle-header-margin {
+    padding: 0;
+    min-height: 0;
+  }
+
+  .detalle-back-link {
+    min-height: 44px;
+    height: auto;
+  }
+
+  .detalle-header-block {
+    gap: 12px;
+  }
+
+  .detalle-content-grid {
+    gap: 20px;
+  }
+
   .detalle-left-card,
   .detalle-right-card {
-    padding: 24px;
+    padding: 20px;
+    gap: 20px;
+  }
+
+  .detalle-servicio-card {
+    padding: 16px;
   }
 
   .detalle-data-row {

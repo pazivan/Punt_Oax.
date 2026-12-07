@@ -44,7 +44,7 @@ test("#166: admin busca y consulta por UUID completo o codigo_referencia (CLN- /
       if (/FROM clinicas c\s+WHERE c\.codigo_referencia = \$1/.test(sql)) {
         return { rows: [{ id_clinica: "11111111-1111-4111-8111-111111111111", codigo_referencia: "CLN-8H4K2M", nombre: "Centro Norte" }] };
       }
-      if (/FROM solicitudes_clinicas sc\s+INNER JOIN clinicas c/.test(sql) && /WHERE sc\.codigo_referencia = \$1/.test(sql)) {
+      if (/FROM solicitudes_clinicas sc\s+LEFT JOIN clinicas c/.test(sql) && /WHERE sc\.codigo_referencia = \$1/.test(sql)) {
         return { rows: [{ id_solicitud: "22222222-2222-4222-8222-222222222222", codigo_referencia: "SOL-3R9P7X", id_clinica: "11111111-1111-4111-8111-111111111111", codigo_referencia_clinica: "CLN-8H4K2M", datos_ficha: {} }] };
       }
       if (/SELECT COUNT\(\*\)::int AS total/.test(sql)) {

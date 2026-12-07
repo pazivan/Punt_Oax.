@@ -54,7 +54,7 @@ test('clínica aprobada y usuarios sí pueden acceder a /mi-perfil; administrado
 
   const sesionAdmin = { tipo: ROLES.ADMINISTRADOR, cuenta: { id: 'a1' } }
   assert.equal(puedeAccederPerfil({ rol: ROLES.ADMINISTRADOR }, sesionAdmin), false)
-  assert.equal(obtenerDestinoPostLogin('/mi-perfil', { rol: ROLES.ADMINISTRADOR }, sesionAdmin), '/admin')
+  assert.equal(obtenerDestinoPostLogin('/mi-perfil', { rol: ROLES.ADMINISTRADOR }, sesionAdmin), '/admin/perfil')
 })
 
 test('campos configurados para solicitud de revisión son de solo lectura en el perfil de clínica', () => {

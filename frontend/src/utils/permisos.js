@@ -129,3 +129,10 @@ export function obtenerDestinoPostLogin(destinoSolicitado, perfil, sesion) {
 
   return porDefecto
 }
+
+export function obtenerDestinoMapa(perfil, sesion) {
+  const rol = perfil?.rol || sesion?.tipo
+  if (rol === ROLES.ADMINISTRADOR) return '/admin/mapa'
+  if (rol === ROLES.CLINICA && !esClinicaAprobada(perfil, sesion)) return '/mi-clinica'
+  return '/mapa'
+}
