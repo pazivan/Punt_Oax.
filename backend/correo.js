@@ -343,6 +343,7 @@ function registrarRutasCorreo(app, { pool, hashearPassword, validarPassword, pro
       const hash = await hashearPassword(password);
       const { tabla, id } = ROLES[datos.rol];
       await db.query(`UPDATE ${tabla} SET password_hash=$1, version_sesion=version_sesion+1 WHERE ${id}=$2`, [hash, cuenta.id]);
+      await db.query('DELETE FROM sesiones_activas WHERE rol=$1 AND cuenta_id=$2', [datos.rol, cuenta.id]);
       await db.query(`DELETE FROM desafios_correo WHERE rol=$1 AND cuenta_id=$2 AND tipo='recuperacion'`, [datos.rol, cuenta.id]);
       await db.query('COMMIT');
       res.json({ mensaje: 'Contraseña actualizada. Inicia sesión de nuevo.' });

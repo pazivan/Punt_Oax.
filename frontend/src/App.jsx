@@ -538,8 +538,11 @@ function App() {
     onCambiarCuenta={() => finalizarSesionLocal({ mensaje: 'Inicia sesión con la cuenta que quieres utilizar.', tipoCuenta: new URLSearchParams(search).get('rol') || estadoRuta?.rol || verificacionPendiente?.rol })}
     onVerificada={() => { borrarVerificacionPendiente(); setVerificacionPendiente(null) }}
     onCambiarCorreo={() => { borrarVerificacionPendiente(); setVerificacionPendiente(null) }} />
-  if (pathname === '/recuperar') return <CorreoCuenta key={`${pathname}${search}`} modo="solicitar" />
-  if (pathname === '/restablecer') return <CorreoCuenta key={`${pathname}${search}`} modo="restablecer" />
+  if (pathname === '/recuperar') return <CorreoCuenta key={`${pathname}${search}`} modo="solicitar" sesion={sesion}
+    onCambiarCuenta={(tipo) => finalizarSesionLocal({ mensaje: 'Inicia sesión con la cuenta que quieres utilizar.', tipoCuenta: tipo || new URLSearchParams(search).get('rol') || estadoRuta?.rol })} />
+  if (pathname === '/restablecer') return <CorreoCuenta key={`${pathname}${search}`} modo="restablecer" sesion={sesion}
+    onCambiarCuenta={(tipo, aviso) => finalizarSesionLocal({ mensaje: aviso || 'Inicia sesión con la cuenta que quieres utilizar.', tipoCuenta: tipo || new URLSearchParams(search).get('rol') || estadoRuta?.rol })}
+    onSesionRestablecida={(aviso, tipo) => finalizarSesionLocal({ revocarEnServidor: false, mensaje: aviso, tipoCuenta: tipo })} />
   if (pathname === '/confirmar-cuenta') return <ConfirmarCuenta key={search} sesion={sesion} onCambiarCuenta={() => finalizarSesionLocal({ mensaje: 'Inicia sesión con la cuenta que acabas de confirmar.' })} />
 
   if (pathname === '/registro') {

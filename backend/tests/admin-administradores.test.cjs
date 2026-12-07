@@ -9,13 +9,14 @@ const cuerpo = { nombre: 'Ana', correo: 'ana@correo.mx', password: 'Clave123!' }
 const actor = { id: '11111111-1111-4111-8111-111111111111', rol: 'administrador', version_sesion: 0 };
 const cuenta = { id_administrador: actor.id, activo: true, correo_verificado_en: new Date(), version_sesion: 0, es_principal: false };
 
-function conexionDeLectura(filas) {
+function conexionDeLectura(filas, hayPrincipal = true) {
   return { connect: async () => ({
     release() {},
     query: async sql => {
       if (/^(BEGIN|ROLLBACK|COMMIT|SELECT pg_advisory)/.test(sql)) return { rows: [] };
+      if (sql.startsWith('UPDATE administradores SET es_principal=true')) return { rows: [] };
       if (sql.startsWith('SELECT * FROM administradores')) return { rows: filas };
-      if (sql.startsWith('SELECT 1 FROM administradores WHERE es_principal')) return { rows: [{ principal: true }] };
+      if (sql.startsWith('SELECT 1 FROM administradores WHERE es_principal')) return { rows: hayPrincipal ? [{ principal: true }] : [] };
       throw new Error('No debe cambiar cuentas');
     },
   }) };
@@ -39,6 +40,18 @@ test('no permite crear cuentas sin identidad autenticada de administrador', asyn
 test('una cuenta eliminada, desactivada, sin verificar o con sesión antigua no puede crear administradores', async () => {
   for (const filas of [[], [{ ...cuenta, activo: false }], [{ ...cuenta, correo_verificado_en: null }], [{ ...cuenta, version_sesion: 1 }]]) {
     assert.equal((await crearAdministrador(conexionDeLectura(filas), cuerpo, hashear, enviar, proveedor, dominio, actor)).status, 403);
+  }
+});
+
+test('sin principal existente, un adicional verificado no puede crear la cuenta principal configurada', async () => {
+  const correoPrevio = process.env.ADMIN_PRINCIPAL_CORREO;
+  process.env.ADMIN_PRINCIPAL_CORREO = cuerpo.correo;
+  try {
+    const resultado = await crearAdministrador(conexionDeLectura([cuenta], false), cuerpo, hashear, enviar, proveedor, dominio, actor);
+    assert.equal(resultado.status, 403);
+  } finally {
+    if (correoPrevio === undefined) delete process.env.ADMIN_PRINCIPAL_CORREO;
+    else process.env.ADMIN_PRINCIPAL_CORREO = correoPrevio;
   }
 });
 

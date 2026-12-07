@@ -54,7 +54,6 @@ export default function CuentasAdministracion({ onSalir }) {
     consultarAdministradores().then((respuesta) => {
       if (!activo) return
       setContexto(respuesta)
-      if (respuesta.correo_inicial) setDatos((anterior) => ({ ...anterior, correo: respuesta.correo_inicial }))
     }).catch((fallo) => { if (activo) setError(fallo.message) })
     return () => { activo = false }
   }, [version])
@@ -99,17 +98,16 @@ export default function CuentasAdministracion({ onSalir }) {
           <p>{contexto.es_principal ? 'Tú administras las cuentas del equipo. Los demás administradores mantienen las funciones de gestión de clínicas y usuarios.' : 'Solo el administrador principal puede gestionar las cuentas del equipo. Puedes consultar o eliminar tu propia cuenta desde Mi perfil.'}</p>
           {contexto.es_principal && <p><strong>{contexto.adicionales} de {contexto.limite_adicionales} cuentas adicionales</strong>. Las cuentas desactivadas y sin verificar también cuentan para este límite.</p>}
           {contexto.principal_pendiente && <p>La cuenta principal ya está creada y tiene pendiente verificar su correo. Puede solicitar otro código desde el inicio de sesión.</p>}
-          {!contexto.es_principal && !contexto.correo_inicial && !contexto.principal_pendiente && <Link className="admin-btn admin-btn--outline" to="/admin/perfil">Ir a mi perfil</Link>}
-          {contexto.correo_inicial && <p>Primero crea la cuenta principal con <strong>{contexto.correo_inicial}</strong>. Su titular deberá verificar ese correo antes de gestionar el equipo.</p>}
+          {!contexto.es_principal && !contexto.principal_pendiente && <Link className="admin-btn admin-btn--outline" to="/admin/perfil">Ir a mi perfil</Link>}
         </section>
-        {contexto.puede_crear && <section className="admin-panel admin-alta"><div className="admin-panel-header"><div><h2>{contexto.correo_inicial ? 'Crear administrador principal' : 'Nuevo administrador'}</h2><p>La nueva cuenta debe verificar su correo para acceder.</p></div></div>
+        {contexto.es_principal && contexto.puede_crear && <section className="admin-panel admin-alta"><div className="admin-panel-header"><div><h2>Nuevo administrador</h2><p>La nueva cuenta debe verificar su correo para acceder.</p></div></div>
           <form className="admin-alta-form" onSubmit={crear}>
             <label htmlFor="admin-nombre">Nombre completo</label><input id="admin-nombre" name="nombre" value={datos.nombre} onChange={actualizar} maxLength={150} required autoComplete="name" disabled={ocupado} />
-            <label htmlFor="admin-correo">Correo electrónico</label><input id="admin-correo" type="email" name="correo" value={datos.correo} onChange={actualizar} maxLength={255} required autoComplete="email" readOnly={Boolean(contexto.correo_inicial)} disabled={ocupado} />
+            <label htmlFor="admin-correo">Correo electrónico</label><input id="admin-correo" type="email" name="correo" value={datos.correo} onChange={actualizar} maxLength={255} required autoComplete="email" disabled={ocupado} />
             <label htmlFor="admin-password">Contraseña</label><CampoPassword id="admin-password" etiqueta="contraseña del nuevo administrador" name="password" value={datos.password} onChange={actualizar} minLength={8} required autoComplete="new-password" aria-describedby="admin-password-ayuda" disabled={ocupado} />
             <p id="admin-password-ayuda">Mínimo 8 caracteres, una mayúscula, un número y un símbolo; máximo 72 bytes.</p>
             <label htmlFor="admin-confirmacion">Confirmar contraseña</label><CampoPassword id="admin-confirmacion" etiqueta="confirmación de contraseña" name="confirmacion" value={datos.confirmacion} onChange={actualizar} required autoComplete="new-password" disabled={ocupado} />
-            <button className="admin-btn admin-btn--primario" disabled={ocupado}>{ocupado ? 'Creando cuenta…' : contexto.correo_inicial ? 'Crear cuenta principal' : 'Crear administrador'}</button>
+            <button className="admin-btn admin-btn--primario" disabled={ocupado}>{ocupado ? 'Creando cuenta…' : 'Crear administrador'}</button>
           </form>
         </section>}
         {contexto.es_principal && <section className="admin-panel admin-cuentas-listado" aria-label="Cuentas de administración"><h2>Cuentas del equipo</h2>

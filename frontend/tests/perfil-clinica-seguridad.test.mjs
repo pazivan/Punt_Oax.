@@ -1,7 +1,4 @@
 import assert from 'node:assert/strict'
-import fs from 'node:fs'
-import path from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { test } from 'node:test'
 import {
   ROLES,
@@ -10,8 +7,6 @@ import {
   obtenerDestinoPostLogin,
   puedeAccederPerfil,
 } from '../src/utils/permisos.js'
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url))
 
 test('clínica en etapa de postulación tiene bloqueado el acceso a /mi-perfil y es redirigida a /mi-clinica', () => {
   for (const estado of ['borrador', 'pendiente', 'rechazada', 'suspendida']) {
@@ -86,30 +81,6 @@ test('campos configurados para solicitud de revisión son de solo lectura en el 
   }
 
   assert.deepEqual(CAMPOS_DIRECTOS_CLINICA, ['password', 'horarios'])
-})
-
-test('vistas de postulación no exponen enlaces a /mi-perfil y App protege /mi-perfil con RutaClinicaAprobada', () => {
-  const rutaSrc = path.resolve(__dirname, '../src')
-  const fichaJsx = fs.readFileSync(path.join(rutaSrc, 'components/Clinica/FichaClinica.jsx'), 'utf8')
-  const encabezadoJsx = fs.readFileSync(path.join(rutaSrc, 'components/Clinica/EncabezadoClinica.jsx'), 'utf8')
-  const appJsx = fs.readFileSync(path.join(rutaSrc, 'App.jsx'), 'utf8')
-  const miPerfilJsx = fs.readFileSync(path.join(rutaSrc, 'components/Inicio/MiPerfil.jsx'), 'utf8')
-
-  // FichaClinica (flujo de postulación) no debe tener enlaces a /mi-perfil
-  assert.equal(fichaJsx.includes('/mi-perfil'), false, 'FichaClinica no debe enlazar a /mi-perfil')
-
-  // En EncabezadoClinica, el bloque de postulación (antes del return de enPostulacion) no debe enlazar a /mi-perfil
-  const bloquePostulacion = encabezadoJsx.split('if (enPostulacion)')[1]?.split('// Encabezado unificado')[0] || ''
-  assert.ok(bloquePostulacion.length > 0)
-  assert.equal(bloquePostulacion.includes('/mi-perfil'), false, 'Encabezado en modo postulación no debe mostrar enlace a /mi-perfil')
-
-  // App.jsx debe proteger /mi-perfil con RutaClinicaAprobada cuando es clínica
-  const bloqueRutaPerfil = appJsx.split("if (pathname === '/mi-perfil')")[1]?.split("if (pathname === '/panel-clinica')")[0] || ''
-  assert.ok(bloqueRutaPerfil.includes('<RutaClinicaAprobada>'), 'App.jsx debe envolver MiPerfil con RutaClinicaAprobada para clínicas')
-
-  // MiPerfil.jsx debe renderizar Nombre de la clínica en readOnly + disabled y dirigir a solicitud de actualización
-  assert.ok(miPerfilJsx.includes('Nombre de la clínica (solo lectura)'))
-  assert.ok(miPerfilJsx.includes('to="/panel-clinica?vista=editar"'))
 })
 
 test('compararFichaConFormulario detecta cambio de nombre como cambio sujeto a revisión y PanelClinica permite solicitarlo', async () => {

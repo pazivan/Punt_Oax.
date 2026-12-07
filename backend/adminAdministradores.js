@@ -59,17 +59,9 @@ async function crearAdministrador(pool, cuerpo, hashearPassword, enviarDesafio, 
     // Comprobar permisos antes de consultar DNS, generar hashes o enviar correos.
     const autorizar = async (db) => {
       const cuenta = await autenticarActor(db, actor);
-      const { rows: principales } = await db.query('SELECT 1 FROM administradores WHERE es_principal');
-      if (principales.length) exigirPrincipal(cuenta);
-      else if (!REGEX_CORREO.test(correoPrincipal()) || correo !== correoPrincipal()) {
-        throw fallo(403, 'Primero debe crearse la cuenta principal configurada para esta instalación.');
-      }
-      const esPrincipal = !principales.length;
-      if (!esPrincipal) {
-        const { rows: [total] } = await db.query('SELECT count(*)::int AS cantidad FROM administradores WHERE NOT es_principal');
-        if (total.cantidad >= LIMITE) throw fallo(409, 'Ya existen cinco administradores adicionales. Elimina una cuenta antes de crear otra.');
-      }
-      return esPrincipal;
+      exigirPrincipal(cuenta);
+      const { rows: [total] } = await db.query('SELECT count(*)::int AS cantidad FROM administradores WHERE NOT es_principal');
+      if (total.cantidad >= LIMITE) throw fallo(409, 'Ya existen cinco administradores adicionales. Elimina una cuenta antes de crear otra.');
     };
     await transaccion(pool, autorizar);
     if (!permitido(correo) || !proveedor?.listo()) return { status: 503, body: { error: 'El correo no está disponible. Inténtalo más tarde.' } };
@@ -77,12 +69,12 @@ async function crearAdministrador(pool, cuerpo, hashearPassword, enviarDesafio, 
     if (!dominio.ok) return { status: 400, body: { error: dominio.error } };
     const hash = await hashearPassword(cuerpo.password);
     const cuenta = await transaccion(pool, async (db) => {
-      const principal = await autorizar(db);
+      await autorizar(db);
       const { rows: existentes } = await db.query(`SELECT 1 FROM usuarios WHERE LOWER(TRIM(correo))=$1
         UNION ALL SELECT 1 FROM clinicas WHERE LOWER(TRIM(correo_acceso))=$1`, [correo]);
       if (existentes.length) throw fallo(409, 'Ese correo ya pertenece a otra cuenta. Usa un correo disponible.');
       const { rows: [nueva] } = await db.query(`INSERT INTO administradores (nombre,correo,password_hash,es_principal)
-        VALUES ($1,$2,$3,$4) RETURNING ${COLUMNAS_PUBLICAS}`, [nombre, correo, hash, principal]);
+        VALUES ($1,$2,$3,false) RETURNING ${COLUMNAS_PUBLICAS}`, [nombre, correo, hash]);
       await registrar(db, actor.id, nueva.id_administrador, 'crear');
       return nueva;
     });
@@ -124,13 +116,12 @@ function registrarRutasAdminAdministradores(app, { pool, autenticarToken, requer
   app.get('/api/admin/administradores', ...permisos, controlar(async (req, res) => {
     const resultado = await transaccion(pool, async (db) => {
       const actor = await autenticarActor(db, req.usuario);
-      const { rows: [principal] } = await db.query('SELECT correo,correo_verificado_en FROM administradores WHERE es_principal');
+      const { rows: [principal] } = await db.query('SELECT correo_verificado_en FROM administradores WHERE es_principal');
       const { rows: [total] } = await db.query('SELECT count(*)::int AS cantidad FROM administradores WHERE NOT es_principal');
       const { rows: cuentas } = actor.es_principal ? await db.query(`SELECT ${COLUMNAS_PUBLICAS} FROM administradores ORDER BY es_principal DESC, fecha_registro, id_administrador`) : { rows: [] };
       return {
         es_principal: actor.es_principal, cuenta_id: actor.id_administrador,
-        puede_crear: actor.es_principal ? total.cantidad < LIMITE : !principal && REGEX_CORREO.test(correoPrincipal()),
-        correo_inicial: !principal ? correoPrincipal() : null,
+        puede_crear: actor.es_principal && total.cantidad < LIMITE,
         principal_pendiente: Boolean(principal && !principal.correo_verificado_en),
         limite_adicionales: LIMITE, adicionales: total.cantidad, administradores: cuentas,
       };

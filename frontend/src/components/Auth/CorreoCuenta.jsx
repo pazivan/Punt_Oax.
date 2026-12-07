@@ -7,9 +7,10 @@ import SesionEnVerificacion from './SesionEnVerificacion.jsx'
 import CodigoVerificacion from './CodigoVerificacion.jsx'
 import { ocultarCorreo } from './codigoVerificacionUtils.js'
 import { guardarVerificacionPendiente, leerVerificacionPendiente } from '../../api/verificacionPendiente'
+import { clasificarCuentaRestablecida } from '../../utils/permisos.js'
 import '../../styles/Auth.css'
 
-export default function CorreoCuenta({ modo, onVerificada, onCambiarCorreo, sesion, onCambiarCuenta }) {
+export default function CorreoCuenta({ modo, onVerificada, onCambiarCorreo, sesion, onCambiarCuenta, onSesionRestablecida }) {
   const { state, search } = useLocation()
   const navigate = useNavigate()
   const parametros = new URLSearchParams(search)
@@ -25,6 +26,10 @@ export default function CorreoCuenta({ modo, onVerificada, onCambiarCorreo, sesi
   const [error, setError] = useState('')
   const [ocupado, setOcupado] = useState(false)
   const [solicitudEnviada, setSolicitudEnviada] = useState(false)
+  const [restablecida, setRestablecida] = useState(false)
+  const avisoRestablecida = restablecida && correo.trim()
+    ? `Contraseña actualizada para ${correo.trim()}. Inicia sesión de nuevo.`
+    : ''
   const titulo = modo === 'verificar' ? 'Verifica tu correo' : modo === 'solicitar' ? 'Recupera tu contraseña' : 'Nueva contraseña'
 
   useEffect(() => {
@@ -44,7 +49,7 @@ export default function CorreoCuenta({ modo, onVerificada, onCambiarCorreo, sesi
 
   async function ejecutar(e) {
     e.preventDefault()
-    if (ocupado) return
+    if (ocupado || verificado || restablecida) return
     setOcupado(true); setError(''); setMensaje('')
     try {
       if (modo === 'verificar') {
@@ -61,7 +66,19 @@ export default function CorreoCuenta({ modo, onVerificada, onCambiarCorreo, sesi
         if (!validarPassword(password) || password !== confirmacion) throw new Error(PASSWORD_REQUISITOS + ' Las contraseñas deben coincidir.')
         await restablecerPassword(rol, correo, token, password)
         setPassword(''); setConfirmacion('')
-        navigate('/login', { replace: true, state: { aviso: 'Contraseña actualizada. Inicia sesión de nuevo.', tipo: rol } })
+        setRestablecida(true)
+        const aviso = `Contraseña actualizada para ${correo.trim()}. Inicia sesión de nuevo.`
+        const destino = clasificarCuentaRestablecida(sesion, rol, correo)
+        if (destino === 'sin_sesion') {
+          navigate('/login', { replace: true, state: { aviso, tipo: rol } })
+        } else if (destino === 'misma_cuenta' && onSesionRestablecida) {
+          onSesionRestablecida(aviso, rol)
+        } else {
+          const correoSesion = sesion.cuenta?.correo || sesion.cuenta?.correo_acceso || ''
+          setMensaje(destino === 'otra_cuenta'
+            ? `${aviso} La sesión abierta en este navegador sigue siendo ${correoSesion}. No se cambió automáticamente; para entrar con la cuenta restablecida, cierra la sesión actual desde esta página.`
+            : aviso)
+        }
       }
     } catch (err) { setError(err.message); if (modo === 'verificar') setDigitos(['', '', '', '', '', '']) }
     finally { setOcupado(false) }
@@ -113,10 +130,10 @@ export default function CorreoCuenta({ modo, onVerificada, onCambiarCorreo, sesi
         {modo === 'verificar' && <CodigoVerificacion digitos={digitos} onChange={(valor) => { setDigitos(valor); setError('') }}
           error={error} correcto={verificado} disabled={ocupado || verificado} />}
         {modo === 'restablecer' && <><div className="auth-input-group"><label className="auth-label" htmlFor="nueva-password">Nueva contraseña</label>
-          <CampoPassword id="nueva-password" etiqueta="nueva contraseña" className="auth-input" required autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} /></div>
+          <CampoPassword id="nueva-password" etiqueta="nueva contraseña" className="auth-input" required autoComplete="new-password" value={password} disabled={ocupado || restablecida} onChange={(e) => setPassword(e.target.value)} /></div>
           <div className="auth-input-group"><label className="auth-label" htmlFor="confirmar-password">Confirmar contraseña</label>
-          <CampoPassword id="confirmar-password" etiqueta="confirmación de contraseña" className="auth-input" required autoComplete="new-password" value={confirmacion} onChange={(e) => setConfirmacion(e.target.value)} /></div></>}
-        <button className="auth-submit-btn" disabled={ocupado || verificado}>{verificado ? 'Correo verificado' : ocupado ? 'Procesando…' : modo === 'verificar' ? 'Verificar correo' : modo === 'solicitar' ? 'Enviar enlace' : 'Cambiar contraseña'}</button>
+          <CampoPassword id="confirmar-password" etiqueta="confirmación de contraseña" className="auth-input" required autoComplete="new-password" value={confirmacion} disabled={ocupado || restablecida} onChange={(e) => setConfirmacion(e.target.value)} /></div></>}
+        <button className="auth-submit-btn" disabled={ocupado || verificado || restablecida}>{restablecida ? 'Contraseña actualizada' : verificado ? 'Correo verificado' : ocupado ? 'Procesando…' : modo === 'verificar' ? 'Verificar correo' : modo === 'solicitar' ? 'Enviar enlace' : 'Cambiar contraseña'}</button>
       </form>
       <div className="auth-bottom-links auth-verify-links">
         {modo === 'verificar' && (
@@ -125,7 +142,7 @@ export default function CorreoCuenta({ modo, onVerificada, onCambiarCorreo, sesi
           </button>
         )}
         <p>
-          {sesion ? <button type="button" className="auth-inline-link auth-secondary-link" onClick={onCambiarCuenta}>
+          {sesion ? <button type="button" className="auth-inline-link auth-secondary-link" onClick={() => onCambiarCuenta?.(rol, avisoRestablecida || undefined)}>
             Cerrar sesión e ir al acceso
           </button> : <Link to="/login" state={{ tipo: rol }} className="auth-inline-link auth-secondary-link">
             Volver a iniciar sesión
