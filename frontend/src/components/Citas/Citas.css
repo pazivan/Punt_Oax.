@@ -18,7 +18,7 @@
 .citas-clinica h1, .citas-clinica h2, .citas-clinica h3, .citas-clinica p { margin: 0; }
 .citas-clinica h1, .citas-clinica h2, .citas-clinica h3 {
   color: var(--citas-verde-oscuro);
-  font-family: var(--serif);
+  font-family: var(--heading);
   font-weight: 700;
   letter-spacing: -.025em;
 }
@@ -40,7 +40,7 @@
   gap: 10px;
   white-space: nowrap;
   color: var(--citas-verde-oscuro);
-  font: 700 21px/1 var(--serif);
+  font: 700 21px/1 var(--heading);
 }
 .citas-nav-enlaces { display: flex; align-items: center; gap: 7px; flex: 1; }
 .citas-nav-enlaces a, .citas-nav-activo {
@@ -208,7 +208,7 @@
 }
 
 .citas-kpi-valor {
-  font-family: var(--serif);
+  font-family: var(--heading);
   font-size: 26px;
   font-weight: 700;
   line-height: 1.1;
@@ -286,7 +286,7 @@
 .citas-mes-titulo {
   min-width: 148px;
   text-align: center;
-  font-family: var(--serif);
+  font-family: var(--heading);
   font-size: 15px;
   color: #001d14;
 }

@@ -4,7 +4,7 @@
 .puntoax-topbar { position: relative; z-index: 401; background: #fff; display: flex; justify-content: space-between; align-items: center; gap: 22px; padding: 14px 5%; min-height: 70px; border-bottom: 1px solid #e6ebe6; }
 .puntoax-topbar a { color: #334f42; text-decoration: none; }
 .puntoax-topbar a:hover { text-decoration: underline; }
-.puntoax-logo { font-family: var(--serif); font-weight: bold; font-size: 25px; color: #163b2c !important; }
+.puntoax-logo { font-family: var(--heading); font-weight: bold; font-size: 25px; color: #163b2c !important; }
 .puntoax-logo-dot { color: #b5cbbd; }
 .puntoax-topbar nav { display: flex; gap: 32px; align-items: center; color: #707d73; }
 .puntoax-topbar nav .puntoax-topbar-active { background: var(--pverde); color: white; border-radius: 5px; padding: 10px 17px; }
@@ -15,7 +15,7 @@
 .puntoax-barra-lateral { background: #fff; border-right: 1px solid #e3e8e1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
 .puntoax-lateral-titulo { padding: 25px 25px 18px; }
 .puntoax-kicker { font-size: 11px; font-weight: bold; letter-spacing: 2px; color: #6c816e; }
-.puntoax-lateral-titulo h1 { margin: 12px 0 9px !important; font-size: 29px !important; line-height: 1.12; font-family: var(--serif); letter-spacing: -0.5px; font-weight: 400; color: #1b3b2d; }
+.puntoax-lateral-titulo h1 { margin: 12px 0 9px !important; font-size: 29px !important; line-height: 1.12; font-family: var(--heading); letter-spacing: -0.5px; font-weight: 400; color: #1b3b2d; }
 .puntoax-lateral-titulo p { font-size: 13px; color: #7b857e; line-height: 1.5; }
 .puntoax-filtros { padding: 0 25px 20px; display: flex; flex-direction: column; gap: 8px; border-bottom: 1px solid #e7ebe7; }
 .puntoax-filtros label { font-size: 12px; color: #465d4d; font-weight: 600; margin-top: 6px; }
@@ -58,7 +58,7 @@
 .puntoax-ficha-sobretitulo { letter-spacing: 2px; font-size: 11px; font-weight: 700; color: #6f7d70; }
 .puntoax-cerrar { font-size: 26px; font-weight: 300; background: #fff; color: #63776d; border: 1px solid #d9e0da; height: 38px; width: 38px; line-height: 1; border-radius: 8px; cursor: pointer; }
 .puntoax-cerrar:focus-visible, .puntoax-btn:focus-visible { outline: 3px solid #8ab29a; outline-offset: 2px; }
-.puntoax-ficha h2 { font: normal 32px/1.18 var(--serif); letter-spacing: -.4px; color: #284537; margin: 20px 0 12px; }
+.puntoax-ficha h2 { font: normal 32px/1.18 var(--heading); letter-spacing: -.4px; color: #284537; margin: 20px 0 12px; }
 .puntoax-ficha-descripcion { font-size: 13px; line-height: 1.65; color: #64736a; margin-bottom: 18px; }
 .puntoax-ficha-datos { margin: 23px 0 16px; display: grid; gap: 17px; }
 .puntoax-ficha-campo { display: grid; grid-template-columns: 155px minmax(0, 1fr); gap: 12px; line-height: 1.55; font-size: 13px; }

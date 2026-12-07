@@ -21,7 +21,7 @@
   background: #edf4f0;
   border: 1px solid #cdded5;
   color: #103328;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--mono);
   font-size: 0.84em;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -57,7 +57,7 @@
 }
 
 .ref-corta-uuid {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--mono);
   font-size: 11px;
   color: #5b6862;
   word-break: break-all;

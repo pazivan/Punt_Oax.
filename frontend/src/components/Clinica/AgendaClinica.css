@@ -42,7 +42,7 @@
 
 .agenda-encabezado h1 {
   margin: 0;
-  font-family: var(--serif);
+  font-family: var(--heading);
   font-size: clamp(30px, 4vw, 42px);
   line-height: 1.12;
   letter-spacing: -.025em;
@@ -83,7 +83,7 @@
 
 .agenda-card-titulo h2 {
   margin: 0;
-  font-family: var(--serif);
+  font-family: var(--heading);
   font-size: 22px;
   line-height: 1.25;
   letter-spacing: -.02em;

@@ -44,7 +44,7 @@
 }
 
 .ficha-brand {
-  font-family: var(--serif);
+  font-family: var(--heading);
   font-size: 20px;
   font-weight: 700;
   letter-spacing: -0.4px;
@@ -95,7 +95,7 @@
 }
 
 .ficha-publicada h1 {
-  font-family: var(--serif);
+  font-family: var(--heading);
   font-size: clamp(30px, 4vw, 42px);
   color: #103328;
   margin: 12px 0;
@@ -164,7 +164,7 @@
 .ficha-pending h1,
 .ficha-state-card h1 {
   margin: 0 0 10px;
-  font-family: var(--serif);
+  font-family: var(--heading);
   font-size: 36px;
   line-height: 1.15;
   color: #001D14;
@@ -251,7 +251,7 @@
   border-radius: 999px;
   background: #103328;
   color: #FFFFFF;
-  font-family: var(--serif);
+  font-family: var(--heading);
   font-size: 14px;
   font-weight: 700;
 }
@@ -259,7 +259,7 @@
 .ficha-section-heading h2 {
   margin: 1px 0 3px;
   color: #103328;
-  font-family: var(--serif);
+  font-family: var(--heading);
   font-size: 21px;
   line-height: 1.2;
 }
@@ -771,7 +771,7 @@
 .ficha-summary h2 {
   margin: 0 0 8px;
   color: #103328;
-  font-family: var(--serif);
+  font-family: var(--heading);
   font-size: 19px;
 }
 
@@ -924,7 +924,7 @@
 
 .ficha-modal h2 {
   margin: 0 0 18px;
-  font-family: var(--serif);
+  font-family: var(--heading);
   font-size: 24px;
   color: #001D14;
 }
@@ -1031,7 +1031,7 @@
   min-height: 100vh;
   background: linear-gradient(0deg, #F9F9F8, #F9F9F8), #FFFFFF;
   color: #001D14;
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   box-sizing: border-box;
 }
 
@@ -1080,7 +1080,7 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
-  font-family: 'Liberation Serif', Georgia, serif;
+  font-family: var(--heading);
   font-style: normal;
   font-weight: 700;
   font-size: 16px;
@@ -1100,7 +1100,7 @@
 }
 
 .panel-clinica-top-link {
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-style: normal;
   font-weight: 400;
   font-size: 14px;
@@ -1133,7 +1133,7 @@
   justify-content: center;
   padding: 8px 16px;
   height: 36px;
-  font-family: 'Liberation Serif', Georgia, serif;
+  font-family: var(--heading);
   font-style: normal;
   font-weight: 400;
   font-size: 14px;
@@ -1153,7 +1153,7 @@
   background: #001D14;
   border-radius: 8px;
   border: none;
-  font-family: 'Liberation Serif', Georgia, serif;
+  font-family: var(--heading);
   font-style: normal;
   font-weight: 400;
   font-size: 14px;
@@ -1234,7 +1234,7 @@
 }
 
 .panel-clinica-eyebrow {
-  font-family: 'Liberation Serif', Georgia, serif;
+  font-family: var(--heading);
   font-style: normal;
   font-weight: 400;
   font-size: 12px;
@@ -1257,7 +1257,7 @@
 
 .panel-clinica-title {
   margin: 0;
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-style: normal;
   font-weight: 700;
   font-size: 36px;
@@ -1278,7 +1278,7 @@
 
 .panel-clinica-subtitle {
   margin: 0;
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-style: normal;
   font-weight: 400;
   font-size: 16px;
@@ -1319,7 +1319,7 @@
   margin: 0;
   width: 100%;
   height: 24px;
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-style: normal;
   font-weight: 700;
   font-size: 18px;
@@ -1350,7 +1350,7 @@
   border-radius: 8px;
   border: none;
   background: transparent;
-  font-family: 'Liberation Serif', Georgia, serif;
+  font-family: var(--heading);
   font-style: normal;
   font-weight: 400;
   font-size: 16px;
@@ -1401,7 +1401,7 @@
   height: 24px;
   background: #D6E6E0;
   border-radius: 9999px;
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-style: normal;
   font-weight: 700;
   font-size: 12px;
@@ -1411,7 +1411,7 @@
 }
 
 .panel-clinica-access-email {
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-size: 12px;
   color: #596763;
 }
@@ -1428,7 +1428,7 @@
 
 .panel-clinica-welcome-title {
   margin: 0;
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-style: normal;
   font-weight: 700;
   font-size: 24px;
@@ -1449,7 +1449,7 @@
 
 .panel-clinica-center-meta {
   margin: 0;
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-style: normal;
   font-weight: 400;
   font-size: 14px;
@@ -1485,7 +1485,7 @@
 }
 
 .panel-clinica-stat-value {
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-style: normal;
   font-weight: 700;
   font-size: 24px;
@@ -1496,7 +1496,7 @@
 }
 
 .panel-clinica-stat-label {
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-style: normal;
   font-weight: 400;
   font-size: 12px;
@@ -1525,7 +1525,7 @@
 
 .panel-clinica-section-title {
   margin: 0;
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-style: normal;
   font-weight: 700;
   font-size: 18px;
@@ -1567,7 +1567,7 @@
 }
 
 .panel-clinica-label {
-  font-family: 'Liberation Serif', Georgia, serif;
+  font-family: var(--heading);
   font-style: normal;
   font-weight: 400;
   font-size: 12px;
@@ -1586,7 +1586,7 @@
   border: 1px solid rgba(193, 200, 195, 0.3);
   box-shadow: 0px 1px 2px rgba(0, 0, 0, 0.05);
   border-radius: 8px;
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-style: normal;
   font-weight: 400;
   font-size: 14px;
@@ -1610,7 +1610,7 @@
   border: 1px solid rgba(193, 200, 195, 0.3);
   box-shadow: 0px 1px 2px rgba(0, 0, 0, 0.05);
   border-radius: 8px;
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-style: normal;
   font-weight: 400;
   font-size: 14px;
@@ -1657,7 +1657,7 @@
   background: #EDEEED;
   border: none;
   border-radius: 8px;
-  font-family: 'Liberation Serif', Georgia, serif;
+  font-family: var(--heading);
   font-style: normal;
   font-weight: 400;
   font-size: 14px;
@@ -1684,7 +1684,7 @@
   background: #103328;
   border: none;
   border-radius: 8px;
-  font-family: 'Liberation Serif', Georgia, serif;
+  font-family: var(--heading);
   font-style: normal;
   font-weight: 400;
   font-size: 14px;
@@ -1717,7 +1717,7 @@
   background: transparent;
   border: none;
   padding: 0;
-  font-family: 'Liberation Serif', Georgia, serif;
+  font-family: var(--heading);
   font-weight: 700;
   font-size: 18px;
   color: #001D14;
@@ -1729,7 +1729,7 @@
   border-radius: 9999px;
   background: #D6E6E0;
   color: #103328;
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-size: 11px;
   font-weight: 700;
   letter-spacing: 0.04em;
@@ -1742,7 +1742,7 @@
   border-radius: 8px;
   border: none;
   background: transparent;
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-size: 14px;
   font-weight: 500;
   color: #414845;
@@ -1775,7 +1775,7 @@
 }
 
 .panel-clinica-account-text {
-  font-family: 'Liberation Serif', Georgia, serif;
+  font-family: var(--heading);
   font-size: 13px;
   font-weight: 700;
   color: #001D14;
@@ -1794,7 +1794,7 @@
   border: none;
   background: #103328;
   color: #FFFFFF;
-  font-family: 'Liberation Serif', Georgia, serif;
+  font-family: var(--heading);
   font-size: 13px;
   cursor: pointer;
 }
@@ -1812,7 +1812,7 @@
   border: 1px solid #C5EBDA;
   background: #F4F8F6;
   color: #001D14;
-  font-family: 'Liberation Serif', Georgia, serif;
+  font-family: var(--heading);
   font-size: 13px;
   font-weight: 700;
   cursor: pointer;
@@ -1883,7 +1883,7 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-family: 'Liberation Serif', Georgia, serif;
+  font-family: var(--heading);
   font-size: 12px;
   color: #596763;
 }
@@ -1958,7 +1958,7 @@
   border: none;
   background: #103328;
   color: #FFFFFF;
-  font-family: 'Liberation Serif', Georgia, serif;
+  font-family: var(--heading);
   font-size: 13px;
   cursor: pointer;
 }
@@ -2077,7 +2077,7 @@
 
 .panel-clinica-footer-text {
   margin: 0;
-  font-family: 'Nimbus Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-family: var(--sans);
   font-style: normal;
   font-weight: 400;
   font-size: 12px;

@@ -30,7 +30,7 @@
   align-items: center;
   gap: 44px;
 }
-.detalle-logo { font-family: var(--serif); font-weight: 700; font-size: 18px; text-decoration: none; white-space: nowrap; }
+.detalle-logo { font-family: var(--heading); font-weight: 700; font-size: 18px; text-decoration: none; white-space: nowrap; }
 .detalle-nav { display: flex; align-items: center; gap: 12px; flex: 1; }
 .detalle-nav a, .detalle-nav span { display: inline-block; font-size: 13px; padding: 11px 14px; text-decoration: none; white-space: nowrap; }
 .detalle-nav span { color: #69716c; cursor: default; }
