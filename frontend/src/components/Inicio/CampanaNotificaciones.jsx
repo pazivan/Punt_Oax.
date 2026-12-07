@@ -9,7 +9,7 @@ import {
   MapPin,
   X,
 } from 'lucide-react';
-import { consultarCitasUsuario, consultarMisSolicitudesClinica, consultarSolicitudesAvisosAdmin } from '../../api/auth.js';
+import { consultarCitasUsuario, consultarAvisosClinica, consultarSolicitudesAvisosAdmin } from '../../api/auth.js';
 import { avisosMostrados } from '../../utils/avisosNotificaciones.js';
 import useAvisosPendientes from '../../utils/useAvisosPendientes.js';
 import {
@@ -46,6 +46,7 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
   const [esMovil, setEsMovil] = useState(detectarMovilNotif);
   const [citasInternas, setCitasInternas] = useState(null);
   const [solicitudesInternas, setSolicitudesInternas] = useState(null);
+  const [reservasInternas, setReservasInternas] = useState(null);
   const [errorCitas, setErrorCitas] = useState(false);
   const [avisosCargados, setAvisosCargados] = useState(null);
   const [errorReconocer, setErrorReconocer] = useState(false);
@@ -90,60 +91,68 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
   }, [abierto, esMovil]);
 
   useEffect(() => {
-    if (esClinica || esAdministrador) {
-      let activo = true;
-      const consultar = esAdministrador ? consultarSolicitudesAvisosAdmin : consultarMisSolicitudesClinica;
-      consultar({ segundoPlano: !abierto })
-        .then((res) => {
+    if (!esClinica && !esAdministrador && (!esUsuarioNormal || (!abierto && Array.isArray(citasPreCargadas)))) return undefined;
+    let activo = true;
+    let consultando = false;
+    const actualizar = async (segundoPlano) => {
+      if (!activo || consultando) return;
+      consultando = true;
+      try {
+        let avisos;
+        if (esClinica || esAdministrador) {
+          const consultar = esAdministrador ? consultarSolicitudesAvisosAdmin : consultarAvisosClinica;
+          const res = await consultar({ segundoPlano });
           if (!activo) return;
           if (!Array.isArray(res?.solicitudes)) throw new Error('Respuesta incompleta');
+          if (esClinica && !Array.isArray(res?.reservas)) throw new Error('Respuesta incompleta');
           setSolicitudesInternas({ identidad, solicitudes: res.solicitudes });
-          if (abierto) setAvisosCargados({ identidad, avisos: avisosMostrados(esAdministrador ? { solicitudesAdministracion: res.solicitudes } : { solicitudes: res.solicitudes }) });
-          setErrorCitas(false);
-        })
-        .catch(() => {
+          if (esClinica) setReservasInternas({ identidad, reservas: res.reservas });
+          avisos = avisosMostrados(esAdministrador ? { solicitudesAdministracion: res.solicitudes } : { solicitudes: res.solicitudes, reservas: res.reservas });
+        } else {
+          const res = await consultarCitasUsuario({ forzar: abierto, segundoPlano });
           if (!activo) return;
-          setErrorCitas(true);
-        })
-        .finally(() => {
-          if (activo) setCargando(false);
-        });
-      return () => {
-        activo = false;
-      };
-    }
-
-    if (!esUsuarioNormal || (!abierto && Array.isArray(citasPreCargadas))) return undefined;
-
-    let activo = true;
-    consultarCitasUsuario({ forzar: abierto, segundoPlano: !abierto })
-      .then((res) => {
-        if (!activo) return;
-        if (!Array.isArray(res?.citas)) throw new Error('Respuesta incompleta');
-        setCitasInternas({
-          identidad, precarga: citasPreCargadas, citas: res.citas,
-        });
+          if (!Array.isArray(res?.citas)) throw new Error('Respuesta incompleta');
+          setCitasInternas({ identidad, precarga: citasPreCargadas, citas: res.citas });
+          avisos = avisosMostrados({ citas: res.citas });
+          setAhora(Date.now());
+        }
         setErrorCitas(false);
-        setAhora(Date.now());
-        if (abierto) setAvisosCargados({ identidad, avisos: avisosMostrados({ citas: res.citas }) });
-      })
-      .catch(() => {
-        if (!activo) return;
-        setErrorCitas(true);
-      })
-      .finally(() => {
+        if (abierto) setAvisosCargados(actual => actual?.identidad === identidad &&
+          JSON.stringify(actual.avisos) === JSON.stringify(avisos) ? actual : { identidad, avisos });
+      } catch {
+        if (activo) setErrorCitas(true);
+      } finally {
+        consultando = false;
         if (activo) setCargando(false);
-      });
-
+      }
+    };
+    const refrescarVisible = (evento) => {
+      if (document.visibilityState === 'hidden') return;
+      // Un panel que recibió la respuesta en segundo plano aún no se ha visto.
+      if (evento?.type === 'visibilitychange') setAvisosCargados(null);
+      actualizar(true);
+    };
+    actualizar(!abierto);
+    // El panel abierto también debe recibir cambios; actualizar solo el contador deja datos antiguos.
+    const intervalo = abierto ? setInterval(refrescarVisible, 10000) : null;
+    if (abierto) {
+      window.addEventListener('focus', refrescarVisible);
+      window.addEventListener('online', refrescarVisible);
+      document.addEventListener('visibilitychange', refrescarVisible);
+    }
     return () => {
       activo = false;
+      clearInterval(intervalo);
+      window.removeEventListener('focus', refrescarVisible);
+      window.removeEventListener('online', refrescarVisible);
+      document.removeEventListener('visibilitychange', refrescarVisible);
     };
   }, [esUsuarioNormal, esClinica, esAdministrador, citasPreCargadas, abierto, cuentaId, identidad, recargaTrigger]);
 
   // El efecto corre después de presentar el panel cargado. No reconoce precargas,
   // páginas no recibidas ni avisos posteriores a esta respuesta.
   useEffect(() => {
-    if (!abierto || cargando || errorCitas || avisosCargados?.identidad !== identidad) return undefined;
+    if (!abierto || cargando || errorCitas || document.visibilityState === 'hidden' || avisosCargados?.identidad !== identidad) return undefined;
     let activo = true;
     reconocer(avisosCargados.avisos)
       .then(() => { if (activo) setErrorReconocer(false); })
@@ -229,7 +238,8 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
   if (!esUsuarioNormal && !esClinica && !esAdministrador) return null;
 
   if (esClinica || esAdministrador) {
-    const totalResueltas = solicitudesResueltas.length;
+    const reservas = reservasInternas?.identidad === identidad ? reservasInternas.reservas : SIN_CITAS;
+    const totalResueltas = solicitudesResueltas.length + reservas.length;
     const destinoBase = esAdministrador ? '/admin?estado=pendiente' : enPostulacion ? '/mi-clinica?vista=solicitudes' : '/panel-clinica?vista=solicitudes';
     return (
       <div className="notif-wrapper" ref={contenedorRef}>
@@ -249,11 +259,11 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
           }}
           aria-label={
             pendientes > 0
-              ? `Notificaciones: ${pendientes} solicitud${pendientes === 1 ? '' : 'es'} pendiente${pendientes === 1 ? '' : 's'}`
-              : 'Notificaciones de solicitudes'
+              ? `Notificaciones: ${pendientes} ${esAdministrador ? 'solicitud' : 'aviso'}${pendientes === 1 ? '' : esAdministrador ? 'es' : 's'} pendiente${pendientes === 1 ? '' : 's'}`
+              : esAdministrador ? 'Notificaciones de solicitudes' : 'Notificaciones de la clínica'
           }
           aria-expanded={abierto}
-          title={esAdministrador ? 'Solicitudes por revisar' : 'Resoluciones de solicitudes'}
+          title={esAdministrador ? 'Solicitudes por revisar' : 'Citas y solicitudes'}
         >
           <Bell size={18} color="#001D14" />
           {pendientes > 0 && (
@@ -269,12 +279,12 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
             className={`notif-dropdown${esMovil ? ' is-mobile-sheet' : ''}`}
             role="dialog"
             aria-modal={esMovil ? 'true' : undefined}
-            aria-label={esAdministrador ? 'Solicitudes por revisar' : 'Resoluciones de solicitudes'}
+            aria-label={esAdministrador ? 'Solicitudes por revisar' : 'Notificaciones de la clínica'}
           >
             <header className="notif-dropdown-header">
               <div className="notif-dropdown-header-text">
-                <span className="notif-dropdown-eyebrow">SEGUIMIENTO ADMINISTRATIVO</span>
-                <h3 className="notif-dropdown-title">{esAdministrador ? 'Solicitudes por revisar' : 'Solicitudes resueltas'}</h3>
+                <span className="notif-dropdown-eyebrow">{esAdministrador ? 'SEGUIMIENTO ADMINISTRATIVO' : 'CITAS Y SOLICITUDES'}</span>
+                <h3 className="notif-dropdown-title">{esAdministrador ? 'Solicitudes por revisar' : 'Notificaciones de la clínica'}</h3>
               </div>
               <button
                 type="button"
@@ -294,20 +304,39 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
                 </p>
               )}
               {cargando ? (
-                <p className="notif-empty-text">Consultando tus solicitudes…</p>
+                <p className="notif-empty-text">Consultando tus avisos…</p>
               ) : errorCitas ? (
                 <p className="notif-empty-text" role="alert">
-                  No se pudieron consultar tus solicitudes. Cierra y vuelve a abrir para reintentar.
+                  No se pudieron consultar tus avisos. Se reintentará automáticamente; también puedes cerrar y volver a abrir.
                 </p>
               ) : totalResueltas === 0 ? (
                 <div className="notif-empty-box">
                   <CalendarClock size={24} color="#596763" aria-hidden="true" />
-                  <p className="notif-empty-title">{esAdministrador ? 'Sin solicitudes pendientes' : 'Sin resoluciones nuevas'}</p>
+                  <p className="notif-empty-title">{esAdministrador ? 'Sin solicitudes pendientes' : 'Sin avisos nuevos'}</p>
                   <p className="notif-empty-text">
-                    {esAdministrador ? 'Las nuevas postulaciones y solicitudes de actualización aparecerán aquí. Leer un aviso no resuelve la solicitud.' : 'Cuando el administrador apruebe o rechace una solicitud, verás el dictamen y sus comentarios aquí.'}
+                    {esAdministrador ? 'Las nuevas postulaciones y solicitudes de actualización aparecerán aquí. Leer un aviso no resuelve la solicitud.' : 'Aquí aparecerán las nuevas citas agendadas y las aprobaciones o rechazos de tus solicitudes.'}
                   </p>
                 </div>
               ) : (
+                <>
+                {reservas.length > 0 && <>
+                  <h4 className="notif-empty-title notif-section-title">Citas agendadas</h4>
+                  <ul className="notif-list">
+                    {reservas.map(cita => <li key={cita.id_cita} className="notif-item">
+                      <Link to={`/mi-clinica/citas?cita=${encodeURIComponent(cita.id_cita)}`}
+                        className="notif-footer-link notif-reserva-link" onClick={() => setAbierto(false)}>
+                        <div>
+                          <span className="notif-countdown-pill">{cita.visto ? 'Cita agendada' : 'Nueva cita'}</span>
+                          <p className="notif-date-text">{cita.nombre_servicio}</p>
+                          <p className="notif-location-text">{formatearFechaCita(cita.fecha_hora_inicio)}</p>
+                          <p className="notif-location-text">{cita.codigo_referencia} · Ver cita</p>
+                        </div>
+                        <ArrowRight size={14} aria-hidden="true" />
+                      </Link>
+                    </li>)}
+                  </ul>
+                </>}
+                {esClinica && solicitudesResueltas.length > 0 && <h4 className="notif-empty-title notif-section-title">Solicitudes resueltas</h4>}
                 <ul className="notif-list">
                   {solicitudesResueltas.map((sol) => (
                     <li key={sol.id_solicitud} className="notif-item">
@@ -342,10 +371,14 @@ export default function CampanaNotificaciones({ sesion, citasPreCargadas = null,
                     </li>
                   ))}
                 </ul>
+                </>
               )}
             </div>
 
-            <footer className="notif-dropdown-footer">
+            <footer className={`notif-dropdown-footer${esClinica ? ' notif-dropdown-footer--clinica' : ''}`}>
+              {esClinica && !enPostulacion && <Link to="/mi-clinica/citas" className="notif-footer-link" onClick={() => setAbierto(false)}>
+                <span>Ver mis citas</span><ArrowRight size={14} aria-hidden="true" />
+              </Link>}
               <Link
                 to={destinoBase}
                 className="notif-footer-link"

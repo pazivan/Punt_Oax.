@@ -4408,6 +4408,14 @@ html {
   text-decoration: underline;
 }
 
+.notif-section-title { margin: 16px 0 8px; }
+.notif-section-title:first-child { margin-top: 0; }
+.notif-dropdown-footer--clinica { flex-direction: column; gap: 12px; }
+.notif-dropdown-footer--clinica .notif-footer-link,
+.notif-reserva-link { justify-content: space-between; }
+.notif-reserva-link > div { min-width: 0; overflow-wrap: anywhere; }
+.notif-reserva-link > svg { flex-shrink: 0; }
+
 /* Banner de recordatorio en la vista de Inicio */
 .notif-banner {
   width: 100%;

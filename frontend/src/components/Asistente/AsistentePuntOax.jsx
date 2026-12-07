@@ -347,6 +347,13 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
 
   const esPacienteAutenticado = sesion?.tipo === 'usuario'
 
+  function minimizarAlNavegar(evento) {
+    const enlace = evento.target.closest('a[href]')
+    if (!enlace || evento.button !== 0 || evento.ctrlKey || evento.metaKey || evento.shiftKey || evento.altKey) return
+    if (enlace.target === '_blank' || window.innerWidth > 520) return
+    if (new URL(enlace.href).origin === window.location.origin) setAbierto(false)
+  }
+
   if (!abierto && ocultoPorCapa) {
     return null
   }
@@ -430,7 +437,7 @@ export default function AsistentePuntOax({ abiertoInicial = false, sesion = null
             )}
           </div>
 
-          <div ref={listaRef} className="puntoax-asistente-mensajes" aria-live="polite">
+          <div ref={listaRef} className="puntoax-asistente-mensajes" aria-live="polite" onClick={minimizarAlNavegar}>
             {mensajes.map((m) => (
               <div
                 key={m.id}

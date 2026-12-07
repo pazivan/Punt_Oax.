@@ -145,7 +145,7 @@ const DECLARACIONES_FUNCIONES = [
   {
     name: "consultarRequisitos",
     description:
-      "Consulta los requisitos y si se requiere cita previa para los servicios de un centro aprobado o por servicio/municipio, diferenciando datos confirmados de pendientes.",
+      "Consulta los requisitos y si se requiere cita previa para los servicios de un centro aprobado o por servicio/municipio. Permite buscar un documento mencionado en los requisitos registrados, sin afirmar que sea suficiente ni el único aceptado, diferenciando datos confirmados de pendientes.",
     parameters: {
       type: "OBJECT",
       properties: {
@@ -153,6 +153,7 @@ const DECLARACIONES_FUNCIONES = [
         nombre: { type: "STRING", description: "Nombre aproximado del centro de salud." },
         servicio: { type: "STRING", description: "Filtro opcional: 'its', 'ile' o 'ambos'.", enum: ["its", "ile", "ambos"] },
         municipio: { type: "STRING", description: "Municipio opcional si no se especifica una clínica." },
+        requisito: { type: "STRING", description: "Documento o frase que debe aparecer en los requisitos registrados, por ejemplo INE. No equivale a confirmar que sea el único documento necesario." },
       },
     },
   },
@@ -250,6 +251,15 @@ function normalizarServicio(valor) {
   if (limpio === "aborto" || limpio === "ile") return "ile";
   if (limpio === "its" || limpio === "ambos") return limpio;
   return "";
+}
+
+function normalizarRequisito(valor, max = 100) {
+  return normalizarTexto(valor, max).normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase().replace(/\s+/g, ' ');
+}
+
+function patronRequisito(valor) {
+  return normalizarRequisito(valor).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/ /g, '\\s+');
 }
 
 function obtenerAppUrlBase(appUrl = process.env.APP_URL) {
@@ -496,6 +506,17 @@ async function buscarCentros(pool, args = {}) {
   }
 
   aplicarFiltroServicioSQL(condiciones, valores, servicio);
+  // Filtrar antes del límite: una coincidencia puede estar después de los primeros cinco centros.
+  if (normalizarRequisito(args?.requisito)) {
+    const filtros = ['cs.id_clinica = c.id_clinica', 'cs.activo = TRUE', 's.activo = TRUE'];
+    valores.push(`\\m${patronRequisito(args.requisito)}\\M`);
+    filtros.push(`translate(LOWER(COALESCE(cs.requisitos, '')), 'áéíóúüñ', 'aeiouun') ~ $${valores.length}`);
+    if (servicio === 'its' || servicio === 'ile') {
+      valores.push(servicio);
+      filtros.push(`(LOWER(TRIM(COALESCE(s.categoria, ''))) = $${valores.length} OR LOWER(s.nombre) LIKE '%' || $${valores.length} || '%')`);
+    }
+    condiciones.push(`EXISTS (SELECT 1 FROM clinicas_servicios cs INNER JOIN servicios s ON s.id_servicio = cs.id_servicio WHERE ${filtros.join(' AND ')})`);
+  }
   valores.push(limite);
 
   const { rows } = await pool.query(
@@ -730,6 +751,12 @@ async function consultarCostosORequisitos(pool, args = {}, modo = "costos") {
   const nombre = normalizarTexto(args?.nombre, 120);
   const servicioFiltro = normalizarServicio(args?.servicio);
   const municipio = normalizarTexto(args?.municipio, 100);
+  const requisito = modo === 'requisitos' ? normalizarTexto(args?.requisito, 100) : '';
+  const patron = requisito ? new RegExp(`(?:^|\\W)${patronRequisito(requisito)}(?:\\W|$)`) : null;
+  const seleccionarServicios = servicios => filtrarServicios(servicios, servicioFiltro)
+    .filter(s => !patron || patron.test(normalizarRequisito(s.requisitos, Infinity)));
+  const filtroResultado = requisito ? { requisito_buscado: requisito } : {};
+  const sinCoincidencias = `No encontré centros aprobados que mencionen ${requisito} en sus requisitos registrados para esa búsqueda. Esto no significa que otros centros no lo acepten; confirma directamente con ellos.`;
 
   const construirItems = (servicios, verificacionDatos) => servicios.map((s) => ({
     servicio: s.nombre,
@@ -745,8 +772,10 @@ async function consultarCostosORequisitos(pool, args = {}, modo = "costos") {
     if (!resolucion.encontrado) return { encontrado: false, centros: [] };
 
     const c = resolucion.clinica;
-    const servicios = filtrarServicios(await obtenerServiciosClinica(pool, c.id_clinica), servicioFiltro);
+    const servicios = seleccionarServicios(await obtenerServiciosClinica(pool, c.id_clinica));
+    if (requisito && !servicios.length) return { encontrado: false, centros: [], ...filtroResultado, aviso: sinCoincidencias };
     return {
+      ...filtroResultado,
       encontrado: true,
       fuente_datos: "clinicas_servicios",
       centro: {
@@ -764,6 +793,7 @@ async function consultarCostosORequisitos(pool, args = {}, modo = "costos") {
     municipio,
     servicio: servicioFiltro || undefined,
     limite: MAX_LIMITE_CENTROS,
+    ...(requisito ? { requisito } : {}),
   });
 
   const centrosDetallados = await Promise.all(
@@ -778,12 +808,14 @@ async function consultarCostosORequisitos(pool, args = {}, modo = "costos") {
         nombre: centro.nombre,
         municipio: centro.municipio,
         enlace_ficha: centro.enlace_ficha,
-        [modo]: construirItems(filtrarServicios(servicios, servicioFiltro), verificacion),
+        [modo]: construirItems(seleccionarServicios(servicios), verificacion),
       };
     })
   );
 
   return {
+    ...filtroResultado,
+    ...(requisito && !centrosDetallados.length ? { aviso: sinCoincidencias } : {}),
     fuente_datos: "clinicas_servicios",
     total: centrosDetallados.length,
     centros: centrosDetallados,

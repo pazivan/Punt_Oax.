@@ -100,7 +100,7 @@ async function consultarAsistente({
       }
       // Resolver nombres en BD antes de hablar con el proveedor. Nunca se envía
       // el texto original: únicamente intención, municipio oficial, servicio e ID público.
-      if (plan.args.nombre || plan.args.id_clinica) {
+      if (!plan.args.requisito && (plan.args.nombre || plan.args.id_clinica)) {
         const ficha = await ejecutar('obtenerFichaCentro', {
           ...(plan.args.nombre ? { nombre: plan.args.nombre } : { id_clinica: plan.args.id_clinica }),
         });
@@ -135,6 +135,7 @@ async function consultarAsistente({
         return completar(describirResultado(nombre, datos), 'local', true);
       };
       if (plan.herramienta === 'buscarCentrosCercanos') return local('consulta_geografica_local');
+      if (plan.herramienta === 'consultarRequisitos' && plan.args.requisito) return local('consulta_requisitos_local');
       const env = obtenerEnv();
       if (!env.apiKey?.trim()) return local('proveedor_no_configurado');
       if (!modeloValido(env.modelo)) return local('modelo_no_valido');

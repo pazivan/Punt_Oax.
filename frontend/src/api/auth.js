@@ -566,7 +566,7 @@ export function solicitarActualizacionClinica(datos) {
 }
 
 export function consultarMisSolicitudesClinica({ segundoPlano = false } = {}) {
-  return enviarConSesion('/api/clinicas/mi-ficha/solicitudes', { segundoPlano })
+  return enviarConSesion('/api/clinicas/mi-ficha/solicitudes', { segundoPlano, cache: 'no-store' })
 }
 
 export function consultarSolicitudesAvisosAdmin() {
@@ -577,8 +577,13 @@ export function consultarAvisosPendientes() {
   return enviarConSesion('/api/notificaciones/pendientes', { segundoPlano: true, cache: 'no-store' })
 }
 
+export function consultarAvisosClinica({ segundoPlano = false } = {}) {
+  return enviarConSesion('/api/notificaciones/clinica', { segundoPlano, cache: 'no-store' })
+}
+
 export function reconocerAvisos(avisos) {
   return enviarConSesion('/api/notificaciones/vistas', {
+    segundoPlano: true,
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ avisos }),

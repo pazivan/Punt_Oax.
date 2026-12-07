@@ -44,11 +44,14 @@ function interpretarConsulta(pregunta) {
   if (its || ile) args.servicio = its && ile ? 'ambos' : its ? 'its' : 'ile';
   const id = pregunta.match(UUID)?.[0];
   if (id) args.id_clinica = id;
+  const requisito = /\bine\b/.test(texto) ? 'INE'
+    : /\bidentificacion oficial\b/.test(texto) ? 'identificación oficial'
+      : /\bcomprobante de domicilio\b/.test(texto) ? 'comprobante de domicilio' : null;
   const nombreEntreComillas = pregunta.match(/["“]([^"”]{2,120})["”]/)?.[1]?.trim();
   const nombreExplicito = pregunta.match(/(?:del (?:centro|hospital)|de la (?:cl[ií]nica|unidad))\s+(.+?)[?.!]*$/i)?.[1]?.trim();
   if (!id && (nombreEntreComillas || nombreExplicito)) args.nombre = nombreEntreComillas || nombreExplicito;
   // No convertir un municipio desconocido o un nombre ambiguo en "todos".
-  const lugar = pregunta.match(/\ben\s+(.+?)[?.!]*$/i)?.[1]?.trim();
+  const lugar = pregunta.match(/\ben\s+(?!(?:qu[eé]\s+)?(?:cl[ií]nicas?|centros?|hospitales?)\b)(.+?)[?.!]*$/i)?.[1]?.trim();
   if (!municipio && lugar && !args.nombre && !id && !/^oaxaca$/i.test(lugar)) {
     return { tipo: 'aclarar', mensaje: 'Indica el municipio oficial completo o escribe el nombre del centro entre comillas para buscarlo sin confusiones.' };
   }
@@ -58,11 +61,14 @@ function interpretarConsulta(pregunta) {
   else if (/\b(disponibilidad|cupos?|citas? disponibles|horas? disponibles)\b/.test(texto)) herramienta = 'consultarDisponibilidad';
   else if (/\b(horarios?|abre|abren|cierr[ae]n?|atienden a)\b/.test(texto)) herramienta = 'consultarHorarios';
   else if (/\b(modalidad(?:es)?|costos?|cuesta|cuestan|precio[s]?|gratuit[oa]s?|cobran|de pago|mixt[oa]s?)\b/.test(texto)) herramienta = 'consultarCostos';
-  else if (/\b(requisitos?|documentos?|necesito llevar|requiere cita)\b/.test(texto)) herramienta = 'consultarRequisitos';
+  else if (requisito || /\b(requisitos?|documentos?|necesito llevar|requiere cita)\b/.test(texto)) herramienta = 'consultarRequisitos';
   else if (/\b(ficha|informacion del centro|direccion|telefono)\b/.test(texto)) herramienta = 'obtenerFichaCentro';
   else if (/\b(servicios?)\b/.test(texto)) herramienta = 'consultarServicios';
   else if (its || ile || /\b(centros?|clinicas?|hospitales?|buscar|donde)\b/.test(texto)) herramienta = 'buscarCentros';
-  if (herramienta) return { tipo: 'publica', herramienta, args };
+  if (herramienta) {
+    if (herramienta === 'consultarRequisitos' && requisito) args.requisito = requisito;
+    return { tipo: 'publica', herramienta, args };
+  }
   if (/\b(citas?|agendar|reservar)\b/.test(texto)) return { tipo: 'navegacion', ruta: '/agendar-cita' };
   if (/\b(sesion|contrasena|cuenta|registro)\b/.test(texto)) return { tipo: 'navegacion', ruta: '/login' };
   if (/\b(hola|ayuda|funciona|puntoax|mapa|favoritos)\b/.test(texto)) return { tipo: 'navegacion', ruta: '/mapa' };
@@ -88,7 +94,7 @@ function describirResultado(nombre, r) {
   if (r?.requiere_ubicacion_o_municipio) return seguro(r.mensaje);
   const centros = r?.centros || (r?.centro ? [r.centro] : []);
   if (!centros.length) return `${seguro(r?.aviso || r?.mensaje || 'No encontré centros aprobados que coincidan con esa consulta.')} Puedes ajustar la búsqueda en el [Mapa de centros](/mapa).`;
-  return centros.slice(0, 5).map(c => {
+  const descripcion = centros.slice(0, 5).map(c => {
     const lineas = [`**${seguro(c.nombre)}**${c.municipio ? ` · ${seguro(c.municipio)}` : ''}`];
     if (c.direccion) lineas.push(`Dirección: ${seguro(c.direccion)}`);
     if (c.distancia_km != null) lineas.push(`Distancia aproximada en línea recta: ${Number(c.distancia_km).toFixed(2)} km.`);
@@ -121,6 +127,9 @@ function describirResultado(nombre, r) {
     if (c.id_clinica) lineas.push(`[Ver ficha](/mapa?centro=${c.id_clinica})`);
     return lineas.join('\n');
   }).join('\n\n');
+  return r.requisito_buscado
+    ? `${descripcion}\n\nEstos centros mencionan ${seguro(r.requisito_buscado)} en sus requisitos registrados. Revisa la lista completa en su ficha; esto no significa que ese documento sea suficiente ni que sea el único aceptado.`
+    : descripcion;
 }
 
 module.exports = { interpretarConsulta, respuestaOrientacion, describirResultado };

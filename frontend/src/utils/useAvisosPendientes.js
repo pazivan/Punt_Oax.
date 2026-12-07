@@ -36,8 +36,9 @@ export default function useAvisosPendientes(sesion) {
     }
     window.addEventListener('focus', refrescarVisible)
     window.addEventListener('pageshow', refrescarVisible)
+    window.addEventListener('online', refrescarVisible)
     document.addEventListener('visibilitychange', refrescarVisible)
-    const intervalo = setInterval(refrescarVisible, 30000)
+    const intervalo = setInterval(refrescarVisible, 10000)
     c.actualizar()
     return () => {
       c.activo = false
@@ -45,6 +46,7 @@ export default function useAvisosPendientes(sesion) {
       c.canal?.close()
       window.removeEventListener('focus', refrescarVisible)
       window.removeEventListener('pageshow', refrescarVisible)
+      window.removeEventListener('online', refrescarVisible)
       document.removeEventListener('visibilitychange', refrescarVisible)
     }
   }, [identidad, habilitado])

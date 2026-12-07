@@ -23,9 +23,14 @@ async function contarPendientes(db, id, rol) {
         OR (ci.estado='cancelada' AND ac.id_cita IS NOT NULL AND ac.visto_en IS NULL))`, [id]);
     return fila.pendientes;
   }
-  const { rows: [fila] } = await db.query(`SELECT count(*)::int AS pendientes FROM solicitudes_clinicas
-    WHERE id_clinica=$1 AND estado IN ('aprobada','rechazada')
-      AND resolucion_vista_para IS DISTINCT FROM COALESCE(fecha_resolucion,fecha_solicitud)`, [id]);
+  const { rows: [fila] } = await db.query(`SELECT (
+    (SELECT count(*) FROM solicitudes_clinicas WHERE id_clinica=$1 AND estado IN ('aprobada','rechazada')
+      AND resolucion_vista_para IS DISTINCT FROM COALESCE(fecha_resolucion,fecha_solicitud))
+    + (SELECT count(*) FROM citas ci JOIN espacios_disponibles ed ON ed.id_espacio=ci.id_espacio
+      JOIN clinicas_servicios cs ON cs.id_clinica_servicio=ed.id_clinica_servicio
+      WHERE cs.id_clinica=$1 AND ci.estado='confirmada' AND ed.fecha_hora_inicio >= clock_timestamp()
+        AND ci.reserva_clinica_vista_para IS DISTINCT FROM ci.fecha_reserva)
+    )::int AS pendientes`, [id]);
   return fila.pendientes;
 }
 
@@ -35,7 +40,7 @@ function validarAvisos(avisos, rol) {
     if (!aviso || !esUuid(aviso.id) || typeof aviso.version !== 'string' ||
         !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(aviso.version) ||
         !Number.isFinite(Date.parse(aviso.version))) return 400;
-    if (!({ usuario: ['recordatorio', 'cancelacion'], clinica: ['resolucion'], administrador: ['solicitud'] }[rol] || []).includes(aviso.tipo)) return 403;
+    if (!({ usuario: ['recordatorio', 'cancelacion'], clinica: ['resolucion', 'reserva'], administrador: ['solicitud'] }[rol] || []).includes(aviso.tipo)) return 403;
   }
   return null;
 }
@@ -68,6 +73,13 @@ async function reconocerAvisos(pool, id, rol, avisos) {
           FROM citas ci WHERE ac.id_cita=ci.id_cita AND ci.id_cita=$1 AND ci.id_usuario=$2
           AND ci.estado='cancelada' AND ${versionAvisoSql('ac.creado_en')}=$3 AND ac.visto_en IS NULL`,
         [a.id, id, a.version]);
+      } else if (a.tipo === 'reserva') {
+        await db.query(`UPDATE citas ci SET reserva_clinica_vista_para=ci.fecha_reserva
+          FROM espacios_disponibles ed JOIN clinicas_servicios cs ON cs.id_clinica_servicio=ed.id_clinica_servicio
+          WHERE ci.id_espacio=ed.id_espacio AND ci.id_cita=$1 AND cs.id_clinica=$2
+          AND ci.estado='confirmada' AND ed.fecha_hora_inicio >= clock_timestamp()
+          AND ${versionAvisoSql('ci.fecha_reserva')}=$3
+          AND ci.reserva_clinica_vista_para IS DISTINCT FROM ci.fecha_reserva`, [a.id, id, a.version]);
       } else {
         await db.query(`UPDATE solicitudes_clinicas SET resolucion_vista_para=COALESCE(fecha_resolucion,fecha_solicitud)
           WHERE id_solicitud=$1 AND id_clinica=$2 AND estado IN ('aprobada','rechazada')
@@ -113,6 +125,26 @@ function registrarRutasNotificaciones(app, { pool, autenticarToken, requerirRol 
   app.get('/api/notificaciones/pendientes', ...permisos, manejar(async req => ({
     status: 200, body: { pendientes: await contarPendientes(pool, req.usuario.id, req.usuario.rol) },
   })));
+  app.get('/api/notificaciones/clinica', autenticarToken, requerirRol(['clinica']), manejar(async req => {
+    const id = req.usuario.id;
+    const [{ rows: solicitudes }, { rows: reservas }] = await Promise.all([
+      pool.query(`SELECT id_solicitud,codigo_referencia,estado,tipo_solicitud,fecha_solicitud,fecha_resolucion,observaciones,
+        ${versionAvisoSql('COALESCE(fecha_resolucion,fecha_solicitud)')} AS resolucion_version
+        FROM solicitudes_clinicas WHERE id_clinica=$1 AND estado IN ('aprobada','rechazada')
+        ORDER BY (resolucion_vista_para IS NOT DISTINCT FROM COALESCE(fecha_resolucion,fecha_solicitud)),
+          COALESCE(fecha_resolucion,fecha_solicitud) DESC,id_solicitud DESC LIMIT 30`, [id]),
+      pool.query(`SELECT ci.id_cita,ci.codigo_referencia,ci.fecha_reserva,ed.fecha_hora_inicio,s.nombre AS nombre_servicio,
+        ${versionAvisoSql('ci.fecha_reserva')} AS reserva_version,
+        (ci.reserva_clinica_vista_para IS NOT DISTINCT FROM ci.fecha_reserva) AS visto
+        FROM citas ci JOIN espacios_disponibles ed ON ed.id_espacio=ci.id_espacio
+        JOIN clinicas_servicios cs ON cs.id_clinica_servicio=ed.id_clinica_servicio
+        JOIN servicios s ON s.id_servicio=cs.id_servicio
+        WHERE cs.id_clinica=$1 AND ci.estado='confirmada' AND ed.fecha_hora_inicio >= clock_timestamp()
+        ORDER BY (ci.reserva_clinica_vista_para IS NOT DISTINCT FROM ci.fecha_reserva),ci.fecha_reserva DESC,ci.id_cita DESC
+        LIMIT 30`, [id]),
+    ]);
+    return { status: 200, body: { solicitudes, reservas } };
+  }));
   app.patch('/api/notificaciones/vistas', ...permisos, manejar(req =>
     reconocerAvisos(pool, req.usuario.id, req.usuario.rol, req.body?.avisos)));
 }

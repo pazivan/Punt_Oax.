@@ -384,7 +384,7 @@ export default function MisCitasClinica({ sesion, onSalir }) {
   const [filtroFecha, setFiltroFecha] = useState('')
   const [filtroHorario, setFiltroHorario] = useState('todos')
   const [filtroServicio, setFiltroServicio] = useState('todos')
-  const [seleccionada, setSeleccionada] = useState(null)
+  const [seleccionadaManual, setSeleccionadaManual] = useState(null)
   const [cancelarAlAbrir, setCancelarAlAbrir] = useState(false)
   const [recargar, setRecargar] = useState(0)
   const [ahora, setAhora] = useState(() => Date.now())
@@ -393,6 +393,20 @@ export default function MisCitasClinica({ sesion, onSalir }) {
   const [mensaje, setMensaje] = useState('')
   const enviando = useRef(false)
   const [searchParams, setSearchParams] = useSearchParams()
+  const idCitaRuta = searchParams.get('cita')
+  const seleccionada = idCitaRuta
+    ? citasServidor.find(cita => cita.id_cita === idCitaRuta) || null
+    : seleccionadaManual
+  const errorCitaRuta = idCitaRuta && estado === 'listo' && !seleccionada
+    ? 'La cita no está disponible para esta clínica.' : ''
+  function setSeleccionada(cita) {
+    setSeleccionadaManual(cita)
+    if (idCitaRuta) {
+      const restantes = new URLSearchParams(searchParams)
+      restantes.delete('cita')
+      setSearchParams(restantes, { replace: true })
+    }
+  }
   const [soloHorasOcupadas, setSoloHorasOcupadas] = useState(false)
   const vistaActiva =
     searchParams.get('vista') === 'calendario' ? 'calendario' : 'listado'
@@ -440,7 +454,7 @@ export default function MisCitasClinica({ sesion, onSalir }) {
     return () => {
       vigente = false
     }
-  }, [recargar])
+  }, [recargar, idCitaRuta])
 
   const citasActivas = citasServidor
 
@@ -780,9 +794,9 @@ export default function MisCitasClinica({ sesion, onSalir }) {
             {mensaje}
           </p>
         )}
-        {errorAccion && !seleccionada && (
+        {(errorAccion || errorCitaRuta) && !seleccionada && (
           <p className="citas-alerta citas-alerta--error" role="alert">
-            {errorAccion}
+            {errorAccion || errorCitaRuta}
           </p>
         )}
 
