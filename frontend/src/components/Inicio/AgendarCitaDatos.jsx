@@ -484,6 +484,7 @@ export default function AgendarCitaDatos({
   });
 
   const manejarCambioClinica = (nuevoIdClinica) => {
+    if (nuevoIdClinica === idClinicaElegida) return;
     secuenciaConsulta.current++;
     setIdClinicaElegida(nuevoIdClinica);
     setErrorSolicitudCita('');

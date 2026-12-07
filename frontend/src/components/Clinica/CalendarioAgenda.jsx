@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Check } from 'lucide-react'
 import { celdasMes, moverMes, resumenDia, tipoFranja } from '../../utils/calendarioAgenda.js'
 
 const fechaLegible = fecha => new Date(`${fecha}T12:00:00Z`).toLocaleDateString('es-MX', {
@@ -7,7 +8,7 @@ const fechaLegible = fecha => new Date(`${fecha}T12:00:00Z`).toLocaleDateString(
 
 export default function CalendarioAgenda({
   agenda, mes, fecha, ocupado, consultando, onMes, onFecha, onHoy, onBloquearDia,
-  onDesbloquearDia, onHorarios, onGenerar, onGenerarPeriodo, onRecargar,
+  onDesbloquearDia, onHorarios, onGenerar, onGenerarPeriodo, onRecargar, accionGeneracion,
 }) {
   const [seleccion, setSeleccion] = useState([])
   const celdas = celdasMes(mes)
@@ -104,14 +105,17 @@ export default function CalendarioAgenda({
             <button type="button" className="agenda-btn agenda-btn--peligro" disabled={bloqueado || pasado}
               onClick={() => onBloquearDia(fecha)}>Bloquear día</button>
           )}
-          <button type="button" className="agenda-btn agenda-btn--primario"
+          <button type="button" className={`agenda-btn agenda-btn--${accionGeneracion === 'dia' ? 'primario' : 'ghost'}`}
+            aria-pressed={accionGeneracion === 'dia'}
             disabled={bloqueado || pasado || detalle.bloqueado || Boolean(detalle.festivo)}
-            onClick={() => onGenerar(fecha)}>Generar para este día</button>
-          <button type="button" className="agenda-btn agenda-btn--ghost"
+            onClick={() => onGenerar(fecha)}>{accionGeneracion === 'dia' && <Check size={16} aria-hidden="true" />}Generar para este día</button>
+          <button type="button" className={`agenda-btn agenda-btn--${accionGeneracion === 'temporal' ? 'primario' : 'ghost'}`}
+            aria-pressed={accionGeneracion === 'temporal'}
             disabled={bloqueado || pasado || detalle.bloqueado || Boolean(detalle.festivo)}
-            onClick={() => onGenerar(fecha, 'complementario')}>Añadir disponibilidad temporal</button>
-          <button type="button" className="agenda-btn agenda-btn--ghost" disabled={bloqueado}
-            onClick={onGenerarPeriodo}>Añadir rango de 15 días</button>
+            onClick={() => onGenerar(fecha, 'complementario')}>{accionGeneracion === 'temporal' && <Check size={16} aria-hidden="true" />}Añadir disponibilidad temporal</button>
+          <button type="button" className={`agenda-btn agenda-btn--${accionGeneracion === 'intervalo' ? 'primario' : 'ghost'}`}
+            aria-pressed={accionGeneracion === 'intervalo'} disabled={bloqueado}
+            onClick={onGenerarPeriodo}>{accionGeneracion === 'intervalo' && <Check size={16} aria-hidden="true" />}Añadir rango de 15 días</button>
           <button type="button" className="agenda-btn agenda-btn--ghost" disabled={bloqueado} onClick={onRecargar}>Actualizar calendario</button>
         </div>
         {!consultando && !detalle.cupos.length && <p className="agenda-vacio">No hay cupos generados para esta fecha.</p>}

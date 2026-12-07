@@ -48,7 +48,7 @@ export default function AgendaClinica({ sesion, onSalir }) {
   function abrirGeneracion(dia, tipo) {
     if (operando.current) return
     const esHabitual = diasConAtencion(agenda.horarios).includes(new Date(`${dia}T12:00:00Z`).getUTCDay())
-    setGeneracion(actual => ({ modo: 'dia', desde: dia, hasta: dia,
+    setGeneracion(actual => ({ modo: 'dia', accion: tipo === 'complementario' ? 'temporal' : 'dia', desde: dia, hasta: dia,
       tipo: tipo || (esHabitual ? 'habitual' : 'complementario'), revision: (actual?.revision || 0) + 1 }))
   }
 
@@ -133,6 +133,7 @@ export default function AgendaClinica({ sesion, onSalir }) {
         {!agenda && error && <button type="button" className="agenda-btn agenda-btn--ghost" onClick={() => cargar().catch(fallo => setError(fallo.message))}>Reintentar calendario</button>}
         {agenda && <>
           <CalendarioAgenda key={`${fecha}|${version}`} agenda={agenda} mes={mes} fecha={fecha}
+            accionGeneracion={generacion?.accion || null}
             consultando={consultando} ocupado={ocupado || modalAbierto} onMes={cambiarMes} onFecha={seleccionarFecha}
             onHoy={() => { setMes(agenda.hoy.slice(0, 7)); seleccionarFecha(agenda.hoy) }}
             onBloquearDia={dia => prepararBloqueo(dia)}
@@ -143,7 +144,7 @@ export default function AgendaClinica({ sesion, onSalir }) {
             onRecargar={() => cargar().catch(fallo => setError(fallo.message))}
             onGenerar={abrirGeneracion}
             onGenerarPeriodo={() => {
-              setGeneracion(actual => ({ ...intervaloDesde(agenda.hoy), modo: 'intervalo', tipo: 'habitual',
+              setGeneracion(actual => ({ ...intervaloDesde(agenda.hoy), modo: 'intervalo', accion: 'intervalo', tipo: 'habitual',
                 revision: (actual?.revision || 0) + 1 }))
             }}
           />

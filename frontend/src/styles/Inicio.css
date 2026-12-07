@@ -2132,6 +2132,16 @@ html {
   box-sizing: border-box;
 }
 
+.detalle-schedule-btn:disabled {
+  background: #e6eeea;
+  box-shadow: none;
+  cursor: not-allowed;
+}
+
+.detalle-schedule-btn:disabled .detalle-schedule-btn-text {
+  color: #5c6b63;
+}
+
 .detalle-schedule-btn-text {
   font-family: var(--sans);
   font-style: normal;

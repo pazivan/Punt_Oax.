@@ -346,18 +346,22 @@ export default function DetalleCentro({
                 )
               )}
 
-              {/* Solo pacientes pueden agendar; administración y clínicas no. */}
-              {esUsuario && <>
+              <>
                 {/* Visit Organization */}
                 <div className="detalle-visit-org">
                   <h3 className="detalle-before-visit-title">Organiza tu visita</h3>
-                  <p className="detalle-ubicacion-address">
-                    Elige la fecha y el horario que mejor se adapten a ti.
+                  <p id="detalle-agendar-ayuda" className="detalle-ubicacion-address">
+                    {esUsuario ? 'Elige la fecha y el horario que mejor se adapten a ti.'
+                      : 'Para agendar una cita necesitas iniciar sesión con una cuenta de usuario.'}
                   </p>
                 </div>
 
                 {/* Action Button -> Button (height: 52px) */}
-                {typeof onAgendarCita === 'function' ? (
+                {!esUsuario ? (
+                  <button type="button" className="detalle-schedule-btn" disabled aria-describedby="detalle-agendar-ayuda">
+                    <span className="detalle-schedule-btn-text">Agendar cita</span>
+                  </button>
+                ) : typeof onAgendarCita === 'function' ? (
                   <button
                     type="button"
                     onClick={() => onAgendarCita(clinica)}
@@ -380,7 +384,7 @@ export default function DetalleCentro({
                     </span>
                   </Link>
                 )}
-              </>}
+              </>
             </aside>
           </div>
         </div>

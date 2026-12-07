@@ -119,6 +119,19 @@ body {
   margin: 0;
 }
 
+input:is([type='date'], [type='month'], [type='week'], [type='datetime-local']) {
+  color-scheme: light;
+}
+
+input:is([type='date'], [type='month'], [type='week'], [type='datetime-local']):not(:disabled):not([readonly])::-webkit-calendar-picker-indicator {
+  width: 20px;
+  height: 20px;
+  padding: 8px;
+  margin: -8px -8px -8px 4px;
+  opacity: 1;
+  cursor: pointer;
+}
+
 #root {
   width: 100%;
   min-height: 100svh;
