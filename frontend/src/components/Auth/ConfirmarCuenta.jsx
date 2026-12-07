@@ -40,6 +40,6 @@ export default function ConfirmarCuenta({ sesion, onCambiarCuenta }) {
       {tipo === 'activacion' && <><div className="auth-input-group"><label className="auth-label" htmlFor="activar-password">Nueva contraseña</label><CampoPassword className="auth-input" id="activar-password" etiqueta="nueva contraseña" autoComplete="new-password" required disabled={ocupado} value={password} onChange={e => setPassword(e.target.value)} /><small>{PASSWORD_REQUISITOS}</small></div><div className="auth-input-group"><label className="auth-label" htmlFor="activar-confirmacion">Confirmar contraseña</label><CampoPassword className="auth-input" id="activar-confirmacion" etiqueta="confirmación de contraseña" autoComplete="new-password" required disabled={ocupado} value={confirmacion} onChange={e => setConfirmacion(e.target.value)} /></div></>}
       <button className="auth-submit-btn" disabled={ocupado}>{ocupado ? 'Confirmando…' : tipo === 'activacion' ? 'Activar mi cuenta' : 'Confirmar nuevo correo'}</button>
     </form>}
-    <p>{sesion ? <button type="button" className="auth-inline-link" onClick={onCambiarCuenta}>Cerrar sesión e ir al acceso</button> : <Link to="/login">Volver al acceso</Link>}</p>
+    <p>{sesion ? <button type="button" className="auth-inline-link" onClick={() => onCambiarCuenta?.()}>Cerrar sesión e ir al acceso</button> : <Link to="/login">Volver al acceso</Link>}</p>
   </section></div></main>
 }

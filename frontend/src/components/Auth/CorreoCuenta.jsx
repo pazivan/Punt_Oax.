@@ -103,7 +103,7 @@ export default function CorreoCuenta({ modo, onVerificada, onCambiarCorreo, sesi
     </Link>
     <div className="auth-form-inner">
       <h1 className="auth-form-title">{titulo}</h1>
-      <SesionEnVerificacion sesion={sesion} onCambiarCuenta={onCambiarCuenta} />
+      <SesionEnVerificacion sesion={sesion} onCambiarCuenta={() => onCambiarCuenta?.(rol, avisoRestablecida || undefined)} />
       {modo === 'verificar' && <p className="auth-verify-intro">Introduce el código de seis dígitos enviado a tu correo. Vence en 10 minutos.</p>}
       {modo === 'solicitar' && <p className="auth-verify-intro">Si existe una cuenta, enviaremos un enlace que vence en 10 minutos.</p>}
       {error && <p role="alert" className="auth-error-alert" id="codigo-error">{error}</p>}

@@ -203,6 +203,10 @@ export default function AgendarCitaDatos({
   const [idClinicaServicioSeleccionado, setIdClinicaServicioSeleccionado] = useState(inicial?.id_servicio || '');
   const [fechaSeleccionadaIso, setFechaSeleccionadaIso] = useState(inicial?.fecha || '');
   const [idEspacioSeleccionado, setIdEspacioSeleccionado] = useState(inicial?.id_espacio || '');
+  const seleccionarEspacio = (nuevoIdEspacio) => {
+    seleccionActual.current = { ...seleccionActual.current, idEspacio: nuevoIdEspacio };
+    setIdEspacioSeleccionado(nuevoIdEspacio);
+  };
 
   const servicioSeleccionadoObj =
     serviciosClinica.find((s) => s.id_clinica_servicio === idClinicaServicioSeleccionado) ||
@@ -284,7 +288,7 @@ export default function AgendarCitaDatos({
       e.id_clinica_servicio === seleccion.idServicio);
     if (espacio && espacio.disponible !== false && espacio.habilitado !== false &&
         espacio.es_futuro !== false && esFechaHoraFutura(espacio.fecha_hora_inicio)) return;
-    setIdEspacioSeleccionado('');
+    seleccionarEspacio('');
     if (seleccion.paso === 3) setPasoActual(2);
     setMostrarModalConfirmarCita(false);
     setAvisoDisponibilidad('El horario que elegiste ya no está disponible o fue bloqueado. Elige otro; conservamos tus datos, el servicio y la fecha.');
@@ -312,7 +316,7 @@ export default function AgendarCitaDatos({
             isoFechaLocal(seleccionado.fecha_hora_inicio) === inicial?.fecha;
           if (inicial?.paso === 3 && valido) setPasoActual(3);
           else if (inicial?.id_espacio && !valido) {
-            setIdEspacioSeleccionado('');
+            seleccionarEspacio('');
             setPasoActual(2);
             setAvisoBorrador('El horario guardado ya no está disponible o fue bloqueado. Elige otro; conservamos tus datos válidos.');
           } else setAvisoBorrador('Recuperamos tu borrador. Revisa los datos y los requisitos vigentes antes de continuar.');
@@ -328,7 +332,7 @@ export default function AgendarCitaDatos({
           restaurandoBorrador.current = false;
           setIdClinicaElegida('');
           setIdClinicaServicioSeleccionado('');
-          setIdEspacioSeleccionado('');
+          seleccionarEspacio('');
           setPasoActual(1);
           setAvisoBorrador('La clínica del borrador ya no está disponible. Conservamos tus datos para elegir otra.');
         }
@@ -435,7 +439,7 @@ export default function AgendarCitaDatos({
     setIdClinicaElegida('');
     setIdClinicaServicioSeleccionado('');
     setFechaSeleccionadaIso('');
-    setIdEspacioSeleccionado('');
+    seleccionarEspacio('');
     setConsulta(null);
     setDatosOperacion(null);
     if (!operacion || citaRegistrada) {
@@ -564,7 +568,7 @@ export default function AgendarCitaDatos({
     setConsulta(null);
     setIdClinicaServicioSeleccionado('');
     setFechaSeleccionadaIso('');
-    setIdEspacioSeleccionado('');
+    seleccionarEspacio('');
     setCargandoEspacios(true);
     setErrorEspacios('');
   };
@@ -651,12 +655,13 @@ export default function AgendarCitaDatos({
         ...intervaloDesde(consultaDesde, 60), incluirEstado: true,
       });
       if (secuencia !== secuenciaConsulta.current) return;
+      if (seleccionActual.current?.idEspacio !== idEspacioSeleccionado) return;
       const espacio = respuesta.espacios?.find(item => item.id_espacio === idEspacioSeleccionado &&
         item.id_clinica_servicio === idClinicaServicioSeleccionado);
       setConsulta({ ...respuesta, id_clinica: idClinicaElegida, desde: consultaDesde });
       if (!espacio || espacio.disponible === false || espacio.habilitado === false ||
           espacio.es_futuro === false || !esFechaHoraFutura(espacio.fecha_hora_inicio)) {
-        setIdEspacioSeleccionado('');
+        seleccionarEspacio('');
         setErrorFormulario('El horario ya no está disponible. Revisa el servicio, la fecha y la hora.');
         return;
       }
@@ -741,7 +746,7 @@ export default function AgendarCitaDatos({
         borrarBorradorAgenda();
         setOperacion('');
         setDatosOperacion(null);
-        setIdEspacioSeleccionado('');
+        seleccionarEspacio('');
         setPasoActual(2);
         setCargandoEspacios(true);
         setRecargaEspacios(valor => valor + 1);
@@ -1166,7 +1171,7 @@ export default function AgendarCitaDatos({
                       setErrorSolicitudCita('');
                       if (desde !== consultaDesde) {
                         setFechaSeleccionadaIso('');
-                        setIdEspacioSeleccionado('');
+                        seleccionarEspacio('');
                       }
                       setConsulta(null);
                       setCargandoEspacios(true);
@@ -1235,7 +1240,7 @@ export default function AgendarCitaDatos({
                           onChange={(valor) => {
                             setIdClinicaServicioSeleccionado(valor);
                             setFechaSeleccionadaIso('');
-                            setIdEspacioSeleccionado('');
+                            seleccionarEspacio('');
                           }}
                           ariaLabel={`Servicio solicitado en ${nombreCentro}`}
                           placeholder="Selecciona un servicio"
@@ -1262,7 +1267,7 @@ export default function AgendarCitaDatos({
                                 aria-checked={activa}
                                 onClick={() => {
                                   setFechaSeleccionadaIso(f.isoFecha);
-                                  setIdEspacioSeleccionado('');
+                                  seleccionarEspacio('');
                                 }}
                                 className={`agendar-date-chip ${activa ? 'is-selected' : ''}`}
                               >
@@ -1297,7 +1302,7 @@ export default function AgendarCitaDatos({
                                 aria-checked={seleccionado}
                                 disabled={!esp.habilitado}
                                 onClick={() => {
-                                  setIdEspacioSeleccionado(esp.id_espacio); setAvisoDisponibilidad('');
+                                  seleccionarEspacio(esp.id_espacio); setAvisoDisponibilidad('');
                                   setFechaSeleccionadaIso(fechaSeleccionadaObj.isoFecha);
                                 }}
                                 className={`agendar-slot-btn ${seleccionado ? 'is-selected' : ''} ${esp.esPasado ? 'is-elapsed' : !esp.habilitado ? 'is-disabled' : ''}`}
@@ -1582,7 +1587,7 @@ export default function AgendarCitaDatos({
                                 setCitaRegistrada(null);
                                 setIdClinicaServicioSeleccionado('');
                                 setFechaSeleccionadaIso('');
-                                setIdEspacioSeleccionado('');
+                                seleccionarEspacio('');
                                 setConsulta(null);
                                 setErrorSolicitudCita('');
                                 setPasoActual(1);

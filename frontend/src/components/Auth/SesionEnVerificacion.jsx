@@ -9,7 +9,7 @@ export default function SesionEnVerificacion({ sesion, onCambiarCuenta }) {
     <span>{etiquetas[sesion.tipo] || 'Cuenta'}. Verificar un correo no cambia la cuenta con la que estás dentro.</span>
     <div className="auth-sesion-acciones">
       <Link to={obtenerDestinoPorRol(null, sesion)}>Continuar con esta cuenta</Link>
-      <button type="button" onClick={onCambiarCuenta}>Cerrar sesión e ingresar con otra cuenta</button>
+      <button type="button" onClick={() => onCambiarCuenta?.()}>Cerrar sesión e ingresar con otra cuenta</button>
     </div>
   </aside>
 }

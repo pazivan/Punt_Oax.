@@ -18,7 +18,7 @@ async function transaccion(pool, ejecutar) {
     const configurado = correoPrincipal();
     if (REGEX_CORREO.test(configurado)) {
       await db.query(`UPDATE administradores SET es_principal=true
-        WHERE LOWER(TRIM(correo))=$1 AND activo
+        WHERE LOWER(TRIM(correo))=$1 AND activo AND correo_verificado_en IS NOT NULL
         AND NOT EXISTS (SELECT 1 FROM administradores WHERE es_principal)`, [configurado]);
     }
     const resultado = await ejecutar(db);
