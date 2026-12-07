@@ -7,11 +7,12 @@ const ROLES = {
 };
 const URL_APP = process.env.APP_URL || 'https://puntoax.online';
 const REMITENTE = process.env.BREVO_SENDER_EMAIL || 'notificaciones@puntoax.online';
-const NO_ENVIO = '@demo.puntoax.invalid';
+// Identificadores ficticios de las clínicas precargadas; no son buzones de correo.
+const NO_ENVIO = ['@demo.puntoax.invalid', '@puntoax.com'];
 const MENSAJE_GENERICO = 'Si existe una cuenta con ese correo, recibirás instrucciones para continuar.';
 
 function permitido(correo) {
-  return typeof correo === 'string' && !correo.trim().toLowerCase().endsWith(NO_ENVIO);
+  return typeof correo === 'string' && !NO_ENVIO.some((dominio) => correo.trim().toLowerCase().endsWith(dominio));
 }
 function digest(valor) {
   const secreto = process.env.JWT_SECRET;
