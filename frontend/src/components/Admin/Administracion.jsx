@@ -14,10 +14,11 @@ import {
   consultarCitasAdmin, consultarClinicaAdmin, consultarClinicasAdmin,
   consultarResumenAdmin, consultarSolicitudAdmin, consultarSolicitudesAdmin,
   consultarUsuarioAdmin, consultarUsuariosAdmin, descargarDocumentoAdmin,
-  resolverSolicitudAdmin, crearAdministrador, consultarMiPerfilAdmin,
+  resolverSolicitudAdmin, consultarMiPerfilAdmin,
   consultarEdicionAdmin, crearClinicaAdmin, actualizarClinicaAdmin,
 } from '../../api/admin.js'
 import Paginacion from './Paginacion.jsx'
+import CuentasAdministracion, { EliminarCuentaAdmin } from './CuentasAdministracion.jsx'
 import CampanaNotificaciones from '../Inicio/CampanaNotificaciones.jsx'
 import EliminarClinica from '../Cuenta/EliminarClinica.jsx'
 import { AccesoCuentaAdmin, FormularioUsuarioAdmin } from './GestionCuentaAdmin.jsx'
@@ -183,7 +184,7 @@ function Lateral({ perfil, onSalir, detalle }) {
       titulo: 'CUENTAS',
       opciones: [
         { valor: 'usuarios', destino: '/admin/usuarios', titulo: 'Usuarios registrados', Icono: Users },
-        { valor: 'administradores', destino: '/admin/administradores', titulo: 'Alta de administradores', Icono: ShieldCheck },
+        { valor: 'administradores', destino: '/admin/administradores', titulo: 'Administradores', Icono: ShieldCheck },
       ],
     },
   ]
@@ -212,7 +213,7 @@ function Lateral({ perfil, onSalir, detalle }) {
     </div>
   </aside></>
 }
-function PerfilAdmin({ sesion, onSalir }) {
+function PerfilAdmin({ sesion, onSalir, onSesionTerminada }) {
   const [cuenta, setCuenta] = useState(null)
   const [error, setError] = useState('')
   const [intento, setIntento] = useState(0)
@@ -228,10 +229,10 @@ function PerfilAdmin({ sesion, onSalir }) {
       {error ? <ErrorCarga error={error} recurso="tu perfil" reintentar={() => { setError(''); setIntento((n) => n + 1) }} />
         : !cuenta ? <Cargando mensaje="Consultando tu perfil…" />
         : <><div className="admin-perfil-personal-cabecera"><span className="admin-perfil-personal-avatar" aria-hidden="true">{(cuenta.nombre || cuenta.correo || 'A').slice(0, 1).toUpperCase()}</span><div><span>CUENTA DE ADMINISTRACIÓN</span><h2>{cuenta.nombre}</h2><p>{cuenta.correo}</p></div></div>
-          <dl><div><dt>Nombre</dt><dd>{cuenta.nombre}</dd></div><div><dt>Correo de acceso</dt><dd>{cuenta.correo}</dd></div><div><dt>Rol</dt><dd>Administrador</dd></div></dl>
+          <dl><div><dt>Nombre</dt><dd>{cuenta.nombre}</dd></div><div><dt>Correo de acceso</dt><dd>{cuenta.correo}</dd></div><div><dt>Rol</dt><dd>{cuenta.es_principal ? 'Administrador principal' : 'Administrador'}</dd></div></dl>
           <p>Esta es tu cuenta personal. Las herramientas y el resumen de administración son compartidos por el equipo.</p>
           <Link className="admin-btn admin-btn--primario" to="/admin">Ir al resumen general <ArrowRight size={16} /></Link></>}
-    </section></div></>
+    </section>{cuenta && <EliminarCuentaAdmin cuenta={cuenta} onSalir={onSesionTerminada} />}</div></>
 }
 const SesionAdministracion = createContext(null)
 
@@ -2022,46 +2023,11 @@ function RegistroClinicaAdmin({ onSalir, idClinica = null }) {
   </>
 }
 
-function AltaAdministrador({ onSalir }) {
-  const [datos, setDatos] = useState({ nombre: '', correo: '', password: '', confirmacion: '' })
-  const [mensaje, setMensaje] = useState('')
-  const [error, setError] = useState('')
-  const [guardando, setGuardando] = useState(false)
-  function actualizar(evento) { setDatos({ ...datos, [evento.target.name]: evento.target.value }) }
-  async function guardar(evento) {
-    evento.preventDefault()
-    setError(''); setMensaje('')
-    if (datos.password !== datos.confirmacion) { setError('Las contraseñas no coinciden.'); return }
-    setGuardando(true)
-    try {
-      const resultado = await crearAdministrador({ nombre: datos.nombre, correo: datos.correo, password: datos.password })
-      setMensaje(`Se creó la cuenta de ${resultado.administrador.nombre}. Debe verificar su correo con el código enviado antes de iniciar sesión.`)
-      setDatos({ nombre: '', correo: '', password: '', confirmacion: '' })
-    } catch (fallo) { setError(fallo.message || 'No se pudo crear el administrador.') }
-    finally { setGuardando(false) }
-  }
-  return <>
-    <Encabezado titulo="Alta de administradores" descripcion="Crea una cuenta con acceso al panel de administración." onSalir={onSalir} />
-    <div className="admin-cuerpo">
-      {error && <div className="admin-aviso admin-aviso--error" role="alert">{error}</div>}
-      {mensaje && <div className="admin-aviso admin-aviso--exito" role="status">{mensaje}</div>}
-      <section className="admin-panel admin-alta"><div className="admin-panel-header"><div><h2>Nuevo administrador</h2><p>La nueva cuenta tendrá acceso a las funciones de administración después de verificar su correo.</p></div></div>
-        <form className="admin-alta-form" onSubmit={guardar}>
-          <label>Nombre completo<input name="nombre" value={datos.nombre} onChange={actualizar} maxLength={150} required autoComplete="name" /></label>
-          <label>Correo electrónico<input type="email" name="correo" value={datos.correo} onChange={actualizar} maxLength={255} required autoComplete="email" /></label>
-          <label>Contraseña<input type="password" name="password" value={datos.password} onChange={actualizar} minLength={8} required autoComplete="new-password" aria-describedby="admin-password-ayuda" /></label>
-          <p id="admin-password-ayuda">Mínimo 8 caracteres, una mayúscula, un número y un símbolo; máximo 72 bytes.</p>
-          <label>Confirmar contraseña<input type="password" name="confirmacion" value={datos.confirmacion} onChange={actualizar} required autoComplete="new-password" /></label>
-          <button className="admin-btn admin-btn--primario" type="submit" disabled={guardando}>{guardando ? 'Creando cuenta…' : 'Crear administrador'}</button>
-        </form>
-      </section>
-    </div>
-  </>
-}
 
 export default function Administracion({
   sesion,
   onSalir,
+  onSesionTerminada,
   idSolicitud = null,
   idClinica = null,
   idUsuario = null,
@@ -2072,13 +2038,13 @@ export default function Administracion({
   const enDetalle = Boolean(idSolicitud || idClinica || idUsuario || ['nueva-clinica', 'nuevo-usuario'].includes(vistaAdmin))
   return <SesionAdministracion.Provider value={sesion}><div className="admin-app"><Lateral perfil={sesion} onSalir={onSalir} detalle={enDetalle} />
     <div className="admin-contenedor"><main className="admin-main">
-      {vistaAdmin === 'perfil' ? <PerfilAdmin key={sesion?.token} sesion={sesion} onSalir={onSalir} />
+      {vistaAdmin === 'perfil' ? <PerfilAdmin key={sesion?.token} sesion={sesion} onSalir={onSalir} onSesionTerminada={onSesionTerminada} />
         : ['nuevo-usuario', 'editar-usuario'].includes(vistaAdmin) ? <><Encabezado titulo={idUsuario ? 'Editar usuario' : 'Crear usuario'} descripcion="Administra los datos de contacto de la cuenta." onSalir={onSalir} /><FormularioUsuarioAdmin key={idUsuario || 'nuevo'} idUsuario={idUsuario} /></>
         : vistaAdmin === 'editar-clinica' ? <RegistroClinicaAdmin key={idClinica} idClinica={idClinica} onSalir={onSalir} />
         : listaUsuarios ? <ListaUsuarios onSalir={onSalir} />
         : listaClinicas ? <ListaClinicasAdmin onSalir={onSalir} />
         : vistaAdmin === 'nueva-clinica' ? <RegistroClinicaAdmin onSalir={onSalir} />
-        : vistaAdmin === 'administradores' ? <AltaAdministrador onSalir={onSalir} />
+        : vistaAdmin === 'administradores' ? <><Encabezado titulo="Administradores" descripcion="Gestiona las cuentas y los permisos del equipo." onSalir={onSalir} /><CuentasAdministracion key={sesion?.token} onSalir={onSesionTerminada} /></>
         : vistaAdmin === 'citas' ? <ListaCitasAdmin onSalir={onSalir} />
         : vistaAdmin === 'calendarios' ? <SupervisionCalendariosAdmin onSalir={onSalir} />
         : vistaAdmin === 'mapa' ? <MapaCentrosAdmin sesion={sesion} onSalir={onSalir} />

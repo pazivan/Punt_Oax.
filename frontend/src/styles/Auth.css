@@ -1136,3 +1136,35 @@
     margin-bottom: 14px;
   }
 }
+
+.auth-sesion-activa {
+  display: grid;
+  gap: 10px;
+  padding: 16px;
+  margin-bottom: 20px;
+  border: 1px solid #BCD9CD;
+  border-radius: 12px;
+  background: #F1F7F4;
+  color: #103328;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.auth-sesion-acciones {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.auth-sesion-acciones a,
+.auth-sesion-acciones button {
+  padding: 8px 0;
+  border: 0;
+  background: transparent;
+  color: #103328;
+  font: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}

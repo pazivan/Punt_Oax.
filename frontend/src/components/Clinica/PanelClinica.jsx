@@ -408,6 +408,7 @@ export default function PanelClinica({ sesion, onSalir }) {
     municipio: form.municipio,
     municipio_clave: form.municipio_clave,
     codigo_postal: form.codigo_postal,
+    localidad: form.localidad,
     direccion: form.direccion,
     latitud: form.ubicacion?.latitud,
     longitud: form.ubicacion?.longitud,
@@ -424,6 +425,7 @@ export default function PanelClinica({ sesion, onSalir }) {
       municipio: form.municipio,
       municipio_clave: form.municipio_clave,
       codigo_postal: form.codigo_postal,
+      localidad: form.localidad,
       direccion: form.direccion,
       latitud: coords.latitud,
       longitud: coords.longitud,
@@ -472,10 +474,19 @@ export default function PanelClinica({ sesion, onSalir }) {
       setError('El código postal debe tener 5 dígitos.')
       return
     }
+    const cambiosUbicacion = comparacionCambios.cambiosRevision.some(({ campo }) =>
+      ['municipio', 'municipio_clave', 'localidad', 'codigo_postal', 'direccion', 'ubicacion'].includes(campo))
+    if (!form.ubicacion?.confirmada && (cambiosUbicacion || form.ubicacion?.latitud != null)) {
+      const mensaje = 'Confirma la ubicación en el mapa antes de enviar la actualización.'
+      setErrorUbicacion(mensaje)
+      setError(mensaje)
+      return
+    }
     const coherencia = evaluarCoherenciaUbicacion({
       municipio: form.municipio,
       municipio_clave: form.municipio_clave,
       codigo_postal: form.codigo_postal,
+      localidad: form.localidad,
       direccion: form.direccion,
       latitud: form.ubicacion?.latitud,
       longitud: form.ubicacion?.longitud,

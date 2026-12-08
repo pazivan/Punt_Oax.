@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { enviarGoogle, guardarSesion } from '../../api/auth'
+import { enviarGoogle, guardarSesion, leerSesion } from '../../api/auth'
 import { cargarGoogleIdentity } from '../../utils/googleIdentity'
 
 const CLIENT_ID = import.meta.env.VITE_GOOGLE_CLIENT_ID?.trim()
@@ -23,6 +23,7 @@ export function ReautenticarGoogle({ correo = '', disabled = false, onVerificado
   useEffect(() => {
     if (!CLIENT_ID) return undefined
     let activo = true
+    let aceptando = true
     const controlador = new AbortController()
     const destino = contenedor.current
     async function preparar() {
@@ -38,17 +39,25 @@ export function ReautenticarGoogle({ correo = '', disabled = false, onVerificado
           auto_select: false,
           login_hint: correo || undefined,
           context: 'use',
-          callback: ({ credential }) => {
-            if (!activo) return
-            if (!credential) {
-              setEstado('error')
-              setMensaje('Google no devolvió una credencial válida.')
-              callbacks.current.onError?.('Google no devolvió una credencial válida.')
-              return
-            }
+          callback: async ({ credential }) => {
+            if (!activo || !aceptando) return
+            aceptando = false
             setMensaje('')
-            setEstado('verificado')
-            callbacks.current.onVerificado?.({ ...desafio, credential })
+            setEstado('verificando')
+            try {
+              const token = leerSesion()?.token
+              if (!token) throw new Error('Inicia sesión de nuevo para verificar tu identidad.')
+              await enviarGoogle('/verificar-identidad', { ...desafio, credential }, controlador.signal, token)
+              if (!activo) return
+              setEstado('verificado')
+              callbacks.current.onVerificado?.({ ...desafio, credential })
+            } catch (error) {
+              if (!activo) return
+              const texto = error?.message || 'No se pudo verificar tu identidad con Google.'
+              setEstado('error')
+              setMensaje(texto)
+              callbacks.current.onError?.(texto)
+            }
           },
         })
         gis.renderButton(destino, {
@@ -86,7 +95,7 @@ export function ReautenticarGoogle({ correo = '', disabled = false, onVerificado
   }
 
   return (
-    <div className="auth-google" aria-busy={estado === 'preparando'}>
+    <div className="auth-google" aria-busy={['preparando', 'verificando'].includes(estado)}>
       <div
         ref={contenedor}
         className="auth-google-button"
@@ -94,6 +103,7 @@ export function ReautenticarGoogle({ correo = '', disabled = false, onVerificado
         hidden={estado !== 'listo'}
       />
       {estado === 'preparando' && <p role="status">Preparando verificación con Google…</p>}
+      {estado === 'verificando' && <p role="status">Comprobando tu identidad…</p>}
       {mensaje && <p className="auth-error-alert" role="alert">{mensaje}</p>}
       {estado === 'error' && (
         <button

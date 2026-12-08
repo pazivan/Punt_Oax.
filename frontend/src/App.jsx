@@ -108,6 +108,7 @@ function App() {
     revocarEnServidor = true,
     mensaje = '',
     rutaDestino = '/login',
+    tipoCuenta,
   } = {}) => {
     consultaPerfil.current++
     const tokenActual = sesionToken || leerSesion()?.token
@@ -124,7 +125,7 @@ function App() {
     setError('')
     setErrorPerfil('')
     setMensajeAuth(mensaje)
-    navigate(rutaDestino, { replace: true, state: mensaje ? { aviso: mensaje } : null })
+    navigate(rutaDestino, { replace: true, state: mensaje || tipoCuenta ? { aviso: mensaje, tipo: tipoCuenta } : null })
     if (revocarEnServidor && tokenActual && !await revocacion && !mensaje) {
       setMensajeAuth('Se cerró la sesión en este navegador, pero no se pudo confirmar el cierre en el servidor. Comprueba tu conexión.')
     }
@@ -533,12 +534,16 @@ function App() {
       mensaje={estadoRuta?.aviso || mensajeAuth}
     />
   }
-  if (pathname === '/verificar-correo') return <CorreoCuenta modo="verificar"
+  if (pathname === '/verificar-correo') return <CorreoCuenta key={`${pathname}${search}`} modo="verificar" sesion={sesion}
+    onCambiarCuenta={() => finalizarSesionLocal({ mensaje: 'Inicia sesión con la cuenta que quieres utilizar.', tipoCuenta: new URLSearchParams(search).get('rol') || estadoRuta?.rol || verificacionPendiente?.rol })}
     onVerificada={() => { borrarVerificacionPendiente(); setVerificacionPendiente(null) }}
     onCambiarCorreo={() => { borrarVerificacionPendiente(); setVerificacionPendiente(null) }} />
-  if (pathname === '/recuperar') return <CorreoCuenta modo="solicitar" />
-  if (pathname === '/restablecer') return <CorreoCuenta modo="restablecer" />
-  if (pathname === '/confirmar-cuenta') return <ConfirmarCuenta />
+  if (pathname === '/recuperar') return <CorreoCuenta key={`${pathname}${search}`} modo="solicitar" sesion={sesion}
+    onCambiarCuenta={(tipo) => finalizarSesionLocal({ mensaje: 'Inicia sesión con la cuenta que quieres utilizar.', tipoCuenta: tipo || new URLSearchParams(search).get('rol') || estadoRuta?.rol })} />
+  if (pathname === '/restablecer') return <CorreoCuenta key={`${pathname}${search}`} modo="restablecer" sesion={sesion}
+    onCambiarCuenta={(tipo, aviso) => finalizarSesionLocal({ mensaje: aviso || 'Inicia sesión con la cuenta que quieres utilizar.', tipoCuenta: tipo || new URLSearchParams(search).get('rol') || estadoRuta?.rol })}
+    onSesionRestablecida={(aviso, tipo) => finalizarSesionLocal({ revocarEnServidor: false, mensaje: aviso, tipoCuenta: tipo })} />
+  if (pathname === '/confirmar-cuenta') return <ConfirmarCuenta key={search} sesion={sesion} onCambiarCuenta={() => finalizarSesionLocal({ mensaje: 'Inicia sesión con la cuenta que acabas de confirmar.' })} />
 
   if (pathname === '/registro') {
     return <Register
@@ -578,7 +583,7 @@ function App() {
     }
     return (
       <>
-        <Conocenos sesion={sesion} onSalir={salir} sinEncabezado={esUsuarioOVisitanteConHeader} />
+        <Conocenos sesion={sesion} perfil={perfil} onSalir={salir} sinEncabezado={esUsuarioOVisitanteConHeader} />
         {modalConfirmacionSalir}
       </>
     )
@@ -656,7 +661,7 @@ function App() {
   if (pathname === '/informacion-util') {
     return (
       <>
-        <InformacionUtil sesion={sesion} onSalir={salir} sinEncabezado={esUsuarioOVisitanteConHeader} />
+        <InformacionUtil sesion={sesion} perfil={perfil} onSalir={salir} sinEncabezado={esUsuarioOVisitanteConHeader} />
         {modalConfirmacionSalir}
       </>
     )
@@ -858,6 +863,7 @@ function App() {
           <Administracion
             sesion={sesion}
             onSalir={salir}
+            onSesionTerminada={() => finalizarSesionLocal({ revocarEnServidor: false, mensaje: 'La cuenta de administración cambió. Inicia sesión para continuar.', rutaDestino: '/login' })}
             listaUsuarios={pathname === '/admin/usuarios'}
             listaClinicas={pathname === '/admin/clinicas'}
             vistaAdmin={vistaAdmin}

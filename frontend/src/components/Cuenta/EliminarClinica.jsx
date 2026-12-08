@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Trash2, XCircle } from 'lucide-react'
 import { enviarConSesion } from '../../api/auth.js'
+import CampoPassword from '../CampoPassword.jsx'
 import './EliminarClinica.css'
 
 export default function EliminarClinica({ idClinica, idUsuario, nombre, onEliminada, variante = 'cuenta', tipo = 'clinica', deshabilitado = false }) {
@@ -37,7 +38,7 @@ export default function EliminarClinica({ idClinica, idUsuario, nombre, onElimin
         <p>{esRegistro ? 'Vas a cancelar el registro y eliminar ' : 'Vas a eliminar '}{nombre ? <strong>{nombre}</strong> : 'tu clínica y su cuenta de acceso'}.</p>
         {integrado && <p className="eliminar-clinica-condiciones">{condiciones}</p>}
         <label htmlFor="eliminar-clinica-password">{integrado ? 'Tu contraseña de administrador' : esPerfil ? 'Contraseña actual de tu cuenta de clínica' : 'Tu contraseña actual'}</label>
-        <input id="eliminar-clinica-password" type="password" autoComplete="current-password" required disabled={procesando || deshabilitado} value={password} onChange={(e) => setPassword(e.target.value)} />
+        <CampoPassword id="eliminar-clinica-password" etiqueta="contraseña actual" autoComplete="current-password" required disabled={procesando || deshabilitado} value={password} onChange={(e) => setPassword(e.target.value)} />
         <label className="eliminar-clinica-confirmar"><input type="checkbox" disabled={procesando || deshabilitado} checked={confirmado} onChange={(e) => setConfirmado(e.target.checked)} /> Entiendo que esta acción no se puede deshacer.</label>
         {error && <p role="alert" className="eliminar-clinica-error">{error}</p>}
         <div className="eliminar-clinica-acciones"><button type="submit" className="eliminar-clinica-boton" disabled={!confirmado || procesando || deshabilitado}>{procesando ? 'Eliminando…' : esRegistro ? 'Sí, cancelar y eliminar cuenta' : 'Eliminar permanentemente'}</button><button type="button" disabled={procesando} onClick={cerrar}>{esRegistro ? 'Seguir con el registro' : 'Cancelar'}</button></div>

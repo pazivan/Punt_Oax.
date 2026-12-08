@@ -493,14 +493,15 @@ export function actualizarEstadoCitaClinica(idCita, estado, opciones = {}) {
 }
 
 // Horarios reservables de una sede y confirmación de la cita (Sprint 6).
-export function consultarEspaciosClinica(idClinica, { desde, hasta, incluirEstado = false } = {}) {
+export function consultarEspaciosClinica(idClinica, { desde, hasta, incluirEstado = false, segundoPlano = false, signal } = {}) {
   const parametros = new URLSearchParams()
   if (desde) parametros.set('desde', desde)
   if (hasta) parametros.set('hasta', hasta)
   if (incluirEstado) parametros.set('incluir_estado', '1')
   const consulta = parametros.toString()
   return enviarConSesion(
-    `/api/clinicas/${encodeURIComponent(idClinica)}/espacios${consulta ? `?${consulta}` : ''}`
+    `/api/clinicas/${encodeURIComponent(idClinica)}/espacios${consulta ? `?${consulta}` : ''}`,
+    { segundoPlano, signal, cache: 'no-store' }
   )
 }
 

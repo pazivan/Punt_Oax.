@@ -24,7 +24,7 @@ const { registrarRutasAdminClinicas } = require("./adminClinicas");
 const { registrarRutasAdminUsuarios } = require("./adminUsuarios");
 const { registrarEliminacionClinica } = require("./eliminarClinica");
 const { registrarGestionCuentasAdmin } = require("./gestionCuentasAdmin");
-const { registrarRutasAdminAdministradores } = require("./adminAdministradores");
+const { registrarRutasAdminAdministradores, prepararAdministradorPrincipal } = require("./adminAdministradores");
 const { registrarRutasAdminSupervision } = require("./adminSupervision");
 const { registrarRutasAsistente } = require("./asistenteIA");
 const { registrarRutasAgendaClinica } = require("./agendaClinica");
@@ -54,6 +54,7 @@ const {
   requerirClinicaAprobada,
 } = require("./clinicasEstado");
 const { registrarRutasCorreo, permitido } = require("./correo");
+const { iniciarCorreosCancelacion } = require("./correosCancelacion");
 const { registrarRutasGoogle } = require("./googleAuth");
 const {
   validarPassword,
@@ -1794,7 +1795,7 @@ app.post("/api/auth/login-admin", async (req, res) => {
 
   try {
     const { rows } = await pool.query(
-      "SELECT id_administrador, correo, password_hash, nombre, version_sesion, correo_verificado_en FROM administradores WHERE correo = LOWER(TRIM($1))",
+      "SELECT id_administrador, correo, password_hash, nombre, version_sesion, correo_verificado_en, activo, es_principal FROM administradores WHERE correo = LOWER(TRIM($1))",
       [correo]
     );
 
@@ -1808,6 +1809,8 @@ app.post("/api/auth/login-admin", async (req, res) => {
     if (!passwordValido) {
       return res.status(401).json({ error: "Credenciales inválidas." });
     }
+
+    if (!admin.activo) return res.status(403).json({ error: "Tu cuenta está desactivada. Contacta al administrador principal.", codigo: "CUENTA_DESACTIVADA" });
 
     if (!admin.correo_verificado_en) return res.status(403).json({ error: "Verifica tu correo antes de iniciar sesión.", requiere_verificacion: true });
 
@@ -1825,6 +1828,7 @@ app.post("/api/auth/login-admin", async (req, res) => {
         id: admin.id_administrador,
         nombre: admin.nombre,
         correo: admin.correo,
+        es_principal: admin.es_principal,
         rol: "administrador",
       },
     });
@@ -1945,7 +1949,7 @@ app.get("/api/auth/perfil", autenticarToken, (req, res) => {
 app.get("/api/auth/perfil-administrador", autenticarToken, requerirRol(["administrador"]), async (req, res) => {
   try {
     const { rows } = await pool.query(
-      "SELECT id_administrador AS id, nombre, correo FROM administradores WHERE id_administrador = $1",
+      "SELECT id_administrador AS id, nombre, correo, es_principal FROM administradores WHERE id_administrador = $1",
       [req.usuario.id]
     );
     if (!rows[0]) return res.status(404).json({ error: "Cuenta no encontrada." });
@@ -2048,7 +2052,7 @@ registrarEliminacionClinica(app, { pool, autenticarToken, requerirRol, verificar
 registrarGestionCuentasAdmin(app, { pool, autenticarToken, requerirRol, hashearPassword, verificarPassword,
   validarPassword, proveedor: proveedorCorreo, limiteIp: limiteCorreo,
   validarEntradaFicha, cargarFicha, guardarServicios, guardarHorarios, nombresServicios: NOMBRES_PRINCIPALES });
-registrarRutasAdminAdministradores(app, { pool, autenticarToken, requerirRol, hashearPassword, enviarDesafio, proveedor: proveedorCorreo, limiteIp: limiteCorreo });
+registrarRutasAdminAdministradores(app, { pool, autenticarToken, requerirRol, hashearPassword, verificarPassword, enviarDesafio, proveedor: proveedorCorreo, limiteIp: limiteCorreo });
 
 // Supervisión administrativa de resumen, citas y calendarios.
 registrarRutasAdminSupervision(app, { pool, autenticarToken, requerirRol });
@@ -2067,8 +2071,15 @@ app.use((error, _req, res, _next) => {
 });
 
 if (require.main === module) {
-app.listen(PUERTO, () => {
-  console.log(`Servidor listo en http://localhost:${PUERTO}`);
+prepararAdministradorPrincipal(pool).then(() => {
+  iniciarCorreosCancelacion(pool, proveedorCorreo);
+  app.listen(PUERTO, () => {
+    console.log(`Servidor listo en http://localhost:${PUERTO}`);
+  });
+}).catch(async (error) => {
+  console.error('No se pudo preparar la administración. Revisa las migraciones:', error.code || error.name);
+  process.exitCode = 1;
+  await pool.end();
 });
 
 // Aviso si la base no tiene administradores: la semilla 002 (cuentas demo)

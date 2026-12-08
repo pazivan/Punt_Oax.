@@ -129,3 +129,19 @@ export function obtenerDestinoPostLogin(destinoSolicitado, perfil, sesion) {
 
   return porDefecto
 }
+
+export function clasificarCuentaRestablecida(sesion, rol, correo) {
+  if (!sesion) return 'sin_sesion'
+  const correoSesion = (sesion.cuenta?.correo || sesion.cuenta?.correo_acceso || '').trim().toLowerCase()
+  const correoRestablecido = String(correo || '').trim().toLowerCase()
+  return sesion.tipo === rol && correoSesion && correoSesion === correoRestablecido
+    ? 'misma_cuenta'
+    : 'otra_cuenta'
+}
+
+export function obtenerDestinoMapa(perfil, sesion) {
+  const rol = perfil?.rol || sesion?.tipo
+  if (rol === ROLES.ADMINISTRADOR) return '/admin/mapa'
+  if (rol === ROLES.CLINICA && !esClinicaAprobada(perfil, sesion)) return '/mi-clinica'
+  return '/mapa'
+}

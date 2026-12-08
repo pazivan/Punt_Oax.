@@ -1,3 +1,4 @@
+import { obtenerDestinoPorRol } from '../../utils/permisos.js';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation } from 'react-router-dom';
@@ -38,8 +39,8 @@ export default function EncabezadoUsuario({
   const itemsRef = useRef(new Map());
 
   const esAdmin = sesion?.tipo === 'administrador';
-  const rutaInicio = sesion ? (esAdmin ? '/admin' : '/inicio') : '/';
-  const rutaPerfil = esAdmin ? '/admin' : '/mi-perfil';
+  const rutaInicio = sesion ? obtenerDestinoPorRol(null, sesion) : '/';
+  const rutaPerfil = esAdmin ? '/admin/perfil' : '/mi-perfil';
   const nombreOCorreo = sesion?.cuenta?.nombre || sesion?.cuenta?.correo || 'Mi cuenta';
 
   const activa = seccionActiva || (
